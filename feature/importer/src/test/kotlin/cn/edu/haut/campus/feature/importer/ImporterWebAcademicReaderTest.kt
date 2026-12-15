@@ -1,0 +1,152 @@
+package cn.edu.haut.campus.feature.importer
+
+import cn.edu.haut.campus.core.database.WebAcademicRows
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class ImporterWebAcademicReaderTest {
+    private val term = "2026-2027-1"
+    private val empty = """{"items":[],"totalResult":0}"""
+    private val emptyTable = """{"kbList":[],"sjkList":[]}"""
+
+    private fun page(index: Int, size: Int, total: Int, year: Int = 2026, start: Int = (index - 1) * size): String {
+        val rows = JSONArray()
+        for (id in start until minOf(total, start + size)) {
+            rows.put(JSONObject().put("kcmc", "合成课$id").put("xnm", year).put("xqm", "3").put("cj", "88"))
+        }
+        val meta = JSONObject().put("currentPage", index).put("showCount", size).put("totalResult", total)
+        return JSONObject().put("queryModel", meta).put("items", rows).toString()
+    }
+
+    @Test
+    fun readsAll501GradesAnd201ExamsWithoutMixingTargetAndHistory() = runBlocking {
+        val requests = mutableListOf<Pair<WebAcademicQuery, Int>>()
+        val result = readWebAcademicSnapshot(term) { query, index ->
+            requests.add(query to index)
+            when (query) {
+                WebAcademicQuery.TIMETABLE -> emptyTable
+                WebAcademicQuery.CALENDAR -> "[]"
+                WebAcademicQuery.GRADES -> page(index, 500, 501)
+                WebAcademicQuery.TARGET_EXAMS -> page(index, 200, 201)
+                WebAcademicQuery.ALL_EXAMS -> page(index, 200, 201, year = 2025)
+            }
+        }
+        assertTrue(result.complete)
+        assertEquals(501, result.grades.rowsOrNull?.size)
+        assertEquals(201, result.targetExams.rowsOrNull?.size)
+        assertEquals(201, result.otherExams.rowsOrNull?.size)
+        assertTrue(result.otherExams.rowsOrNull!!.all { it.termId == "2025-2026-1" })
+        for (query in WebAcademicQuery.entries.filter { it.size > 0 }) {
+            assertEquals(listOf(1, 2), requests.filter { it.first == query }.map { it.second })
+            val js = buildWebAcademicExtractJs("2026", "3", query, 2)
+            assertTrue(js.contains("queryModel.showCount=${query.size}&queryModel.currentPage=2"))
+            assertTrue(js.contains(if (query.allTerms) "xnm=&xqm=&" else "xnm=2026&xqm=3&"))
+        }
+    }
+
+    @Test
+    fun missingRepeatedEmptyDriftingAndWrongLastPagesCannotPublishPrefix() = runBlocking {
+        for (last in listOf(
+            null, "<html>未登录</html>", page(2, 2, 4, start = 0), page(2, 2, 4, start = 4),
+            page(2, 2, 3), page(1, 2, 4), page(2, 2, 4, start = 1)
+        )) {
+            val result = readWebAcademicSnapshot(term) { query, index ->
+                when (query) {
+                    WebAcademicQuery.TIMETABLE -> emptyTable
+                    WebAcademicQuery.GRADES, WebAcademicQuery.TARGET_EXAMS -> if (index == 1) page(1, 2, 4) else last
+                    WebAcademicQuery.ALL_EXAMS -> page(1, 2, 1)
+                    else -> null
+                }
+            }
+            assertEquals(WebAcademicRows.Partial, result.grades)
+            assertEquals(WebAcademicRows.Partial, result.targetExams)
+            assertTrue(result.otherExams.rowsOrNull!!.isEmpty())
+            assertTrue(result.summaryText().startsWith("部分更新"))
+            assertFalse(result.complete)
+        }
+    }
+
+    @Test
+    fun onlyCountedEmptyIsCompleteAndWrongTermIsNeverAccepted() = runBlocking {
+        for (bad in listOf(
+            """{"items":[]}""", """{"items":[],"totalResult":0,"queryModel":{"totalResult":1}}""",
+            """{"items":[],"totalResult":0,"success":false}""",
+            """{"items":[],"totalResult":0,"xnm":"2025","xqm":"12"}""", page(1, 2, 1, year = 2025)
+        )) {
+            val result = readWebAcademicSnapshot(term) { query, _ ->
+                when (query) {
+                    WebAcademicQuery.TARGET_EXAMS -> bad
+                    WebAcademicQuery.GRADES, WebAcademicQuery.ALL_EXAMS -> empty
+                    WebAcademicQuery.TIMETABLE -> emptyTable
+                    else -> null
+                }
+            }
+            assertNull(result.targetExams.rowsOrNull)
+            assertEquals(0, result.grades.rowsOrNull?.size)
+            assertEquals(0, result.timetable.rowsOrNull?.size)
+            assertEquals(0, result.practices.rowsOrNull?.size)
+        }
+    }
+
+    @Test
+    fun malformedTimetableDoesNotBecomeEmptyWhenGradesSucceed() = runBlocking {
+        for (bad in listOf(
+            null, "{}", """{"success":false,"kbList":[],"sjkList":[]}""",
+            """{"kbList":[{"kcmc":"缺节次"}],"sjkList":[]}""",
+            """{"kbList":[],"sjkList":[],"totalResult":3}""",
+            """{"kbList":[],"sjkList":[],"xnm":"2025","xqm":"12"}"""
+        )) {
+            val result = readWebAcademicSnapshot(term) { query, _ ->
+                when (query) {
+                    WebAcademicQuery.TIMETABLE -> bad
+                    WebAcademicQuery.GRADES -> page(1, 2, 1)
+                    else -> null
+                }
+            }
+            assertNull(result.timetable.rowsOrNull)
+            assertNull(result.practices.rowsOrNull)
+            assertEquals(1, result.grades.rowsOrNull?.size)
+            assertTrue(result.summaryText().contains("已保留原数据"))
+        }
+    }
+
+    @Test
+    fun absentOrBrokenPracticeListNeverClearsPendingCourses() = runBlocking {
+        for (table in listOf("""{"kbList":[]}""", """{"kbList":[],"sjkList":[{}]}""")) {
+            val result = readWebAcademicSnapshot(term) { query, _ ->
+                if (query == WebAcademicQuery.TIMETABLE) table else null
+            }
+            assertEquals(0, result.timetable.rowsOrNull?.size)
+            assertNull(result.practices.rowsOrNull)
+        }
+    }
+
+    @Test
+    fun cancellationStopsBeforeTheNextQuery() = runBlocking {
+        var queries = 0
+        try {
+            readWebAcademicSnapshot(term) { query, index ->
+                queries++
+                if (query == WebAcademicQuery.TIMETABLE) return@readWebAcademicSnapshot null
+                if (index == 2) throw CancellationException()
+                page(1, 2, 3)
+            }
+            fail("取消不能返回可提交的快照")
+        } catch (_: CancellationException) {
+            assertEquals(3, queries)
+        }
+    }
+}

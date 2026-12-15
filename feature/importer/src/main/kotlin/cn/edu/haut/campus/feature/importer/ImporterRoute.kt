@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import cn.edu.haut.campus.core.academic.HautAcademicEndpoints
 import cn.edu.haut.campus.core.academic.HautLiveAcademicClient
-import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.HautSessionManager
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
 import cn.edu.haut.campus.core.academic.TimetableInterchangeAdapter
@@ -32,9 +31,8 @@ import cn.edu.haut.campus.feature.importer.ui.ImporterTab
 import cn.edu.haut.campus.feature.importer.ui.ImporterUiActions
 import cn.edu.haut.campus.feature.importer.ui.ImporterUiSnapshot
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import org.json.JSONTokener
 
 private val DefaultCsvTemplate: String = """
     # 课程名,教师,星期(1-7),开始节,结束节,周次,教室,学分
@@ -267,76 +265,36 @@ internal fun ImporterRoute(
         }
     }
 
-    val syncFromWebView: () -> Unit = {
-        val js = buildWebAcademicExtractJs(selectedXnm = selectedXnm, selectedXqm = selectedXqm)
-        webViewRef?.evaluateJavascript(js) { rawBody ->
-            scope.launch {
-                val decoded = runCatching {
-                    JSONTokener(rawBody ?: "").nextValue() as? String
-                }.getOrNull().orEmpty()
-                val wrapper = runCatching { JSONObject(decoded) }.getOrNull()
-                if (wrapper?.optString("error") == "NOT_ON_JWGLXT") {
+    val syncFromWebView: () -> Unit = sync@{
+        if (isSyncing) return@sync
+        val webView = webViewRef ?: return@sync
+        val year = selectedXnm
+        val semester = selectedXqm
+        isSyncing = true
+        statusBannerTone = ImporterBannerTone.INFO
+        statusBanner = context.getString(R.string.importer_msg_syncing_term, selectedTermId)
+        scope.launch {
+            try {
+                val snapshot = webView.readAcademicSnapshot(year, semester)
+                if (snapshot == null || webView !== webViewRef || selectedTab != ImporterTab.WEB_LOGIN) {
                     statusBannerTone = ImporterBannerTone.WARNING
                     statusBanner = context.getString(R.string.importer_msg_web_not_logged_in)
                     return@launch
                 }
-                val kbJson = wrapper?.optString("kb").orEmpty()
-                val zcJson = wrapper?.optString("zc").orEmpty()
-                val cjJson = wrapper?.optString("cj").orEmpty()
-                val ksTargetJson = wrapper?.optString("ksTarget").orEmpty()
-                val ksJson = wrapper?.optString("ks").orEmpty()
-                val breakdown = runCatching {
-                    HautZfsoftParser.parseTimetableWithBreakdown(kbJson)
-                }.getOrNull()
-                val parsed = breakdown?.allCandidates.orEmpty()
-                val unscheduled = breakdown?.unscheduledCourses.orEmpty()
-                val termCal = runCatching {
-                    HautZfsoftParser.parseTermCalendarJson(zcJson)
-                }.getOrNull()
-                val gradesRead = runCatching { HautZfsoftParser.parseGradesJson(cjJson) }
-                val targetExamsRead = runCatching { HautZfsoftParser.parseExamsJson(ksTargetJson) }
-                val examsRead = runCatching { HautZfsoftParser.parseExamsJson(ksJson) }
-                val gradesList = gradesRead.getOrDefault(emptyList())
-                val examsList = (
-                    targetExamsRead.getOrDefault(emptyList()) +
-                        examsRead.getOrDefault(emptyList())
-                    ).distinctBy {
-                    "${it.termId}|${it.courseName}|${it.examDate}|${it.startTime}|${it.examStageLabel}"
-                }
-                val targetExamsComplete = ksTargetJson.contains("\"items\"") && targetExamsRead.isSuccess
-                val allExamsComplete = ksJson.contains("\"items\"") && examsRead.isSuccess
-
-                if (parsed.isNotEmpty() || unscheduled.isNotEmpty() || gradesList.isNotEmpty() || examsList.isNotEmpty()) {
-                    val profile = HautZfsoftParser.parseStudentProfileFromTimetableJson(kbJson)
-                    val termId = HautAcademicEndpoints.toTermId(selectedXnm, selectedXqm)
-                    val syncData = HautLiveSyncResult(
-                        termId = termId,
-                        studentProfile = profile,
-                        timetableCandidates = parsed,
-                        gradeAttempts = gradesList,
-                        examItems = examsList,
-                        semesterStart = termCal?.first,
-                        totalWeeks = termCal?.second,
-                        regularCourseCount = breakdown?.regularCount ?: parsed.size,
-                        practiceCourseCount = breakdown?.practiceCount ?: 0,
-                        gradesComplete = cjJson.contains("\"items\"") && gradesRead.isSuccess,
-                        examsComplete = allExamsComplete,
-                        targetTermExamsComplete = targetExamsComplete,
-                        completedExamTermIds = if (targetExamsComplete) setOf(termId) else emptySet(),
-                        unscheduledCourses = unscheduled
-                    )
-                    repository.syncOrchestrator.applyLiveSyncData(
-                        syncData = syncData,
-                        overwriteUserConflicts = overwriteUserEdits
-                    )
+                val applied = repository.syncOrchestrator.applyWebAcademicSync(snapshot)
+                if (applied.hasUpdates) {
                     WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
                     diffPreview = null
-                    statusBannerTone = ImporterBannerTone.SUCCESS
-                    statusBanner = syncData.syncSummaryText()
-                } else {
-                    statusBannerTone = ImporterBannerTone.WARNING
-                    statusBanner = context.getString(R.string.importer_msg_web_empty_data, selectedTermId)
                 }
+                statusBannerTone = if (applied.complete) ImporterBannerTone.SUCCESS else ImporterBannerTone.WARNING
+                statusBanner = applied.summaryText()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                statusBannerTone = ImporterBannerTone.ERROR
+                statusBanner = context.getString(R.string.importer_msg_save_failed)
+            } finally {
+                isSyncing = false
             }
         }
     }
@@ -377,8 +335,8 @@ internal fun ImporterRoute(
         onStudentIdChange = { studentIdInput = it },
         onPasswordChange = { passwordInput = it },
         onToggleShowPassword = { showPassword = !showPassword },
-        onSelectAcademicYear = { selectedXnm = it },
-        onSelectSemester = { selectedXqm = it },
+        onSelectAcademicYear = { if (!isSyncing) selectedXnm = it },
+        onSelectSemester = { if (!isSyncing) selectedXqm = it },
         onRememberForAutoSyncChange = { rememberForAutoSync = it },
         onTriggerDirectSync = triggerDirectSync,
         onRefreshWebView = { webViewRef?.loadUrl(HautAcademicEndpoints.CAS_SSO_ENTRY_URL) },
