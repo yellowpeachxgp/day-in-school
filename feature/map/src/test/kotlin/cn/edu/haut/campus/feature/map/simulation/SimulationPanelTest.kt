@@ -73,5 +73,13 @@ class SimulationPanelTest {
         tap("考试找楼")
         compose.onNodeWithTag("guide_result").assertDoesNotExist()
         compose.onNodeWithText("当天没有可引用的考试找楼行程", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("guide_target_0").assertDoesNotExist()
+        tap("新生报到")
+        compose.onNodeWithTag("guide_target_0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("guide_result").assertDoesNotExist()
+        button("guide_target_0")
+        compose.onNodeWithTag("guide_result").assertDoesNotExist()
+        button("guide_start_r_gate_south")
+        compose.onNodeWithTag("guide_result").performScrollTo().assertIsDisplayed()
     }
 }
