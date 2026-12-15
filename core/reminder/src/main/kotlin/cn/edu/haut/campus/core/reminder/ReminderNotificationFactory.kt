@@ -606,10 +606,13 @@ object ReminderNotificationFactory {
         }
     }
 
-    fun cancelAllNotifications(context: Context) {
-        runCatching {
-            NotificationManagerCompat.from(context).cancelAll()
-        }
+    /** 只撤回本档案的任务编号及当前提醒模块的固定通知，不能清空其他模块的通知。 */
+    internal fun cancelProfileNotifications(context: Context, taskIds: List<String>) {
+        val manager = NotificationManagerCompat.from(context)
+        taskIds.forEach { id -> manager.cancel((id.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000)) }
+        manager.cancel(TEST_NOTIFICATION_ID)
+        manager.cancel(LIVE_COURSE_NOTIFICATION_ID)
+        manager.cancel(MEAL_RECOMMEND_NOTIFICATION_ID)
     }
 
     private fun hasEnabledNotificationChannel(context: Context, channelId: String): Boolean {

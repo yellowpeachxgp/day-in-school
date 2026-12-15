@@ -342,7 +342,7 @@ class ProfileDataWiper internal constructor(
                 }
                 librarySeatRepository.revokeLibrarySeatSessionLocked()
                 cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation, strict = true)
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, accountProfileId, plan)
                 }
                 cloudIdentityMutex.withLock {

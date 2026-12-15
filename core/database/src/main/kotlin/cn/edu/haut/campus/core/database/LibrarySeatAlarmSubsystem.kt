@@ -242,13 +242,21 @@ object LibrarySeatAlarmSubsystem {
     }
 
     fun cancelPlanAlarms(context: Context, planId: String, knownGeneration: Int) {
+        cancelPlanAlarms(context, planId, knownGeneration, strict = false)
+    }
+
+    internal fun cancelPlanAlarms(context: Context, planId: String, knownGeneration: Int, strict: Boolean) {
         val appContext = context.applicationContext
-        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        if (alarmManager == null) {
+            check(!strict) { "预约闹钟服务不可用" }
+            return
+        }
         for (stage in TripleScheduleStage.entries) {
-            cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation = null)
+            cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation = null, strict = strict)
             // 只撤销已知世代及遗留旧世代。续期后的新世代由持有新行的调用方负责。
             for (generation in 1..knownGeneration) {
-                cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation)
+                cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation, strict)
             }
         }
     }
@@ -258,7 +266,8 @@ object LibrarySeatAlarmSubsystem {
         alarmManager: AlarmManager,
         planId: String,
         stage: TripleScheduleStage,
-        generation: Int?
+        generation: Int?,
+        strict: Boolean = false
     ) {
         val intent = Intent(appContext, LibrarySeatAlarmReceiver::class.java).apply {
             action = ACTION_EXECUTE_STAGE
@@ -270,7 +279,7 @@ object LibrarySeatAlarmSubsystem {
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
         if (pending != null) {
-            runCatching { alarmManager.cancel(pending) }
+            if (strict) alarmManager.cancel(pending) else runCatching { alarmManager.cancel(pending) }
             pending.cancel()
         }
     }
