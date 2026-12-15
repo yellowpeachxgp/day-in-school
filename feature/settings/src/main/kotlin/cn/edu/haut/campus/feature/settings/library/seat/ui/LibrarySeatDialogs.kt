@@ -34,7 +34,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
@@ -50,11 +49,11 @@ import cn.edu.haut.campus.feature.settings.library.state.parseLibrarySeatPrefere
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySeatRecordsDialog(
-    seatOverview: LibrarySeatOverviewSnapshot?,
-    isRefreshingOverview: Boolean,
+    overview: SeatOverviewRead,
     onOpenOfficialSeatPage: (manageBookings: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val seatOverview = overview.snapshot
     val activeItems = remember(seatOverview) {
         val cur = seatOverview?.currentBooking
         val inProg = seatOverview?.inProgressBookings.orEmpty()
@@ -74,16 +73,16 @@ internal fun LibrarySeatRecordsDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
-                if (activeItems.isEmpty() && historyItems.isEmpty()) {
+                val notice = overview.notice
+                if (notice != null) {
                     Text(
-                        text = if (isRefreshingOverview) {
-                            "正在同步预约记录…"
-                        } else {
-                            "暂无预约记录。您可在学校官方页面中选择阅览室与座位发起预约。"
-                        },
+                        text = notice,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (overview.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (activeItems.isEmpty() && historyItems.isEmpty()) {
+                    if (notice == null) Text("本次未查到预约记录，请以学校官方页面为准。")
                 } else {
                     LazyColumn(
                         modifier = Modifier
@@ -94,7 +93,7 @@ internal fun LibrarySeatRecordsDialog(
                         if (activeItems.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "当前有效预约",
+                                    text = if (overview.failed) "上次查到的有效预约" else "当前有效预约",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = XPeachTheme.readablePrimary

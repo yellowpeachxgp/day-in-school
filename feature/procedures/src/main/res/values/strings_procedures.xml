@@ -11,7 +11,7 @@
     <string name="cis_procedures_state_error_title">办事目录载入失败</string>
     <string name="cis_procedures_state_error_desc">内置或已安装办事流程包暂时无法读取，请稍后重试或检查数据包状态</string>
     <string name="cis_procedures_state_unsupported_title">当前学校暂无办事流程数据包</string>
-    <string name="cis_procedures_state_unsupported_desc">当前学校尚未提供可验证的公开办事流程数据包，应用不会编造办理步骤</string>
+    <string name="cis_procedures_state_unsupported_desc">暂未收录这所学校的办事指南。</string>
     <string name="cis_procedures_state_empty_catalog_title">暂无可展示的办事事项</string>
     <string name="cis_procedures_state_empty_catalog_desc">当前办事流程数据包中还没有可用事项</string>
     <string name="cis_procedures_state_empty_filter_title">没有匹配的办事事项</string>
@@ -50,7 +50,7 @@
     <string name="cis_procedures_def_changed_body">为避免把旧答案、材料勾选或提醒套用到新流程定义，请先人工核对来源，再确认重新开始。</string>
     <string name="cis_procedures_section_facts">事项信息</string>
     <string name="cis_procedures_office_hours_format">办公时间（来源原文）：%1$s</string>
-    <string name="cis_procedures_office_hours_missing">公开来源未给出可引用的办公时间；应用不会编造。</string>
+    <string name="cis_procedures_office_hours_missing">公开资料未注明办公时间。</string>
     <string name="cis_procedures_fact_draft_note_format">办理条件与适用范围以公开来源为准；当前条目为「%1$s」资料。</string>
     <string name="cis_procedures_review_due_title">来源已超过复核截止日期</string>
     <string name="cis_procedures_review_due_body">该条目必须重新核验后才能视为有效；在此之前所有材料、地点和联系方式都只作历史线索。</string>
@@ -59,7 +59,7 @@
     <!-- 条件分支 -->
     <string name="cis_procedures_section_branches">条件分支</string>
     <string name="cis_procedures_branches_empty">该事项没有声明分支问题，按顺序步骤执行。</string>
-    <string name="cis_procedures_branches_untracked_hint">加入个人清单后才能保存回答；未回答时路径会在分支处停止，不会猜测后续步骤。</string>
+    <string name="cis_procedures_branches_untracked_hint">加入个人清单后才能保存回答。答完当前问题后，才能确定接下来的步骤。</string>
     <string name="cis_procedures_branch_answered_format">已回答：%1$s</string>
     <string name="cis_procedures_action_reanswer">重新回答</string>
     <string name="cis_procedures_branch_wait_order">按流程触发顺序到达后可回答。</string>
@@ -67,7 +67,7 @@
 
     <!-- 材料清单 -->
     <string name="cis_procedures_section_materials_format">个人材料清单 %1$d/%2$d</string>
-    <string name="cis_procedures_materials_empty">公开来源未列出材料；应用不会编造材料要求。</string>
+    <string name="cis_procedures_materials_empty">公开资料未列出所需材料，请向办理部门确认。</string>
     <string name="cis_procedures_material_awaiting_branch">按分支确认</string>
     <string name="cis_procedures_material_required">必需</string>
     <string name="cis_procedures_material_optional">可选</string>
@@ -86,7 +86,7 @@
 
     <!-- 步骤时间线 -->
     <string name="cis_procedures_section_steps_format">个人步骤清单 %1$d/%2$d</string>
-    <string name="cis_procedures_steps_branch_incomplete">分支问题未答完，后续路径仍未知；下方只展示已确定步骤。</string>
+    <string name="cis_procedures_steps_branch_incomplete">下方只列出已确定的步骤。请先回答剩余问题。</string>
     <string name="cis_procedures_steps_reminder_disclaimer">提醒只使用你显式登记的时间；数据包没有结构化截止时间时不会自动伪造提醒。</string>
     <string name="cis_procedures_step_status_completed">已完成</string>
     <string name="cis_procedures_step_status_current">当前</string>
@@ -112,7 +112,7 @@
 
     <!-- 来源与公开入口 -->
     <string name="cis_procedures_section_sources">来源与核验记录</string>
-    <string name="cis_procedures_sources_meta_format">可信级别 %1$s · 核验 %2$s · 复核截止 %3$s · 新鲜度 %4$s · 包版本 %5$s · 摘要 %6$s</string>
+    <string name="cis_procedures_sources_meta_format">%1$s · 核验时间 %2$s · 复核截止 %3$s · 时效 %4$s · 资料版本 %5$s · 校验摘要 %6$s</string>
     <string name="cis_procedures_sources_d1_hint">以下为公开来源链接，点击将通过系统浏览器打开原始页面核验；本应用不代办、不替代校方官方办事通道。</string>
     <string name="cis_procedures_source_retrieved_format">%1$s（%2$s 获取）</string>
     <string name="cis_procedures_action_open_official_source">前往公开来源核验</string>
@@ -126,7 +126,7 @@
 
     <!-- 弹窗 -->
     <string name="cis_procedures_dialog_schedule_title">登记步骤提醒</string>
-    <string name="cis_procedures_dialog_schedule_desc">用于预约时间、提交期限或后续查询日期。只有这里显式登记的时间才会进入今天时间流。</string>
+    <string name="cis_procedures_dialog_schedule_desc">可填写预约、截止或后续查询时间。只有你在这里保存的时间才会加入“今日”。</string>
     <string name="cis_procedures_dialog_schedule_time_label">时间（yyyy-MM-dd HH:mm）</string>
     <string name="cis_procedures_dialog_schedule_time_placeholder">2026-12-01 14:30</string>
     <string name="cis_procedures_dialog_schedule_duration_label">可选时长（分钟）</string>

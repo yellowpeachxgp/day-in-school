@@ -78,7 +78,7 @@
     <!-- 申请进度与来源 -->
     <string name="cis_opportunities_section_application_status">申请进度</string>
     <string name="cis_opportunities_section_sources">来源与版本</string>
-    <string name="cis_opportunities_sources_meta_format">可信级别 %1$s · 新鲜度 %2$s · 包版本 %3$s · 摘要 %4$s</string>
+    <string name="cis_opportunities_sources_meta_format">%1$s · 时效 %2$s · 资料版本 %3$s · 校验摘要 %4$s</string>
     <string name="cis_opportunities_source_retrieved_format">%1$s（%2$s 获取）</string>
     <string name="cis_opportunities_application_url_format">公开申请入口：%1$s</string>
     <string name="cis_opportunities_sources_d1_hint">具体名额、评选细则与最终申报入口请以主办方最新公开通知为准。</string>

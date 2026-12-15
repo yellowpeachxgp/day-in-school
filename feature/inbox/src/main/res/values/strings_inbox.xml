@@ -40,7 +40,7 @@
     <string name="cis_inbox_state_permission_desc">未授予读取权限时无法导入分享的图片或 PDF 原件</string>
     <string name="cis_inbox_state_permission_summary">仅读取用户主动分享的当前原件，并隔离保存在本机当前账号</string>
     <string name="cis_inbox_state_login_title">请先选择或登录学校身份</string>
-    <string name="cis_inbox_state_login_desc">收件箱数据严格按账号与 Profile 隔离，确认身份后即可使用</string>
+    <string name="cis_inbox_state_login_desc">请先确认学校账号和档案。不同档案的收件箱分开保存。</string>
     <string name="cis_inbox_state_offline_title">离线模式可用</string>
     <string name="cis_inbox_state_offline_desc">收件箱核心解析与确认流程支持离线运行，外部证据不可用时可手动核对</string>
     <string name="cis_inbox_state_unsupported_title">部分导入能力暂不可用</string>

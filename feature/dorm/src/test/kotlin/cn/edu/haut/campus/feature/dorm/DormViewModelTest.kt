@@ -10,10 +10,12 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
+import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,6 +63,16 @@ class DormViewModelTest {
         assertEquals(DormScreenStatus.CONTENT, state.status)
         assertEquals(DormPreviewFixtures.cloudUser1, state.currentCloudUserId)
         assertEquals(DormPreviewFixtures.groupId, state.snapshot?.selectedGroupId)
+    }
+
+    @Test
+    fun staleGroupsUseTheScreenExplanationWithoutOverridingIt() = runTest {
+        val snapshot = requireNotNull(DormPreviewFixtures.stateFor(DormScreenStatus.STALE).snapshot)
+        val viewModel = DormViewModel(FakeDormCollaborationPort(snapshot), FakeUtilityPort, "haut")
+        advanceUntilIdle()
+
+        assertEquals(DormScreenStatus.STALE, viewModel.uiState.value.status)
+        assertEquals(null, viewModel.uiState.value.statusDetail)
     }
 
     @Test
@@ -164,6 +176,7 @@ class DormViewModelTest {
         assertEquals(333L, input.amountFen)
         assertTrue(input.amountFen > 0L)
         assertEquals(7L, input.basisBalanceRevision)
+        assertEquals(null, input.note)
     }
 
     @Test
@@ -188,17 +201,182 @@ class DormViewModelTest {
     }
 
     @Test
+    fun dormActionsSendOnlyBusinessFieldsAndKeepExplicitLeaveReason() = runTest {
+        val snapshot = DormPreviewFixtures.contentSnapshot
+        val task = snapshot.dutyTasks.single()
+        val swapId = snapshot.dutySwaps.single().swapId
+        val repairId = snapshot.repairs.single().repairId
+        val settlementId = snapshot.settlements.single().settlementId
+        val requests = mutableListOf<CommunityHttpRequest>()
+        val client = CommunityClient(
+            baseUrl = "https://cloud.example.test",
+            scope = SchoolAccountScope(SchoolId("haut"), AccountId("acct-dorm-test"), ProfileId("prof-dorm-test")),
+            sessionSnapshotProvider = { CommunitySessionSnapshot("synthetic-token", null) },
+            featureGate = CommunityFeatureGate.ENABLED,
+            transport = object : CommunityTransport {
+                override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                    requests += request
+                    // 在实际序列化之后截取请求，不伪造已落账的成功响应。
+                    return CommunityHttpResponse(409, """{"ok":false,"code":"CONFLICT","request_id":"req-dorm"}""")
+                }
+            },
+        )
+        val port = object : DormCollaborationPort by CommunityDormCollaborationAdapter(client) {
+            override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) = snapshot
+        }
+
+        fun checkRequest(action: DormUiAction, path: String, expected: String = "{}", edit: DormUiAction? = null) {
+            requests.clear()
+            val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+            advanceUntilIdle()
+            edit?.let(viewModel::dispatch)
+            viewModel.dispatch(action)
+            advanceUntilIdle()
+            val request = requests.single()
+            assertTrue(request.url.endsWith(path))
+            assertEquals(Json.parse(expected), Json.parse(request.body.orEmpty()))
+        }
+
+        checkRequest(
+            DormUiAction.ProposeSettlement,
+            "/groups/${snapshot.selectedGroupId}/settlements",
+            """{"debtor_member_id":"${DormPreviewFixtures.member2}","creditor_member_id":"${DormPreviewFixtures.member1}","amount_fen":333,"basis_balance_revision":7}""",
+        )
+        checkRequest(DormUiAction.CancelSettlement(settlementId), "/settlements/$settlementId/cancel")
+        checkRequest(DormUiAction.CompleteDutyTask(task.taskId), "/duty-tasks/${task.taskId}/complete")
+        checkRequest(DormUiAction.ConfirmDutyTask(task.taskId), "/duty-tasks/${task.taskId}/confirm")
+        checkRequest(
+            DormUiAction.RequestDutySwap(task.taskId, DormPreviewFixtures.member3),
+            "/rotas/${task.rotaId}/swaps",
+            """{"duty_task_id":"${task.taskId}","type":"COVER","target_member_id":"${DormPreviewFixtures.member3}"}""",
+        )
+        checkRequest(DormUiAction.ResolveDutySwap(swapId, "ACCEPT"), "/duty-swaps/$swapId/resolve", """{"action":"ACCEPT"}""")
+        checkRequest(DormUiAction.TransitionRepair(repairId, "RESOLVED"), "/repairs/$repairId/status", """{"to_status":"RESOLVED"}""")
+        checkRequest(DormUiAction.ReviewRepair(repairId, 4), "/repairs/$repairId/review", """{"rating":4}""")
+        val leaveKey = DutyLeaveKey(DormPreviewFixtures.groupId, task.taskId)
+        checkRequest(
+            DormUiAction.SkipDutyTask(leaveKey),
+            "/duty-tasks/${task.taskId}/skip",
+            """{"skip_reason":"请假且暂无 accepted 代值"}""",
+            edit = DormUiAction.UpdateLeaveReason(leaveKey, "请假且暂无 accepted 代值"),
+        )
+    }
+
+    @Test
+    fun ledgerNoteIsOptionalAndUserTextMatchingALegacyTemplateSurvives() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00")
+        for (text in listOf("  ", "骨架 UI 确认完成")) {
+            viewModel.dispatch(DormUiAction.UpdateLedgerDraft(draft.copy(note = text)))
+            viewModel.dispatch(DormUiAction.SubmitLedgerEntry)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(null, "骨架 UI 确认完成"), port.createLedgerInputs.map { it.note })
+    }
+
+    @Test
     fun invalidSkipReasonStaysAsFormNoticeInsteadOfServerError() = runTest {
         val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
         advanceUntilIdle()
 
-        viewModel.dispatch(DormUiAction.SkipDutyTask(DormPreviewFixtures.contentSnapshot.dutyTasks.first().taskId, " "))
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, port.snapshot.dutyTasks.single().taskId)
+        assertTrue(viewModel.uiState.value.leaveReasons.isEmpty())
+        viewModel.dispatch(DormUiAction.UpdateLeaveReason(key, " "))
+        viewModel.dispatch(DormUiAction.SkipDutyTask(key))
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
         assertEquals(DormScreenStatus.CONTENT, state.status)
-        assertTrue(state.notice.orEmpty().contains("1..240"))
+        assertTrue(port.skips.isEmpty())
+        assertEquals(" ", state.leaveReasons[key])
+        assertEquals("请填写请假原因，最多 240 字", state.notice)
+    }
+
+    @Test
+    fun leaveDraftBelongsToOneGroupAndTaskAndOnlySubmittedDraftClears() = runTest {
+        val source = DormPreviewFixtures.contentSnapshot
+        val task = source.dutyTasks.single()
+        val other = source.groups.single().copy(groupId = "second-group")
+        val port = FakeDormCollaborationPort(
+            source.copy(groups = source.groups + other, dutyTasks = listOf(task, task.copy(taskId = "second-task"))),
+        )
+        val first = DutyLeaveKey(DormPreviewFixtures.groupId, task.taskId)
+        val second = first.copy(taskId = "second-task")
+        val otherGroup = first.copy(groupId = other.groupId)
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLeaveReason(first, "  校外实习  "))
+        vm.dispatch(DormUiAction.SkipDutyTask(second))
+        advanceUntilIdle()
+        assertTrue(port.skips.isEmpty())
+        vm.dispatch(DormUiAction.UpdateLeaveReason(second, "课程冲突"))
+
+        port.snapshot = port.snapshot.copy(selectedGroupId = other.groupId)
+        vm.dispatch(DormUiAction.SelectGroup(other.groupId))
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(otherGroup))
+        vm.dispatch(DormUiAction.UpdateLeaveReason(first, "切换前的迟到输入"))
+        vm.dispatch(DormUiAction.SkipDutyTask(first))
+        advanceUntilIdle()
+        assertTrue(port.skips.isEmpty())
+        vm.dispatch(DormUiAction.UpdateLeaveReason(otherGroup, "另一群的草稿"))
+
+        port.snapshot = port.snapshot.copy(selectedGroupId = first.groupId)
+        vm.dispatch(DormUiAction.SelectGroup(first.groupId))
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(first))
+        advanceUntilIdle()
+        assertEquals(listOf(task.taskId to "校外实习"), port.skips)
+        assertEquals(mapOf(second to "课程冲突", otherGroup to "另一群的草稿"), vm.uiState.value.leaveReasons)
+
+        port.snapshot = DormSnapshot(groups = listOf(other), selectedGroupId = other.groupId)
+        vm.onGroupLeft(first.groupId)
+        advanceUntilIdle()
+        assertEquals(mapOf(otherGroup to "另一群的草稿"), vm.uiState.value.leaveReasons)
+    }
+
+    @Test
+    fun aDifferentTaskReceiptDoesNotClearTheDraft() = runTest {
+        val source = DormPreviewFixtures.contentSnapshot
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, source.dutyTasks.single().taskId)
+        val port = object : DormCollaborationPort by FakeDormCollaborationPort(source) {
+            override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String) =
+                source.dutyTasks.single().copy(taskId = "different", status = DormDutyTaskStatus.SKIPPED)
+        }
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "实习"))
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.ERROR_NON_RETRYABLE, vm.uiState.value.status)
+        assertEquals("实习", vm.uiState.value.leaveReasons[key])
+    }
+
+    @Test
+    fun failedLeaveRetainsInputAndLateSuccessKeepsNewEdits() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, port.snapshot.dutyTasks.single().taskId)
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        port.skipFailure = DormCollaborationException(DormErrorKind.NETWORK, "连接中断", retryable = true)
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "外出"))
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.OFFLINE, vm.uiState.value.status)
+        assertEquals("外出", vm.uiState.value.leaveReasons[key])
+
+        port.skipFailure = null
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        assertTrue(vm.uiState.value.actionInFlight)
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "新的安排"))
+        advanceUntilIdle()
+        assertEquals(listOf(key.taskId to "外出", key.taskId to "外出"), port.skips)
+        assertEquals("新的安排", vm.uiState.value.leaveReasons[key])
     }
 
     @Test
@@ -212,6 +390,7 @@ class DormViewModelTest {
         advanceUntilIdle()
         val amendInput = port.amendInputs.single().input
         assertEquals(-1000L, amendInput.amountFen)
+        assertEquals(null, amendInput.note)
         assertEquals(DormSplitRuleType.SELECTED, amendInput.splitRule.type)
         assertEquals(
             listOf(DormPreviewFixtures.member1, DormPreviewFixtures.member2, DormPreviewFixtures.member3),
@@ -235,6 +414,8 @@ class DormViewModelTest {
         val amendInputs = mutableListOf<TupleAmendInput>()
         val swapRequests = mutableListOf<Pair<String, String>>()
         val createLedgerInputs = mutableListOf<DormLedgerEntryInput>()
+        val skips = mutableListOf<Pair<String, String>>()
+        var skipFailure: DormCollaborationException? = null
 
         override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?): DormSnapshot {
             loadError?.let { throw it }
@@ -262,7 +443,11 @@ class DormViewModelTest {
         override suspend fun createDutyRota(groupId: String, input: DormDutyRotaInput, idempotencyKey: String): DormDutyRota = unsupported()
         override suspend fun completeDutyTask(taskId: String, note: String?, idempotencyKey: String): DormDutyTask = unsupported()
         override suspend fun confirmDutyTask(taskId: String, note: String?, idempotencyKey: String): DormDutyTask = unsupported()
-        override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String): DormDutyTask = unsupported()
+        override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String): DormDutyTask {
+            skips += taskId to reason
+            skipFailure?.let { throw it }
+            return snapshot.dutyTasks.single { it.taskId == taskId }.copy(status = DormDutyTaskStatus.SKIPPED, skipReason = reason)
+        }
 
         override suspend fun requestDutySwap(rotaId: String, taskId: String, type: String, targetMemberId: String, reason: String?, idempotencyKey: String): DormDutySwap {
             swapRequests += taskId to targetMemberId

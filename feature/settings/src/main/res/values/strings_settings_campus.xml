@@ -36,7 +36,7 @@
     <string name="settings_libtools_catalog_search">检索</string>
     <string name="settings_libtools_catalog_source_hint">来源：学校公共 OPAC 馆藏目录（只读检索）</string>
     <string name="settings_libtools_catalog_cover_a11y">《%1$s》图书封面</string>
-    <string name="settings_libtools_catalog_cover_placeholder_a11y">《%1$s》默认封面占位图标</string>
+    <string name="settings_libtools_catalog_cover_placeholder_a11y">《%1$s》封面暂未显示</string>
     <string name="settings_libtools_catalog_book_card_a11y">查看《%1$s》馆藏与索书号详情</string>
     <string name="settings_libtools_catalog_searching">正在检索「%1$s」馆藏书目与在馆状态…</string>
     <string name="settings_libtools_catalog_retry_search">重试检索</string>
@@ -71,13 +71,13 @@
     <string name="settings_libtools_seat_timeline_title">三阶段持久事件预览（T−30 / T−5 / T）</string>
     <string name="settings_libtools_seat_notify_boundary_hint">提醒通知仅用于到点提示，不作为后台保活机制；未获校方写授权时请前往学校官方页面手动办理。</string>
     <string name="settings_libtools_seat_drill_title">本地模拟抢座演练</string>
-    <string name="settings_libtools_seat_drill_desc">使用当前自定义目标时刻 %1$s 在本机演示 T−30 初检 → T−5 复检 → T 到达三阶段状态流转，不向学校服务器发送任何写请求。</string>
+    <string name="settings_libtools_seat_drill_desc">以 %1$s 为目标时刻，在本机模拟提前 30 分钟初检、提前 5 分钟复检和到点提醒。演练不会向学校提交预约或写入数据。</string>
     <string name="settings_libtools_seat_drill_start">开始本地演练</string>
     <string name="settings_libtools_seat_drill_next">推进下一阶段</string>
     <string name="settings_libtools_seat_drill_reset">重置演练</string>
     <string name="settings_libtools_seat_drill_stage_idle">待演练 · 准备按 %1$s 校验三阶段节点</string>
     <string name="settings_libtools_seat_drill_stage_precheck">演练 1/3 · T−30 初检完成（%1$s）：已核对学校规则窗口与本地偏好</string>
-    <string name="settings_libtools_seat_drill_stage_final">演练 2/3 · T−5 复检完成（%1$s）：已复核提醒通道与账号作用域</string>
+    <string name="settings_libtools_seat_drill_stage_final">演练 2/3 · 模拟 T−5 复检完成（%1$s）。未实际检查通知和账号，也未提交预约。</string>
     <string name="settings_libtools_seat_drill_stage_fire">演练 3/3 · T 时刻到达（%1$s）：已触发到点提醒，待人工前往官方入口选座</string>
 
     <!-- 空教室与无课参考 -->
@@ -99,5 +99,5 @@
     <string name="settings_libtools_school_title_directory">学校与能力</string>
     <string name="settings_libtools_school_title_detail">学校详情</string>
     <string name="settings_libtools_school_title_contribute">贡献学校适配</string>
-    <string name="settings_libtools_school_d1_boundary_note">仅依据公开资料与本人账号只读核验；未在真实学校账号验证的数据包与能力统一标注「未核验」，绝不冒充学校官方支持。</string>
+    <string name="settings_libtools_school_d1_boundary_note">资料来自公开信息和本人账号的只读核对。未经真实学校账号验证的资料和功能标为“未核验”，不代表学校官方支持。</string>
 </resources>

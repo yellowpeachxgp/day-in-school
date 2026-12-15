@@ -214,6 +214,7 @@ class AutomationRuntime internal constructor(
     }
 
     private fun requireCurrent() {
+        check(repository.profileDataWiper.wipeState.value.allowsAccess) { "清除未完成，自动化已暂停" }
         repository.requireActiveSession()
         check(repository.sessionGeneration == session.generation) { "身份已变更，请重新打开自动化" }
     }
@@ -344,13 +345,17 @@ class AutomationRuntime internal constructor(
         ): AutomationRuntime = synchronized(this) {
             val expected = AccountBackgroundScope.from(session)
             instance?.takeIf { it.session === session }?.let { return@synchronized it }
-            AutomationRuntime(context.applicationContext, session, homeRefreshPort).also {
-                instance = it
+            AutomationRuntime(context.applicationContext, session, homeRefreshPort).also { runtime ->
+                instance = runtime
                 session.repository.profileDataWiper.registerBeforeWipeHook("automation_runtime_wipe") {
-                    AutomationRuntimeCoordinator.cancelAll(context.applicationContext, expected)
-                    AutomationNotificationPoster.cancel(context.applicationContext, expected)
+                    runtime.wakeRunner.call {
+                        AutomationRuntimeCoordinator.cancelForWipe(context.applicationContext, expected)
+                        AutomationNotificationPoster.cancel(context.applicationContext, expected)
+                    }
                 }
-                AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
+                if (session.repository.profileDataWiper.wipeState.value.allowsAccess) {
+                    AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
+                }
             }
         }
 

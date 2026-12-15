@@ -42,14 +42,14 @@
 
     <!-- 本地确定性与安全边界声明 -->
     <string name="cis_automation_guardrail_title">本地确定性规则边界</string>
-    <string name="cis_automation_guardrail_body">所有规则仅在当前账号本机执行，不调用 BYOK AI、不上传校园凭据；证据缺失或数据陈旧时按未知处理，绝不触发确定性结论。</string>
+    <string name="cis_automation_guardrail_body">规则只在本机为当前账号运行，不调用 AI，也不上传校园登录信息。数据陈旧或缺失时，判断结果为“未知”。</string>
 
     <!-- 10/11 态状态矩阵文案 -->
     <string name="cis_automation_state_loading_title">正在读取本地自动化规则</string>
     <string name="cis_automation_state_loading_desc">仅读取当前账号已保存的规则与模板，不发起云端请求。</string>
     <string name="cis_automation_state_empty_title">还没有自动化规则</string>
     <string name="cis_automation_state_empty_desc">可以从下方 4 个内置模板一键套用，或新建定时、课前、水电阈值、校区围栏与领域事件规则；所有动作只在本机执行。</string>
-    <string name="cis_automation_state_partial_title">部分自动化证据暂不可用</string>
+    <string name="cis_automation_state_partial_title">部分规则所需的数据暂时不可用</string>
     <string name="cis_automation_state_partial_desc">部分依赖证据不可用；相关条件会保守按未知跳过，不产生误触发。</string>
     <string name="cis_automation_state_stale_title">依赖证据缓存可能已陈旧</string>
     <string name="cis_automation_state_stale_desc">陈旧数据不会触发确定性结论；建议刷新课表或水电采样后再评估。</string>
@@ -136,7 +136,7 @@
     <string name="cis_automation_editor_connector_to_action">条件全部通过后执行动作</string>
     <string name="cis_automation_editor_step_action_badge">步骤 3 · 本地动作</string>
     <string name="cis_automation_editor_step_action_title">执行哪些动作</string>
-    <string name="cis_automation_editor_step_action_subtitle">动作全部在本地完成，不调用 BYOK AI，不执行校方外部写操作</string>
+    <string name="cis_automation_editor_step_action_subtitle">动作在本机执行，不调用 AI，也不会修改学校系统中的数据。</string>
     <string name="cis_automation_editor_active_actions">已选 %1$d 项</string>
 
     <!-- 触发器表单项 -->
@@ -205,7 +205,7 @@
 
     <!-- UCR-001 试运行结构化结果面板 -->
     <string name="cis_automation_dry_run_title">试运行结构化结果</string>
-    <string name="cis_automation_dry_run_disclaimer">本次为本地只读模拟推演，未发送真实通知、未写入待办日程，也未调用 BYOK AI。</string>
+    <string name="cis_automation_dry_run_disclaimer">这是本机试运行。没有发送通知、添加待办或日程，也没有调用 AI。</string>
     <string name="cis_automation_dry_run_time">评估时间 %1$s · 耗时 %2$d ms</string>
     <string name="cis_automation_dry_run_eval_header">条件评估（%1$d/%2$d 项通过）</string>
     <string name="cis_automation_dry_run_eval_header_skipped">条件评估（未执行）</string>

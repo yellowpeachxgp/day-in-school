@@ -128,6 +128,8 @@ class CampusRepository internal constructor(
         runtimePort = campusServicesRuntimePort
     )
     private val parcelHubRuntimePort = object : ParcelHubRuntimePort {
+        override val identity: CloudIdentityRepository get() = cloudIdentityRepository
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override fun launchCloudSync() {
             repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }
         }
@@ -170,6 +172,7 @@ class CampusRepository internal constructor(
     )
 
     private val cloudIdentityRuntimePort = object : CloudIdentityRuntimePort {
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
@@ -199,6 +202,7 @@ class CampusRepository internal constructor(
     )
 
     private val syncOrchestratorRuntimePort = object : SyncOrchestratorRuntimePort {
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
@@ -211,8 +215,10 @@ class CampusRepository internal constructor(
         override fun revokeLibrarySeatSessionLocked() =
             librarySeatRepository.revokeLibrarySeatSessionLocked()
 
-        override fun requireActiveSession() =
+        override fun requireActiveSession() {
             this@CampusRepository.requireActiveSession()
+            check(profileDataWiper.wipeState.value.allowsAccess) { "当前档案清除未完成，已暂停同步" }
+        }
     }
     val syncOrchestrator: SyncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
@@ -257,6 +263,8 @@ class CampusRepository internal constructor(
 
     internal suspend fun initializeForSession() {
         database.openHelper.writableDatabase
+        profileDataWiper.restoreAccessBarrier()
+        if (!profileDataWiper.wipeState.value.allowsAccess) return
         syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
         termRepository.ensureInitialSeedIfNeeded()
         runCatching { libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
@@ -288,8 +296,9 @@ class CampusRepository internal constructor(
             timetableRepository.occurrenceWriteContext.occurrenceCommandWriteProgressHook = value
         }
 
-    val profileDataWiper = ProfileDataWiper(
+    val profileDataWiper: ProfileDataWiper = ProfileDataWiper(
         appContext = appContext,
+        supportsHautServices = supportsHautServices,
         accountProfileId = accountProfile.id,
         database = database,
         preferences = preferences,
@@ -308,10 +317,13 @@ class CampusRepository internal constructor(
     )
 
     init {
-        profileDataWiper.registerBeforeWipeHook("campus_services_account_and_web_wipe") {
-            runCatching { utilityAccountStore.wipeAll() }
-            runCatching { xiaomiAccountVault.saveAccounts(emptyList()) }
-            runCatching { SchoolWebSessionManager.clearAllSchoolWebSessions() }
+        profileDataWiper.registerBeforeWipeHook("parcel_actions_wipe") { parcelHubRepository.clearLocalParcelActions() }
+        profileDataWiper.registerBeforeWipeHook("utility_account_wipe") { utilityAccountStore.wipeAll() }
+        profileDataWiper.registerBeforeWipeHook("xiaomi_account_wipe") { xiaomiAccountVault.wipeAll() }
+        profileDataWiper.registerBeforeWipeHook("school_web_session_wipe") {
+            // 学校网页采用单活动会话，沿用切换时会核验清理结果的入口。
+            requireActiveSession()
+            SchoolWebSessionManager.clearForProfileSwitch()
         }
         repoScope.launch {
             runCatching { profileDataWiper.sanitizePersistedNullLiteralsForFacade(sanitizeBookingPlanWriteHookForTest) }
