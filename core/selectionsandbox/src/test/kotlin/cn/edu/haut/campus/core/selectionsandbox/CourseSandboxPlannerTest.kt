@@ -163,6 +163,8 @@ class CourseSandboxPlannerTest {
         assertTrue("cs101-b" in selected && "mus101-a" in selected)
         assertTrue(saved.toManualCsv().contains("cs101-a"))
         assertTrue(saved.toManualCsv().contains("未提交"))
+        val same = CourseSandboxPlanner.scenarioFromPlan(source, plan, "重复保存", java.time.Instant.EPOCH.plusSeconds(3))
+        assertEquals(saved.id, same.id)
         assertEquals(2, source.draft.entries.size)
         assertEquals(2, source.offerings.first().classes.size)
     }
