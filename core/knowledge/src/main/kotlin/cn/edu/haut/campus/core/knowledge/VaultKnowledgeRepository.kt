@@ -366,6 +366,7 @@ class VaultKnowledgeRepository internal constructor(
             actorDetail = "knowledge-review-task-upsert",
             writeGroupId = writeGroupId
         ) {
+            check(reviewDocuments.readDocument(task.id) == existingDocument) { "复习任务已变更，请刷新再试" }
             reviewDocuments.writeDocument(task.id, encodeReviewTaskDocument(task))
             reconcileReviewSchedule(existing, task, actor, writeGroupId)
             task
