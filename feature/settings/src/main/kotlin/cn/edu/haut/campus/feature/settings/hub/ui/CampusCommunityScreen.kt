@@ -742,10 +742,14 @@ internal fun CampusCommunityScreenContent(
                     } else {
                         // 1. App 用户交流群、QQ 频道与问题反馈专卡（与校内社团招新群严格区分）
                         val appUserQqGroup = feedbackGroup(
-                            prefs.customClubGroupNumbers["__app_user_feedback_qq_group__"] ?: catalog.officialChannels.userFeedbackQqGroup
+                            prefs.customClubGroupNumbers["__app_user_feedback_qq_group__"]?.takeIf { it.isNotBlank() }
+                                ?: catalog.officialChannels.userFeedbackQqGroup.takeIf { it.isNotBlank() }
                         )
                         val appUserChannelUrl = feedbackChannel(
-                            prefs.customChannelUrls["__app_user_feedback_channel__"] ?: catalog.officialChannels.userFeedbackChannelUrl
+                            prefs.customChannelUrls["__app_user_feedback_channel__"]?.takeIf { it.isNotBlank() }
+                                ?: catalog.officialChannels.userFeedbackChannelUrl.takeIf {
+                                    it.isNotBlank() && !it.contains("github.com", ignoreCase = true)
+                                }
                         )
                         var showEditAppFeedbackGroupDialog by remember { mutableStateOf(false) }
 
