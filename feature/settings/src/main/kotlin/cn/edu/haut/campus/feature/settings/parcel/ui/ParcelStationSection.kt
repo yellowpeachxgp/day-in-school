@@ -154,7 +154,8 @@ internal fun ParcelRouteReminderAndStationsSection(
             }
             XPeachSwitch(
                 checked = aiConsentGranted,
-                onCheckedChange = onToggleAiConsent
+                onCheckedChange = onToggleAiConsent,
+                enabled = false
             )
         }
     }
@@ -168,9 +169,7 @@ internal fun ParcelRouteReminderAndStationsSection(
         )
         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
         Text(
-            text = "• 莲花街校区：北苑菜鸟驿站、南苑菜鸟驿站、西区快递中心（08:30–21:00）\n" +
-                "• 嵩山路校区：校区菜鸟驿站与丰巢快递柜\n" +
-                "• 桌面小组件：添加「4×2 快递取件码」小组件，可在桌面直接查看取件码。",
+            text = "按已保存的驿站分组。具体地点、营业时间和取件码有效期，请以驿站最新通知为准。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

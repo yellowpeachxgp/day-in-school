@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
+import cn.edu.haut.campus.core.campusservices.ParcelHubEngine
 import cn.edu.haut.campus.core.campusservices.XiaomiPassportClient
 import cn.edu.haut.campus.core.designsystem.XPeachGlassSurface
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
@@ -86,6 +87,7 @@ internal fun XiaomiLoginWebViewDialog(
     onDismiss: () -> Unit,
     onLoginSuccess: (token: String, cUserId: String, accountId: String, detectedPhones: List<String>) -> Unit
 ) {
+    if (!ParcelHubEngine.xiaomiSyncAvailable) return
     val scope = rememberCoroutineScope()
     val reducedMotion = XPeachTheme.reducedMotion
     var statusText by remember {

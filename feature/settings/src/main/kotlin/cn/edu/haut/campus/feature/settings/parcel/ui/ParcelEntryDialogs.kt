@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.campusservices.ParcelHubEngine
@@ -59,7 +60,11 @@ internal fun AddParcelDialog(
 ) {
     val scope = rememberCoroutineScope()
     var trackingInput by remember { mutableStateOf("") }
-    var carrierInput by remember { mutableStateOf("顺丰速运") }
+    var carrierInput by remember { mutableStateOf("") }
+    var pickupInput by remember { mutableStateOf("") }
+    var stationInput by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailure by remember { mutableStateOf<String?>(null) }
     var titleInput by remember { mutableStateOf("") }
     var smsInput by remember { mutableStateOf("") }
 
@@ -69,7 +74,7 @@ internal fun AddParcelDialog(
 
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加快递 / 粘贴取件短信") },
+        title = { Text("手动录入或粘贴取件通知") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -77,39 +82,65 @@ internal fun AddParcelDialog(
             ) {
                 OutlinedTextField(
                     value = smsInput,
+                    enabled = !saving,
                     onValueChange = { smsInput = it },
-                    label = { Text("粘贴取件短信") },
+                    label = { Text("粘贴取件通知（选填）") },
                     shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("parcel-notice")
                 )
                 if (smsInput.isNotBlank()) {
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         if (previewExtracted != null) {
                             Text(
-                                text = "已识别取件码：${previewExtracted.pickupCode} · 驿站：${previewExtracted.stationName ?: "校园驿站"}",
+                                text = "已识别取件码：${previewExtracted.pickupCode} · 驿站：${previewExtracted.stationName ?: "待填写"}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = XPeachTheme.readablePrimary
                             )
                         } else {
                             Text(
-                                text = "未识别到取件码，可在下方直接填写单号与备注",
+                                text = "未能安全识别取件码，请清空通知后手动填写",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
+                if (smsInput.isNotBlank()) {
+                    TextButton(onClick = { smsInput = "" }, enabled = !saving) { Text("清空通知") }
+                }
                 OutlinedTextField(
                     value = trackingInput,
+                    enabled = !saving,
                     onValueChange = { trackingInput = it },
-                    label = { Text("快递单号（粘贴短信后可留空）") },
+                    label = { Text("运单号（有取件码可留空）") },
                     placeholder = { Text("如 SF1234567890") },
                     singleLine = true,
                     shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("parcel-number")
+                )
+                Text(
+                    "相同运单号会合并。没有运单号时每次新建一件。手填内容优先于识别结果。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = pickupInput,
+                    enabled = !saving,
+                    onValueChange = { pickupInput = it },
+                    label = { Text("取件码（选填）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("parcel-pickup")
+                )
+                OutlinedTextField(
+                    value = stationInput,
+                    enabled = !saving,
+                    onValueChange = { stationInput = it },
+                    label = { Text("驿站或快递柜（选填）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("parcel-station")
                 )
                 OutlinedTextField(
                     value = carrierInput,
+                    enabled = !saving,
                     onValueChange = { carrierInput = it },
                     label = { Text("快递公司") },
                     singleLine = true,
@@ -118,42 +149,63 @@ internal fun AddParcelDialog(
                 )
                 OutlinedTextField(
                     value = titleInput,
+                    enabled = !saving,
                     onValueChange = { titleInput = it },
                     label = { Text("物品备注（选填）") },
                     singleLine = true,
                     shape = RoundedCornerShape(RadiusTokens.Control),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    if (trackingInput.isBlank()) "未填运单号，只在本机保存。通知原文不保存。" else "请核对后保存。已绑定校园云时，包裹信息可能随账号同步。通知原文不保存。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                saveFailure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
-                enabled = trackingInput.isNotBlank() || previewExtracted != null,
+                enabled = !saving && (smsInput.isBlank() || previewExtracted != null) &&
+                    (trackingInput.isNotBlank() || pickupInput.isNotBlank() || previewExtracted != null),
                 shape = RoundedCornerShape(RadiusTokens.Control),
                 modifier = Modifier.heightIn(min = TouchTargetTokens.ActionButtonMinHeight),
                 onClick = {
-                    scope.launch {
-                        val resolvedTracking = trackingInput.trim().ifBlank {
-                            val codePart = previewExtracted?.pickupCode?.replace(Regex("[^A-Za-z0-9]"), "") ?: "PKG"
-                            "SMS-$codePart-${System.currentTimeMillis() % 10000}"
+                    if (saving) return@Button
+                    val notice = smsInput.takeIf { previewExtracted != null }
+                    val pickup = pickupInput.cleanNullableLiteral() ?: previewExtracted?.pickupCode
+                    val station = stationInput.cleanNullableLiteral() ?: previewExtracted?.stationName
+                    val resolvedTracking = runCatching { ParcelHubEngine.entryNumber(trackingInput, pickup) }
+                        .getOrElse {
+                            saveFailure = it.message
+                            return@Button
                         }
+                    val carrier = carrierInput.trim()
+                    val title = titleInput.trim()
+                    saving = true
+                    saveFailure = null
+                    scope.launch {
                         actions.upsertParcelItemFromInput(
                             trackingNumberRaw = resolvedTracking,
-                            carrierName = carrierInput.trim().ifBlank { "校园快递" },
-                            providerId = if (smsInput.isNotBlank()) "parcel.notification-parser" else "parcel.manual",
-                            itemTitleInput = titleInput,
-                            rawNotificationText = smsInput
+                            carrierName = carrier,
+                            providerId = if (notice == null) ParcelHubEngine.MANUAL else ParcelHubEngine.NOTIFICATION,
+                            pickupCodeInput = pickup,
+                            stationNameInput = station ?: if (ParcelHubEngine.isLocalNumber(resolvedTracking)) "驿站待核对" else null,
+                            itemTitleInput = title,
+                            rawNotificationText = notice
                         ).onSuccess { saved ->
                             onSaved(
                                 "已保存快递" + (saved.pickupCode?.let { " · 取件码 $it" } ?: " ${saved.trackingNumber}")
                             )
                         }.onFailure { err ->
-                            onError(err.message ?: "保存失败")
+                            saving = false
+                            val message = "保存失败，请核对运单和当前账号后重试"
+                            saveFailure = message
+                            onError(message)
                         }
                     }
                 }
             ) {
-                Text("保存快递")
+                Text(if (saving) "正在保存…" else "保存快递")
             }
         },
         dismissButton = {
@@ -195,7 +247,7 @@ internal fun XiaomiPhoneBindDialog(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
                 Text(
-                    text = "已绑定的收件手机号（${account.phones.size} 个，同步时自动查询这些号码名下的全部快递）：",
+                    text = "此来源的收件手机号（${account.phones.size} 个）",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -302,7 +354,7 @@ internal fun XiaomiPhoneBindDialog(
                                     .onSuccess { updated ->
                                         onAccountUpdated(updated)
                                         phoneInput = ""
-                                        dialogHint = "已添加手机号，可立即同步快递"
+                                        dialogHint = "已添加手机号，查询仍需平台许可"
                                         onMessage("已绑定手机号 ${updated.maskedPhonesSummary}")
                                     }
                                     .onFailure { err ->
@@ -413,7 +465,7 @@ internal fun ParcelTimelineDialog(
     val cleanCarrier = parcel.carrierName.cleanNullLiteral("校园快递")
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("$cleanCarrier · ${parcel.trackingNumber}") },
+        title = { Text(if (ParcelHubEngine.isLocalNumber(parcel.trackingNumber)) cleanCarrier else "$cleanCarrier · ${parcel.trackingNumber}") },
         text = {
             Column(
                 modifier = Modifier
@@ -422,17 +474,23 @@ internal fun ParcelTimelineDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
-                if (cleanPickup != null) {
+                if (cleanPickup != null && parcel.status == "READY_FOR_PICKUP") {
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "取件码：$cleanPickup · $cleanStation",
+                            text = "取件码：$cleanPickup · " + if (parcel.stationName.isNullOrBlank()) "驿站待核对" else cleanStation,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = XPeachTheme.readablePrimary
                         )
                     }
                 }
-                FilledTonalButton(
+                Text(parcel.parcelSourceLabel(), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "记录时间 " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(parcel.updatedAtEpochMillis)) +
+                        "。这里显示已保存的记录，取件码有效期和物流进度请以最新通知为准。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (ParcelHubEngine.xiaomiSyncAvailable && parcel.sourcesJson.contains(ParcelHubEngine.XIAOMI)) FilledTonalButton(
                     onClick = {
                         scope.launch {
                             refreshing = true
@@ -453,12 +511,12 @@ internal fun ParcelTimelineDialog(
                         .fillMaxWidth()
                         .heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
                 ) {
-                    Text(if (refreshing) "正在查询实时轨迹…" else "刷新完整物流轨迹")
+                    Text(if (refreshing) "正在查询…" else "查询小米快递记录")
                 }
 
                 if (points.isEmpty()) {
                     Text(
-                        text = "当前摘要：${parcel.estimatedDeliveryText}",
+                        text = "已保存的信息：${parcel.parcelRecordSummary()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

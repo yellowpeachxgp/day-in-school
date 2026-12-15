@@ -23,6 +23,19 @@ class ParcelSourcePermissionTest {
     }
 
     @Test
+    fun sameCodeWithoutTrackingDoesNotMergeOrEncodeTheCode() {
+        val code = "A-1-2345"
+        val first = ParcelHubEngine.entryNumber("", code)
+        val second = ParcelHubEngine.entryNumber("  ", code)
+        assertTrue(first != second)
+        assertTrue(ParcelHubEngine.isLocalNumber(first))
+        assertEquals(first, ParcelHubEngine.normalizeTrackingNumber(first))
+        assertEquals("SF123456", ParcelHubEngine.entryNumber(" sf-123 456 ", code))
+        assertTrue(runCatching { ParcelHubEngine.entryNumber(" ", "  ") }.isFailure)
+        assertTrue(runCatching { ParcelHubEngine.entryNumber("??", code) }.isFailure)
+    }
+
+    @Test
     fun mixedVerificationAndPickupNoticesAreNeverImported() {
         val pickup = "【校园驿站】请凭取件码 A-1-2345 领取包裹"
         assertEquals("A-1-2345", ParcelHubEngine.resolvePickupCodeFromText(pickup)?.pickupCode)

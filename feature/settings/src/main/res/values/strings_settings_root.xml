@@ -90,7 +90,7 @@
 
     <!-- 各项服务入口文案 -->
     <string name="settings_home_service_parcel_title">我的快递</string>
-    <string name="settings_home_service_parcel_subtitle">取件码与物流进度</string>
+    <string name="settings_home_service_parcel_subtitle">手动录入与取件通知</string>
     <string name="settings_home_service_parcel_waiting_fmt">待取 %1$d 件</string>
     <string name="settings_home_service_parcel_total_fmt">共 %1$d 件</string>
 

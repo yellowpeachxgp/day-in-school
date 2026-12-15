@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
+import cn.edu.haut.campus.core.campusservices.ParcelHubEngine
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
@@ -194,7 +195,7 @@ internal fun ParcelItemCard(
     val cleanStationName = item.stationName.cleanNullableLiteral()
     val cleanItemTitle = item.itemTitle.cleanNullableLiteral()
     val cleanCarrierName = item.carrierName.cleanNullLiteral("校园快递")
-    val cleanEstimatedText = item.estimatedDeliveryText.cleanNullLiteral("正在更新物流状态")
+    val cleanEstimatedText = item.parcelRecordSummary()
     val hasArrivalCue = cleanPickupCode != null || cleanStationName != null ||
         cleanEstimatedText.contains(Regex("驿站|快递柜|取件|代收|自提"))
     val statusEnum = if (
@@ -224,7 +225,7 @@ internal fun ParcelItemCard(
                     }
                 )
                 Text(
-                    text = cleanItemTitle ?: "$cleanCarrierName (${item.trackingNumber})",
+                    text = cleanItemTitle?.let { "$it · $cleanCarrierName" } ?: cleanCarrierName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -232,7 +233,7 @@ internal fun ParcelItemCard(
                 )
             }
             Text(
-                text = cleanCarrierName,
+                text = item.parcelSourceLabel(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -308,7 +309,7 @@ internal fun ParcelItemCard(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             Text(
-                text = stringResource(R.string.settings_sec_parcel_tracking_number, item.trackingNumber),
+                text = if (ParcelHubEngine.isLocalNumber(item.trackingNumber)) "未填写运单号" else stringResource(R.string.settings_sec_parcel_tracking_number, item.trackingNumber),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterVertically)
@@ -350,16 +351,14 @@ internal fun XiaomiPhoneSyncIntroCard(
 ) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "绑定手机号 · 自动同步快递",
+            text = "小米快递账号",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
         Text(
-            text = "1. 登录小米账号（支持手机号验证码或扫码登录）。\n" +
-                "2. 绑定常用收件手机号（支持多个号码）。\n" +
-                "3. 点击「同步快递」，即可拉取顺丰、京东、菜鸟等快递进度与驿站取件码。",
+            text = "此来源需要独立许可，手机号只能用于核实本人控制权。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -404,6 +403,19 @@ internal fun XiaomiAccountCard(
     onSync: () -> Unit,
     onRemove: () -> Unit
 ) {
+    if (!ParcelHubEngine.xiaomiSyncAvailable) {
+        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+            Text("本机旧连接 · 小米快递已停用", style = MaterialTheme.typography.titleSmall)
+            if (account.phones.isNotEmpty()) {
+                Text(account.maskedPhonesSummary, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("移除仅清理本机连接，不会删除包裹或变更平台账号。", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onRemove, modifier = Modifier.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)) {
+                Text(stringResource(R.string.settings_sec_parcel_logout_account))
+            }
+        }
+        return
+    }
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -417,7 +429,7 @@ internal fun XiaomiAccountCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "ID: ${account.accountId} · 已绑手机号 (${account.phones.size} 个)：${account.maskedPhonesSummary}",
+                    text = account.maskedPhonesSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

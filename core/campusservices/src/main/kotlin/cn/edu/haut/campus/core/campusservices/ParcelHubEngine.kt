@@ -118,6 +118,17 @@ object ParcelHubEngine {
         """【([^】]{2,20}(?:驿站|丰巢|快递柜|服务中心))】|([^\s，,。！!：:]{2,20}(?:菜鸟驿站|妈妈驿站|兔喜生活|兔喜快递超市|丰巢智能柜|近邻宝))"""
     )
 
+    private val localNumber = Regex("LOCAL[A-F0-9]{24}")
+
+    fun isLocalNumber(number: String): Boolean = localNumber.matches(number)
+
+    // 没有运单号时按次新建，取件码不作为包裹身份，也不进入替代编号。
+    fun entryNumber(tracking: String, pickupCode: String?): String {
+        if (tracking.isNotBlank()) return normalizeTrackingNumber(tracking)
+        require(!pickupCode.isNullOrBlank()) { "请填写运单号或取件码" }
+        return "LOCAL" + java.util.UUID.randomUUID().toString().replace("-", "").take(24).uppercase()
+    }
+
     fun normalizeTrackingNumber(raw: String): String {
         val cleaned = raw.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
         require(cleaned.length in 6..32) {

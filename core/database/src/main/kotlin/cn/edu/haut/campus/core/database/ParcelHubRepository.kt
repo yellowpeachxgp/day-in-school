@@ -59,11 +59,11 @@ class ParcelHubRepository internal constructor(
     ): Result<ParcelItemEntity> = runCatching {
         val spec = ParcelHubEngine.enforceProviderAuthority(providerId)
         if (!spec.allowClientImport) throw SecurityException("此快递来源不支持录入")
-        require(providerId != ParcelHubEngine.NOTIFICATION || ParcelHubEngine.resolvePickupCodeFromText(rawNotificationText) != null) {
-            "未能安全识别取件码，请清空通知后手动填写"
-        }
         val normalizedTracking = ParcelHubEngine.normalizeTrackingNumber(trackingNumberRaw)
         val extracted = ParcelHubEngine.resolvePickupCodeFromText(rawNotificationText)
+        require(providerId != ParcelHubEngine.NOTIFICATION || extracted != null) {
+            "未能安全识别取件码，请清空通知后手动填写"
+        }
         val effectivePickup = pickupCodeInput.cleanNullableLiteral() ?: extracted?.pickupCode.cleanNullableLiteral()
         val effectiveStation = stationNameInput.cleanNullableLiteral() ?: extracted?.stationName.cleanNullableLiteral()
         val effectiveTitle = itemTitleInput.cleanNullableLiteral()
