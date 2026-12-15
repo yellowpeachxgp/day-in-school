@@ -112,6 +112,7 @@ class TeamTimeGroupControlsTest {
                     groupControls = {
                         TeamTimeGroupControls(
                             port = port,
+                            inviteZone = java.time.ZoneId.of("Asia/Shanghai"),
                             groupId = port.id.takeIf { selected },
                             enabled = true,
                             onJoined = { enteredGroup = it },

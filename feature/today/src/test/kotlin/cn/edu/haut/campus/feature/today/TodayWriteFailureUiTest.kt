@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayUiState
@@ -28,6 +29,20 @@ import org.robolectric.annotation.Config
 class TodayWriteFailureUiTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun seatStopFeedbackRemainsActionableWithoutAnActiveSeatCard() {
+        val actions = mutableListOf<TodayUiAction>()
+        val message = "停止结果待查，请到选座页核实，请勿重复提交"
+        composeRule.setContent {
+            TodayScreen(state = TodayUiState(seatStopFeedback = message), onAction = { actions.add(it) })
+        }
+        composeRule.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看预约").performScrollTo().performClick()
+        assertTrue(TodayUiAction.OpenLibrarySeats in actions)
+        composeRule.onNodeWithText("收起").performScrollTo().performClick()
+        assertTrue(TodayUiAction.DismissSeatStopFeedback in actions)
+    }
 
     @Test
     fun termSwitchFailureKeepsDialogOpenAndShowsError() {

@@ -9,19 +9,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.StationPickup
+import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachSwitch
@@ -37,7 +47,7 @@ internal fun ParcelStationGroupCard(
     inTransitCount: Int,
     pickedUpCount: Int,
     largeFont: Boolean,
-    onMarkStationPickedUp: (String) -> Unit
+    onMarkStationPickedUp: (StationPickup) -> Unit
 ) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -47,7 +57,7 @@ internal fun ParcelStationGroupCard(
             modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
-        val byStation = readyParcels.groupBy { it.stationName.cleanNullableLiteral() ?: "默认校园驿站" }
+        val byStation = readyParcels.groupBy { it.stationName.cleanNullableLiteral() }
         if (byStation.isEmpty()) {
             Text(
                 text = "当前没有待取快递，另有 $inTransitCount 件在途、$pickedUpCount 件已取件。",
@@ -65,7 +75,7 @@ internal fun ParcelStationGroupCard(
                 val stationInfo: @Composable (Modifier) -> Unit = { mod ->
                     Column(modifier = mod) {
                         Text(
-                            text = "$station（共 ${list.size} 件待取）",
+                            text = "${station ?: "站点待确认"}（共 ${list.size} 件待取）",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -76,16 +86,16 @@ internal fun ParcelStationGroupCard(
                         )
                     }
                 }
-                val canMarkAll = list.isNotEmpty() && list.first().stationName.cleanNullableLiteral() != null
+                val selection = StationPickup.fromVisible(station, list)
                 if (largeFont) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
                         stationInfo(Modifier.fillMaxWidth())
-                        if (canMarkAll) {
+                        if (selection != null) {
                             FilledTonalButton(
-                                onClick = { onMarkStationPickedUp(station) },
+                                onClick = { onMarkStationPickedUp(selection) },
                                 shape = RoundedCornerShape(RadiusTokens.Control),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -106,9 +116,9 @@ internal fun ParcelStationGroupCard(
                                 .weight(1f)
                                 .padding(end = SpacingTokens.Md)
                         )
-                        if (canMarkAll) {
+                        if (selection != null) {
                             FilledTonalButton(
-                                onClick = { onMarkStationPickedUp(station) },
+                                onClick = { onMarkStationPickedUp(selection) },
                                 shape = RoundedCornerShape(RadiusTokens.Control),
                                 modifier = Modifier.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
                             ) {
@@ -175,4 +185,44 @@ internal fun ParcelRouteReminderAndStationsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+@Composable
+internal fun StationPickupDialog(
+    selection: StationPickup,
+    onDismiss: () -> Unit,
+    onConfirm: (StationPickup) -> Unit
+) {
+    var selected by remember(selection) { mutableStateOf(selection.items.map { it.id }.toSet()) }
+    XPeachAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("确认「${selection.station}」取件") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("只标记勾选的待取件。状态或站点有变时会跳过。")
+                selection.items.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val label = "${item.carrierName} · 运单尾号 ${item.trackingNumber.takeLast(6)}"
+                        Text(label, modifier = Modifier.weight(1f))
+                        XPeachSwitch(
+                            checked = item.id in selected,
+                            onCheckedChange = { checked ->
+                                selected = if (checked) selected + item.id else selected - item.id
+                            },
+                            modifier = Modifier.semantics { contentDescription = label }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = selected.isNotEmpty(), onClick = { onConfirm(selection.selected(selected)) }) {
+                Text("确认已取 ${selected.size} 件")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }

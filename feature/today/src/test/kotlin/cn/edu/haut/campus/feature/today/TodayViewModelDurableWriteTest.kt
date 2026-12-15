@@ -9,6 +9,8 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.model.ClassOccurrence
 import cn.edu.haut.campus.core.model.ClassStatus
@@ -136,6 +138,94 @@ class TodayViewModelDurableWriteTest {
             ScheduleOutcome.Failed("TEST_NOOP")
 
         override fun cancel(taskId: String, generation: Int) = Unit
+    }
+
+    @Test
+    fun parcelActionsRequireVisibleConfirmationAndNeverReportUnboundSourcesAsUpdated() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = DurableWriteViewModelFixture.create(context, "prof_today_parcel_" + System.nanoTime())
+        try {
+            val dao = fixture.database.cloudAndParcelDao()
+            val viewModel = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+            viewModel.onAction(TodayUiAction.SyncParcels)
+            val result = withTimeout(10_000L) {
+                viewModel.uiState.first { it.dynamicSyncBanner?.contains("校园云快递") == true }
+            }
+            val banner = requireNotNull(result.dynamicSyncBanner)
+            assertTrue(banner.contains("未绑定收件手机号"))
+            assertTrue(banner.contains("未绑定通行证"))
+            assertFalse(banner.contains("快递已更新"))
+
+            repeat(6) { n ->
+                dao.upsertParcelItem(
+                    ParcelItemEntity(
+                        id = "test$n", trackingNumber = "SF1000000$n", carrierName = "快递", carrierCode = "SF",
+                        status = "READY_FOR_PICKUP", pickupCode = null, stationName = "北苑驿站", itemTitle = null,
+                        estimatedDeliveryText = "待取", sourcesJson = "[]", fieldProvenanceJson = "{}",
+                        checkpointsJson = "[]", createdAtEpochMillis = 1L, updatedAtEpochMillis = n.toLong()
+                    )
+                )
+            }
+            val visible = withTimeout(10_000L) { viewModel.uiState.first { it.parcelItems.size == 6 } }.parcelItems
+            viewModel.onAction(TodayUiAction.MarkStationParcelsPickedUp("北苑驿站"))
+            val hub = fixture.repository.parcelHubRepository
+            val selection = requireNotNull(hub.takePickupConfirmation())
+            assertEquals(visible.take(4), selection.items)
+            assertEquals(visible, dao.getParcelItemsSnapshot())
+            assertTrue(hub.takePickupConfirmation() == null)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun seatStopUsesClickedRowAndKeepsFeedbackAfterTheCardDisappears() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "prof_today_seat_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val dao = fixture.database.cloudAndParcelDao()
+            val plan = LibraryBookingPlanEntity(
+                id = "fixture-reminder", schoolId = fixture.profile.schoolId, executionMode = "MANUAL_REMINDER",
+                targetLocalDate = "2099-12-16", targetLocalTime = "08:33", timezoneId = "Asia/Shanghai",
+                precheckAtEpochMillis = 1, finalCheckAtEpochMillis = 2, fireAtEpochMillis = 3,
+                precheckStatus = "ARMED", finalCheckStatus = "ARMED", fireStatus = "ARMED",
+                preferredAreaName = "合成阅览室", preferredSeatLabel = "模拟座位", allowAlternativeSeat = false,
+                cloudJobId = null, externalBookingId = null, evidenceSha256 = null, priceMicropeach = 0,
+                paymentState = "NOT_REQUIRED", status = "ARMED", stateVersion = 1, generation = 1,
+                lastDiagnosticMessage = "", createdAtEpochMillis = 1, updatedAtEpochMillis = 1
+            )
+            dao.upsertLibraryBookingPlan(plan)
+            val executor = TodayWriteExecutor(writeScope, object : TodaySessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String, sessionGeneration: Long, write: suspend () -> T
+                ): T = write()
+            })
+            val vm = fixture.startViewModel(createReminderCoordinator(fixture), executor)
+            withTimeout(10_000L) { vm.uiState.first { plan in it.bookingPlans } }
+            vm.onAction(TodayUiAction.StopSeatDelegation(plan.copy(generation = 0)))
+            assertTrue(vm.uiState.value.seatStopFeedback.orEmpty().contains("未发出"))
+            assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
+            vm.onAction(TodayUiAction.StopSeatDelegation(plan))
+            val stopped = withTimeout(10_000L) {
+                vm.uiState.first { it.seatStopFeedback.orEmpty().contains("委托已停止") }
+            }
+            assertEquals(null, stopped.stoppingSeatPlanId)
+            assertEquals("CANCELLED", dao.getLibraryBookingPlanById(plan.id)?.status)
+            vm.onAction(TodayUiAction.DismissSeatStopFeedback)
+            assertEquals(null, vm.uiState.value.seatStopFeedback)
+
+            val inFlight = plan.copy(status = "EXECUTING", fireStatus = "DISPATCH_INTENT", generation = 3)
+            dao.upsertLibraryBookingPlan(inFlight)
+            withTimeout(10_000L) { vm.uiState.first { inFlight in it.bookingPlans } }
+            vm.onAction(TodayUiAction.StopSeatDelegation(inFlight))
+            withTimeout(10_000L) { vm.uiState.first { it.seatStopFeedback.orEmpty().contains("停止结果待查") } }
+            assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", dao.getLibraryBookingPlanById(plan.id)?.status)
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
     }
 
     @Test

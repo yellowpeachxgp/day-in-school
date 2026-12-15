@@ -49,5 +49,5 @@
     <string name="cis_today_state_action_sync">去同步</string>
     <string name="cis_today_state_action_login">去登录</string>
     <string name="cis_today_state_action_settings">前往设置</string>
-    <string name="cis_today_state_action_refresh">立即刷新</string>
+    <string name="cis_today_state_action_refresh">去同步</string>
 </resources>

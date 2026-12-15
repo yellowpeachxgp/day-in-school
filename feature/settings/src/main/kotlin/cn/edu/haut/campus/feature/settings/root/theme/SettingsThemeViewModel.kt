@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiAction
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,14 +38,14 @@ class SettingsThemeViewModel(
     override suspend fun setUseDynamicColor(enabled: Boolean) = repository.campusServicesRepository.setUseDynamicColor(enabled)
     override suspend fun setThemePalette(paletteKey: String, customSeedArgb: Long?) =
         repository.campusServicesRepository.setThemePalette(paletteKey, customSeedArgb)
-    override suspend fun saveCustomWallpaperTheme(
-        localPath: String,
+    override fun captureWallpaperRead() = WallpaperReadScope.capture(repository)
+    override suspend fun applyWallpaperRead(
+        read: WallpaperReadScope,
+        localPath: String?,
         primarySeedArgb: Long,
         extractedSwatches: List<Long>,
         enableLiquidGlass: Boolean
-    ) = repository.campusServicesRepository.saveCustomWallpaperTheme(localPath, primarySeedArgb, extractedSwatches, enableLiquidGlass)
-    override suspend fun saveExtractedDesktopSwatches(primarySeedArgb: Long, extractedSwatches: List<Long>) =
-        repository.campusServicesRepository.saveExtractedDesktopSwatches(primarySeedArgb, extractedSwatches)
+    ) = read.commit(repository, localPath, primarySeedArgb, extractedSwatches, enableLiquidGlass)
     override suspend fun updateWallpaperVisualParams(alpha: Float?, blurDp: Float?, cardAlpha: Float?) =
         repository.campusServicesRepository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
     override suspend fun resetWallpaperVisualParams() = repository.campusServicesRepository.resetWallpaperVisualParams()

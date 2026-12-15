@@ -78,7 +78,7 @@ class TeamTimeViewModel(
                     it.copy(
                         status = TeamTimeStatus.ERROR_TERMINAL,
                         working = false,
-                        errorMessage = "组队找时间装配失败：" + (error.message ?: error::class.simpleName),
+                        errorMessage = "无法打开组队找时间。" + (error.message ?: error::class.simpleName),
                     )
                 }
             }
@@ -91,7 +91,7 @@ class TeamTimeViewModel(
             TeamTimeUiAction.RetryClicked -> refresh()
             TeamTimeUiAction.LoginRequested -> emit(TeamTimeUiEffect.NavigateToCloudLogin)
             TeamTimeUiAction.PermissionRequested -> mutableState.update {
-                it.copy(notice = "群组忙闲与投票权限由云端按成员身份判定；请确认你仍是该群成员后重试")
+                it.copy(notice = "查看忙闲和投票需要群组权限。请确认你仍是该群成员后重试。")
             }
             is TeamTimeUiAction.GroupSelected -> selectGroup(action.groupId)
             is TeamTimeUiAction.GroupNameChanged -> mutableState.update {
@@ -246,7 +246,7 @@ class TeamTimeViewModel(
                             status = baseStatus,
                             selectedGroupId = selected,
                             errorMessage = degradedMessage,
-                            notice = groupNotice ?: if (groupsResult.staleness == Staleness.STALE) "群组列表来自本地快照，成员与忙闲仍需在线核验" else null,
+                            notice = groupNotice ?: if (groupsResult.staleness == Staleness.STALE) "群组列表来自本机，成员和忙闲情况需联网核对。" else null,
                             clearCandidates = true,
                         )
                     }
@@ -327,7 +327,7 @@ class TeamTimeViewModel(
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
-                        notice = "已共享 " + result.value.blockCount + " 个 30 分钟粒度忙闲块；未上传课程标题、地点或原因",
+                        notice = "已共享 " + result.value.blockCount + " 个忙闲时段，时间精度为 30 分钟。未上传课程标题、地点或原因。",
                     )
                 }
                 else -> applyCloudFailure(result, "共享忙闲失败")
@@ -348,7 +348,7 @@ class TeamTimeViewModel(
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
-                        notice = "已撤回本群忙闲共享；后续交集查询会把你视为未知而不是空闲",
+                        notice = "已撤回本群忙闲共享。查询共同空闲时间时，你的状态将显示为“未知”，不计入空闲人数。",
                     )
                 }
                 else -> applyCloudFailure(result, "撤回共享失败")
@@ -388,9 +388,9 @@ class TeamTimeViewModel(
                         status = if (result.value.isEmpty()) TeamTimeStatus.CONTENT else TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
                         notice = if (result.value.isEmpty()) {
-                            "没有满足人数与时长要求的候选时段；未知成员不会被当作空闲"
+                            "没有符合人数和时长要求的时段。忙闲状态未知的成员不计入空闲人数。"
                         } else {
-                            "交集结果只含成员忙/闲/未知状态与聚合计数，不包含他人原始时间块"
+                            "只显示各成员是否空闲及人数统计，不显示他人的具体日程。"
                         },
                     )
                 }
@@ -433,7 +433,7 @@ class TeamTimeViewModel(
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
-                        notice = "投票已创建；确认前不会写入个人时间流",
+                        notice = "投票已创建。确认时间前不会加入个人日程。",
                     )
                 }
                 else -> applyCloudFailure(result, "创建投票失败")
@@ -466,11 +466,11 @@ class TeamTimeViewModel(
                     publishContent(
                         status = if (timelineError == null) TeamTimeStatus.CONTENT else TeamTimeStatus.PARTIAL,
                         notice = if (timelineError == null) {
-                            "已确认并写入个人时间流；成员之后调课只会提示冲突，不会静默改期"
+                            "活动时间已确认，请在个人日程中核对。成员调课不会自动改变活动时间。"
                         } else {
                             null
                         },
-                        errorMessage = timelineError?.let { "云端已确认，但本机时间流写入失败：" + it },
+                        errorMessage = timelineError?.let { "云端已确认活动时间。本机日程是否已添加，请打开日程核对。" + it },
                     )
                 }
                 else -> applyCloudFailure(result, "确认投票失败")
@@ -550,7 +550,7 @@ class TeamTimeViewModel(
 
     private fun pollReadMessage(result: CommunityResult<*>): String = when {
         result == CommunityResult.AuthenticationRequired -> "请登录校园云后刷新投票"
-        result == CommunityResult.NotEnabled -> "当前云端暂未启用群组投票能力"
+        result == CommunityResult.NotEnabled -> "当前云端暂未开启群组投票"
         pollAccessLost(result) -> "当前无法查看投票，请核对群组成员权限"
         else -> "暂时无法读取投票，请重试"
     }
@@ -623,16 +623,16 @@ class TeamTimeViewModel(
             else -> self?.sharesBusyBlocks == true
         }
         val shareStatusLabel = when {
-            shared -> "已共享 30 分钟粒度忙闲"
+            shared -> "已按 30 分钟共享忙闲情况"
             summaryExpired -> "共享已过期"
             selfAvailabilityStatus == TeamTimeAvailabilityStatus.UNKNOWN -> "未共享或已过期"
             else -> "未共享忙闲"
         }
         val shareDetailLabel = when {
-            shared -> "群内 " + sharingCount + "/" + activeMembers.size + " 名成员已共享；查询只返回忙/闲/未知状态"
-            summaryExpired -> "已在云端过期；你在后续交集中是 UNKNOWN，不会被当成空闲"
-            selfAvailabilityStatus == TeamTimeAvailabilityStatus.UNKNOWN -> "云端交集已将你标记为 UNKNOWN；不会被当成空闲"
-            else -> "未共享时你在交集中显示为未知；绝不会被当成空闲"
+            shared -> "群内 " + sharingCount + "/" + activeMembers.size + " 名成员已共享。查询只显示忙碌、空闲或未知。"
+            summaryExpired -> "共享已过期。你的忙闲状态为“未知”，不计入空闲人数。"
+            selfAvailabilityStatus == TeamTimeAvailabilityStatus.UNKNOWN -> "本次查询中，你的忙闲状态为“未知”，不计入空闲人数。"
+            else -> "未共享时，你的忙闲状态为“未知”，不计入空闲人数。"
         }
         val shareUi = TeamTimeShareUi(
             shared = shared,
