@@ -40,7 +40,9 @@ internal class InboxNoticeUpdateResolver(
                 if (readText(item)?.let(NoticeUpdateParser::noticeIds) == setOf(id)) refs else emptyList()
             }.distinct()
         }
-        val sourceSpans = listOf(input.span(0, input.plainText.length))
+        val sourceSpans = input.lines.filter { it.text.isNotBlank() }.map {
+            input.span(it.startOffset, it.endOffset)
+        }
         val revised = when (action) {
             is ProposedAction.ModifyCourseOccurrence -> {
                 val matched = exactActiveCourse(action, refs.orEmpty()) ?: return unresolved()

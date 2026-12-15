@@ -21,10 +21,10 @@ import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.database.CampusRepository
-import cn.edu.haut.campus.core.vault.StoredBlob
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Instant
 import java.time.LocalDate
@@ -114,6 +114,11 @@ class InboxIngestService internal constructor(
         if (!isAuthorized()) return InboxIngestOutcome.Rejected("share-authorization-revoked")
         val requireConfiguration = origin == InboxOrigin.SHARE_SHEET
         store.getItemByContentHash(hash)?.let {
+            if (mime != "text/plain" && it.status == InboxItemStatus.PARSE_FAILED.name &&
+                (it.extractionBlobId == null || it.extractedTextPreview.isNullOrBlank())
+            ) {
+                return retryOriginal(it.id, generation, isAuthorized)
+            }
             return commit(generation, requireConfiguration) {
                 if (!isAuthorized()) InboxIngestOutcome.Rejected("share-authorization-revoked")
                 else InboxIngestOutcome.Duplicate(it.id)
@@ -133,16 +138,12 @@ class InboxIngestService internal constructor(
                 val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
                 val original = blobStore.put(bytes, mime, scope, owner = itemRef)
                 val reference = referenceDate ?: extracted?.let { ChineseRelativeDateResolver.messageDate(it.plainText) }
-                val extractionId = if (extracted == null) {
+                val extractionId = if (extracted == null || extracted.plainText.isBlank()) {
                     null
                 } else if (mime == "text/plain") {
                     original.blobId // 原文完全保留；阅读抽取文本时才做解析用清洗。
                 } else {
-                    val payload = Json.canonical(JsonValue.Obj(mapOf(
-                        "itemId" to JsonValue.Str(itemId),
-                        "text" to JsonValue.Str(extracted.plainText)
-                    )))
-                    blobStore.put(payload.toByteArray(Charsets.UTF_8), EXTRACTION_MIME, scope, owner = itemRef).blobId
+                    blobStore.saveExtraction(itemRef, extracted)
                 }
                 val item = InboxItemEntity(
                     id = itemId,
@@ -163,7 +164,11 @@ class InboxIngestService internal constructor(
                     updatedAtEpochMs = now.toEpochMilli()
                 )
                 store.insertItem(item)
-                if (extracted == null) failItem(itemId, "extraction-failed") else parseAndPersist(item, extracted, reference)
+                when {
+                    extracted == null -> failItem(itemId, "extraction-failed")
+                    extracted.plainText.isBlank() -> failItem(itemId, "extraction-empty")
+                    else -> parseAndPersist(item, extracted, reference)
+                }
             }
         } catch (_: ShareAuthorizationRevoked) {
             InboxIngestOutcome.Rejected("share-authorization-revoked")
@@ -200,6 +205,74 @@ class InboxIngestService internal constructor(
                 ?: InboxIngestOutcome.Rejected("session-changed")
         }
 
+    /** 只短暂持有读取许可。耗时识别在事务外完成，写回前再次核对条目和授权。 */
+    suspend fun retryOriginal(
+        itemId: String,
+        generation: Long = currentWipeGeneration(),
+        isAuthorized: () -> Boolean = { true }
+    ): InboxIngestOutcome {
+        if (!isAuthorized()) return InboxIngestOutcome.Rejected("share-authorization-revoked")
+        val owner = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
+        val snapshot = guarded(generation) {
+            val item = store.getItem(itemId) ?: return@guarded null
+            if (item.status != InboxItemStatus.PARSE_FAILED.name || store.getProposals(itemId).isNotEmpty()) {
+                return@guarded null
+            }
+            val id = decodeStringList(item.originalBlobIdsJson).singleOrNull() ?: return@guarded null
+            val blob = blobStore.get(id, scope)?.takeIf { it.ref.owner == owner } ?: return@guarded null
+            item to blob
+        } ?: return InboxIngestOutcome.Rejected("original-unavailable")
+        val (item, blob) = snapshot
+        val mime = blob.ref.mimeType
+        if (mime != "application/pdf" && !mime.startsWith("image/")) {
+            return InboxIngestOutcome.Rejected("original-unavailable")
+        }
+        val extracted = try {
+            withContext(Dispatchers.IO) {
+                val bytes = blob.content()
+                require(Digests.sha256Hex(bytes) == blob.ref.sha256)
+                require(InboxIngestDecisions.contentHashForBytes(bytes, mime) == item.contentHash)
+                checkNotNull(extractionAdapter).extractBytes(bytes, mime, blob.ref.sha256)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return try {
+            commit(generation, requireConfiguration = true) {
+                if (!isAuthorized()) throw ShareAuthorizationRevoked()
+                if (store.getItem(itemId) != item || store.getProposals(itemId).isNotEmpty() ||
+                    blobStore.getRef(blob.ref.blobId, scope) != blob.ref
+                ) return@commit InboxIngestOutcome.Rejected("original-changed")
+                if (extracted == null || extracted.plainText.isBlank()) {
+                    // 失败不覆盖上一次可读的文字和行框。
+                    return@commit InboxIngestOutcome.ParseFailed(
+                        itemId, if (extracted == null) "extraction-failed" else "extraction-empty"
+                    )
+                }
+                val id = blobStore.saveExtraction(owner, extracted)
+                val date = item.referenceDateIso?.let(LocalDate::parse)
+                    ?: ChineseRelativeDateResolver.messageDate(extracted.plainText)
+                store.updateItemExtraction(itemId, id, extracted.plainText.take(512), clock())
+                store.updateItemReferenceDate(itemId, date?.toString(), clock())
+                item.extractionBlobId?.takeIf { it != id }?.let { old ->
+                    val ref = blobStore.getRef(old, scope)
+                    if (ref?.owner == owner && ref.mimeType == EXTRACTION_MIME) blobStore.delete(old, scope)
+                }
+                val outcome = parseAndPersist(item, extracted, date)
+                if (!isAuthorized()) throw ShareAuthorizationRevoked()
+                outcome
+            }
+        } catch (_: ShareAuthorizationRevoked) {
+            InboxIngestOutcome.Rejected("share-authorization-revoked")
+        }
+    }
+
+    private suspend fun <T> guarded(generation: Long, block: suspend () -> T): T? =
+        if (sessionGuard == null) store.transaction(block)
+        else sessionGuard.run(generation, requireConfiguration = true) { store.transaction(block) }
+
     /** 参考日期、候选替换和条目状态一起提交，避免确认与重解析交错。 */
     suspend fun reparse(
         itemId: String,
@@ -210,12 +283,12 @@ class InboxIngestService internal constructor(
         if (item.status == InboxItemStatus.IGNORED.name ||
             store.getProposals(itemId).any { it.status == InboxProposalStatus.APPLIED }
         ) return@commit InboxIngestOutcome.Rejected("item-final")
-        val text = loadExtractedText(item, blobStore, scope)
+        val text = loadExtraction(item, blobStore, scope)
             ?: return@commit InboxIngestOutcome.Rejected("extraction-missing")
         val date = referenceDate ?: item.referenceDateIso?.let(LocalDate::parse)
         store.deletePendingProposals(itemId)
         if (date?.toString() != item.referenceDateIso) store.updateItemReferenceDate(itemId, date?.toString(), clock())
-        parseAndPersist(item, ExtractedText.fromPlainText(text), date)
+        parseAndPersist(item, text, date)
     }
 
     private suspend fun parseAndPersist(
@@ -336,24 +409,5 @@ class InboxIngestService internal constructor(
         fun encodeIssueSummary(kinds: List<String>): String {
             return Json.canonical(JsonValue.Arr(kinds.distinct().sorted().map { JsonValue.Str(it) }))
         }
-    }
-}
-
-
-private const val EXTRACTION_MIME = "application/vnd.cis.inbox-extraction+json"
-
-internal suspend fun loadExtractedText(
-    item: InboxItemEntity,
-    blobs: VaultBlobStore,
-    scope: SchoolAccountScope
-): String? {
-    val id = item.extractionBlobId ?: return null
-    val blob: StoredBlob = blobs.get(id, scope) ?: return null
-    val text = blob.content().toString(Charsets.UTF_8)
-    return if (blob.ref.mimeType == EXTRACTION_MIME) {
-        val payload = Json.parse(text)
-        if (payload.str("itemId") == item.id) payload.str("text") else null
-    } else {
-        InboxIngestDecisions.sanitizeSharedText(text)
     }
 }

@@ -10,6 +10,7 @@ import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxEntityWritePort
 import cn.edu.haut.campus.core.database.inboxScope
 import cn.edu.haut.campus.core.inbox.ChineseRelativeDateResolver
+import cn.edu.haut.campus.core.inbox.ExtractedText
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.ParseIssueKind
 import cn.edu.haut.campus.core.model.EntityRef
@@ -167,6 +168,12 @@ class InboxRuntime private constructor(
         val item = store.getItem(itemId) ?: return@readSnapshot null
         loadExtractedText(item, blobStore, scope)
     }
+
+    suspend fun extractionForItem(itemId: String, generation: Long): ExtractedText? =
+        readSnapshot(generation) {
+            val item = store.getItem(itemId) ?: return@readSnapshot null
+            loadExtraction(item, blobStore, scope)
+        }
 
     /** 原件须同时属于当前 Profile 及正在查看的收件箱条目。 */
     suspend fun originalsForItem(

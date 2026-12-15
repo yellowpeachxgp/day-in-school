@@ -17,6 +17,16 @@ import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.textextract.ExtractedText
+import cn.edu.haut.campus.core.textextract.ExtractedTextLine
+import cn.edu.haut.campus.core.textextract.ExtractionEngineInfo
+import cn.edu.haut.campus.core.textextract.ExtractionMetadata
+import cn.edu.haut.campus.core.textextract.ExtractionSourceKind
+import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
+import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
+import cn.edu.haut.campus.core.textextract.TextBoundingBox
+import cn.edu.haut.campus.core.textextract.TextCoordinateSpace
+import cn.edu.haut.campus.core.textextract.TextExtractPort
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.DayOfWeek
 import java.time.Instant
@@ -61,13 +71,13 @@ class InboxIngestServiceTest {
         database.close()
     }
 
-    private fun newService(): InboxIngestService {
+    private fun newService(adapter: InboxTextExtractionAdapter? = null): InboxIngestService {
         val store = RoomInboxStore(database, scope)
         return InboxIngestService(
             repository = null,
             store = store,
             blobStore = VaultBlobStore(database),
-            extractionAdapter = null,
+            extractionAdapter = adapter,
             scope = scope,
             clock = { now },
             idGenerator = { "test-" + (++sequence) },
@@ -219,6 +229,98 @@ class InboxIngestServiceTest {
         val original = checkNotNull(VaultBlobStore(database).get(blobId, scope))
         assertEquals("application/pdf", original.ref.mimeType)
         assertArrayEquals(bytes, original.content())
+    }
+
+    private fun pdfService(read: suspend (ByteArray) -> String): InboxIngestService {
+        val adapter = InboxTextExtractionAdapter(VaultBlobStore(database), scope) {
+            object : TextExtractPort {
+                override fun close() = Unit
+                override suspend fun extractImage(request: ImageExtractionRequest): Nothing = error("仅测试文档")
+                override suspend fun extractPdf(request: PdfExtractionRequest): ExtractedText {
+                    val text = read(request.pdfBytes)
+                    val lines = if (text.isBlank()) emptyList() else listOf(
+                        ExtractedTextLine(
+                            0, 2, text, 0.9f, TextBoundingBox.axisAligned(12f, 25f, 220f, 36f),
+                            TextCoordinateSpace.PDF_POINT_TOP_LEFT
+                        )
+                    )
+                    return ExtractedText(
+                        ExtractionSourceKind.PDF_WITH_PAGE_OCR,
+                        checkNotNull(request.context.sourceRecordId), lines, text,
+                        DataProvenance("测试", scope.schoolId, scope.accountId, "合成通知"),
+                        ExtractionMetadata(ExtractionEngineInfo("测试", "1"), now, 1, pageCount = 3)
+                    )
+                }
+            }
+        }
+        return newService(adapter)
+    }
+
+    @Test
+    fun failedShareRetriesOneOriginalAndDateCorrectionPreservesEvidence() = runBlocking {
+        val bytes = "合成多页扫描件".toByteArray()
+        var attempts = 0
+        val service = pdfService {
+            assertArrayEquals(bytes, it)
+            if (++attempts == 1) error("首次识别失败")
+            "高等数学明天第3-4节停课"
+        }
+        val first = service.ingestPdf(bytes, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        val store = RoomInboxStore(database, scope)
+        val id = first.itemId
+        val originals = checkNotNull(store.getItem(id)).originalBlobIdsJson
+        val second = service.ingestPdf(bytes, InboxOrigin.SHARE_SHEET)
+        assertEquals(InboxIngestOutcome.ParseFailed(id, "date-basis-missing"), second)
+        assertEquals(InboxIngestOutcome.Duplicate(id), service.ingestPdf(bytes, InboxOrigin.SHARE_SHEET))
+        assertEquals(2, attempts)
+        assertEquals(1, database.inboxDao().countItems())
+        assertEquals(2, database.vaultDao().countBlobStore())
+        val item = checkNotNull(store.getItem(id))
+        assertEquals(originals, item.originalBlobIdsJson)
+        val evidence = checkNotNull(loadExtraction(item, VaultBlobStore(database), scope))
+        assertEquals(12f, checkNotNull(evidence.lines.single().bounds).left, 0.01f)
+        assertTrue(newService().reparse(id, LocalDate.of(2026, 11, 25)) is InboxIngestOutcome.Created)
+        val spans = store.getProposals(id).single().sourceSpans
+        assertTrue(spans.isNotEmpty() && spans.all { it.pageIndex == 2 && it.lineIndex == 0 })
+        assertTrue(newService().reparse(id, LocalDate.of(2026, 11, 26)) is InboxIngestOutcome.Created)
+        assertEquals(spans, store.getProposals(id).single().sourceSpans)
+        assertEquals(item.extractionBlobId, store.getItem(id)?.extractionBlobId)
+        assertTrue(service.retryOriginal(id) is InboxIngestOutcome.Rejected)
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun emptyDocumentCanRetryFromVaultAndRevocationRollsBack() = runBlocking {
+        val bytes = "合成空白页".toByteArray()
+        val empty = pdfService { "" }.ingestPdf(bytes, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        assertEquals("extraction-empty", empty.reasonKind)
+        val service = pdfService {
+            assertArrayEquals(bytes, it)
+            "高等数学2026-11-27第3-4节停课"
+        }
+        var checks = 0
+        val revoked = service.retryOriginal(empty.itemId) { ++checks < 3 }
+        assertEquals(InboxIngestOutcome.Rejected("share-authorization-revoked"), revoked)
+        assertEquals(1, database.vaultDao().countBlobStore())
+        assertEquals(0, database.inboxDao().countProposals())
+        assertTrue(service.retryOriginal(empty.itemId) is InboxIngestOutcome.Created)
+        assertEquals(1, database.inboxDao().countItems())
+        assertEquals(1, database.inboxDao().countProposals())
+        assertEquals(2, database.vaultDao().countBlobStore())
+    }
+
+    @Test
+    fun ignoredDuringRetryCannotBeResurrected() = runBlocking {
+        val first = newService().ingestPdf(byteArrayOf(1), InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        val store = RoomInboxStore(database, scope)
+        val outcome = pdfService {
+            store.ignoreItem(first.itemId, now)
+            "高等数学2026-11-27第3-4节停课"
+        }.retryOriginal(first.itemId)
+        assertTrue(outcome is InboxIngestOutcome.Rejected)
+        assertEquals(InboxItemStatus.IGNORED.name, store.getItem(first.itemId)?.status)
+        assertEquals(1, database.vaultDao().countBlobStore())
+        assertEquals(0, database.inboxDao().countProposals())
     }
 
     @Test

@@ -3,12 +3,14 @@ package cn.edu.haut.campus.core.inbox.android
 import android.content.Context
 import cn.edu.haut.campus.core.inbox.ExtractedText
 import cn.edu.haut.campus.core.inbox.ExtractedTextLine
+import cn.edu.haut.campus.core.inbox.InboxLineBounds
 import cn.edu.haut.campus.core.inbox.TextExtractor
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.StoredBlobRef
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
+import cn.edu.haut.campus.core.textextract.TextCoordinateSpace
 import cn.edu.haut.campus.core.textextract.TextExtractErrorKind
 import cn.edu.haut.campus.core.textextract.TextExtractPort
 import cn.edu.haut.campus.core.textextract.TextExtractionContext
@@ -19,7 +21,7 @@ import cn.edu.haut.campus.core.vault.VaultBlobStore
 
 /**
  * W2-04 OCR/PDF 抽取路径与收件箱解析内核之间的适配器。
- * 从 blob_store 读原件字节，按 mime 选择 OCR 或 PDF 嵌入文本路径；
+ * 从 blob_store 读原件字节，按类型选择图片识别或 PDF 逐页抽取；
  * 不支持的类型显式失败，不静默降级、不联网。
  */
 class InboxTextExtractionAdapter(
@@ -102,7 +104,14 @@ class InboxTextExtractionAdapter(
                     pageIndex = line.pageIndex,
                     startOffset = start,
                     endOffset = builder.length,
-                    text = line.text
+                    text = line.text,
+                    bounds = line.box.let { box ->
+                        val image = line.coordinateSpace == TextCoordinateSpace.IMAGE_PIXEL_TOP_LEFT
+                        val width = if (image) result.metadata.sourceWidth ?: return@let null else 1f
+                        val height = if (image) result.metadata.sourceHeight ?: return@let null else 1f
+                        if (width <= 0f || height <= 0f) return@let null
+                        InboxLineBounds(box.minX / width, box.minY / height, box.maxX / width, box.maxY / height)
+                    }
                 )
             }
             if (rows.isEmpty()) {
