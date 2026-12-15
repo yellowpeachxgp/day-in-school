@@ -56,6 +56,17 @@ object CampusHospitalPharmacyCatalog {
     const val CONTRIBUTOR_HANDLE = "Lollipop2233"
     const val CONTRIBUTOR_GITHUB_URL = "https://github.com/Lollipop2233"
     const val CAPTURED_DATE_ISO = "2026-06-23"
+    const val CORRECTION_URL = "https://github.com/yellowpeachxgp/day-in-school/issues"
+
+    fun sourceLabel(item: HospitalMedicineDisclosureItem, today: java.time.LocalDate): String {
+        val date = runCatching { java.time.LocalDate.parse(item.capturedDateIso) }.getOrNull()
+        val time = when {
+            date == null || date.isAfter(today) -> "采集日期待核实"
+            date.isBefore(today) -> "历史公示价 · $date"
+            else -> "当日公示转录 · $date"
+        }
+        return "$time · 原图第" + item.sourcePage + "页 · @" + item.contributorHandle
+    }
     const val POLICY_WECHAT_URL = "https://mp.weixin.qq.com/s/QEVe1IvkyiyIfjttGhzKJQ"
     const val OUTPATIENT_REIMBURSEMENT_REFERENCE_SUMMARY =
         "河工大参保大学生校医院普通门诊参考：纳入河南省基本医疗保险目录的合规药品，在年度门诊统筹限额内按大学生门诊统筹政策比例实时结算；非医保目录药品、自费耗材或未参保状态不予报销，实际报销金额以校医院收费窗口实时医保结算为准。"
@@ -343,16 +354,13 @@ object CampusHospitalPharmacyCatalog {
         categoryFilter: HospitalMedicineCategory? = null,
         dosageFormFilter: String? = null
     ): List<HospitalMedicineDisclosureItem> {
-        val q = query.trim().lowercase()
+        val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         return ITEMS.filter { item ->
             val catOk = categoryFilter == null || item.category == categoryFilter
             val formOk = dosageFormFilter.isNullOrBlank() || item.dosageForm.contains(dosageFormFilter)
-            val textOk = q.isEmpty() ||
-                item.name.lowercase().contains(q) ||
-                item.specification.lowercase().contains(q) ||
-                item.dosageForm.lowercase().contains(q) ||
-                item.manufacturer.lowercase().contains(q) ||
-                item.approvalNumber.lowercase().contains(q)
+            val fields = listOf(item.name, item.specification, item.unit, item.dosageForm,
+                item.manufacturer, item.approvalNumber, item.id)
+            val textOk = terms.all { term -> fields.any { it.contains(term, ignoreCase = true) } }
             catOk && formOk && textOk
         }
     }

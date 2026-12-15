@@ -271,7 +271,7 @@ object CampusDiningRecommender {
         )
     )
 
-    val OPERATING_CANTEENS: List<CampusCanteenProfile> = CANTEENS.filter { it.isOperating }
+    val OPERATING_CANTEENS: List<CampusCanteenProfile> = CANTEENS.filter { it.isOperating && it.buildingId !in CLOSED_CANTEEN_BUILDING_IDS }
 
     val DEFAULT_DISH_CATALOG: List<CampusDishCatalogItem> = listOf(
         // 一餐厅
@@ -437,14 +437,14 @@ object CampusDiningRecommender {
         userReviews: List<CanteenDishReview> = emptyList(),
         canteenBuildingIdFilter: String? = null
     ): List<AggregatedDishRating> {
-        val canteenMap = CANTEENS.associateBy { it.buildingId }
+        val canteenMap = OPERATING_CANTEENS.associateBy { it.buildingId }
         val reviewsByKey = userReviews.groupBy { "${it.canteenBuildingId}:${it.dishName.trim()}" }
         val handledKeys = mutableSetOf<String>()
         val results = mutableListOf<AggregatedDishRating>()
 
         for (item in DEFAULT_DISH_CATALOG) {
             val canteenProfile = canteenMap[item.canteenBuildingId]
-            if (canteenBuildingIdFilter == null && canteenProfile?.isOperating == false) continue
+            if (canteenProfile == null) continue
             if (canteenBuildingIdFilter != null && item.canteenBuildingId != canteenBuildingIdFilter) continue
             val key = "${item.canteenBuildingId}:${item.dishName}"
             handledKeys += key
@@ -477,7 +477,7 @@ object CampusDiningRecommender {
         for ((key, list) in reviewsByKey) {
             if (key in handledKeys) continue
             val latest = list.maxByOrNull { it.updatedAtEpochMs } ?: continue
-            if (latest.canteenBuildingId in CLOSED_CANTEEN_BUILDING_IDS) continue
+            if (latest.canteenBuildingId !in canteenMap) continue
             if (canteenBuildingIdFilter != null && latest.canteenBuildingId != canteenBuildingIdFilter) continue
             val shortName = canteenMap[latest.canteenBuildingId]?.shortName ?: "食堂"
             val avg = list.map { it.stars }.average().toFloat().coerceIn(1f, 5f)
@@ -641,7 +641,8 @@ object CampusDiningRecommender {
         occurrences: List<ClassOccurrence>,
         buildings: List<Building>,
         shuffleOffset: Int = 0,
-        userReviews: List<CanteenDishReview> = emptyList()
+        userReviews: List<CanteenDishReview> = emptyList(),
+        preferredCampusId: String? = null
     ): ClassEndMealRecommendation {
         val blocks = resolveClassBlocksForDay(date, occurrences, buildings)
         val activeOneHourBlock = blocks.firstOrNull { blk ->
@@ -666,6 +667,7 @@ object CampusDiningRecommender {
             val candidates = rankCanteens(
                 classroomBuilding = null,
                 classroomText = "",
+                preferredCampusId = preferredCampusId,
                 mealSlot = slot,
                 hasNextClassSoon = false,
                 daySeed = date.toEpochDay().toInt(),
@@ -745,14 +747,15 @@ object CampusDiningRecommender {
         daySeed: Int,
         shuffleOffset: Int,
         userReviews: List<CanteenDishReview>,
-        buildingsById: Map<String, Building> = emptyMap()
+        buildingsById: Map<String, Building> = emptyMap(),
+        preferredCampusId: String? = null
     ): List<DiningCanteenCandidate> {
         val campusId = when {
             classroomBuilding?.campusId == "songshanlu" -> "songshanlu"
-            classroomText.contains("嵩山") -> "songshanlu"
+            classroomText.contains("嵩山") || CampusStudyRoomCatalog.isSongshanCampus(preferredCampusId) -> "songshanlu"
             else -> "lianhuajie"
         }
-        val pool = OPERATING_CANTEENS.filter { it.campusId == campusId }.ifEmpty { OPERATING_CANTEENS }
+        val pool = OPERATING_CANTEENS.filter { it.campusId == campusId }
         val allAggregated = aggregateDishRatings(userReviews)
 
         data class ScoredCanteen(

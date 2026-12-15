@@ -78,6 +78,14 @@ object CampusStudyRoomCatalog {
         note = "候选教室仅表示个人课表在该时段无排课冲突，不代表校方实时开放或占用状态"
     )
 
+    /** 仅从已在对应校区名录中的教室号末三位推测楼层，不推断开放时间。 */
+    fun estimatedFloor(campusId: String, room: String): Int? {
+        if (campusId !in setOf("lianhuajie", "songshanlu") || room !in candidateRoomsForCampus(campusId)) return null
+        val suffix = room.takeLast(3)
+        return suffix.takeIf { it.length == 3 && it.all(Char::isDigit) }
+            ?.first()?.digitToIntOrNull()?.takeIf { it > 0 }
+    }
+
     fun catalogProvenanceForCampus(campusId: String?): CampusStudyRoomCatalogProvenance =
         if (isSongshanCampus(campusId)) SONGSHANLU_CATALOG_PROVENANCE else LIANHUAJIE_CATALOG_PROVENANCE
 
@@ -310,9 +318,12 @@ object CampusStudyRoomCatalog {
 
     fun isRoomFree(roomCode: String, busyRawRooms: List<String>): Boolean {
         val targetSongshanKey = normalizeSongshanRoomKey(roomCode)
+        if (targetSongshanKey != null) {
+            return busyRawRooms.none { normalizeSongshanRoomKey(it) == targetSongshanKey }
+        }
+        val number = Regex("(?<![0-9])" + Regex.escape(roomCode) + "(?![0-9])")
         return busyRawRooms.none { raw ->
-            raw.contains(roomCode) ||
-                (targetSongshanKey != null && normalizeSongshanRoomKey(raw) == targetSongshanKey)
+            !isSongshanCampus(raw) && number.containsMatchIn(raw)
         }
     }
 

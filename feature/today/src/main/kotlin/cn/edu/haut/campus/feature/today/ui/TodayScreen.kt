@@ -306,6 +306,7 @@ private fun TodayLegacyContent(
         snapshot.items,
         buildings,
         diningShuffleOffset,
+        prefs.selectedCampusId,
         prefs.canteenDishReviews
     ) {
         CampusDiningRecommender.buildRecommendation(
@@ -314,6 +315,7 @@ private fun TodayLegacyContent(
             occurrences = snapshot.items.map { it.occurrence },
             buildings = buildings,
             shuffleOffset = diningShuffleOffset,
+            preferredCampusId = prefs.selectedCampusId,
             userReviews = prefs.canteenDishReviews
         )
     }

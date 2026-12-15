@@ -48,7 +48,9 @@ enum class LibrarySearchField(
  */
 data class LibraryHomeOverview(
     val hotKeywords: List<String>,
-    val hotBooks: List<CatalogBook>
+    val hotBooks: List<CatalogBook>,
+    val suggestedKeywords: Boolean = false,
+    val hotBooksUnavailable: Boolean = false
 )
 
 /**
@@ -120,13 +122,15 @@ object HautLibraryOpacClient {
                     withTimeoutOrNull(COVERS_TIMEOUT_MS.toLong()) {
                         runCatching { enrichBooksWithCovers(books) }.getOrNull()
                     } ?: books
-                }.getOrDefault(emptyList())
+                }
             }
-            val trends = trendDeferred.await().ifEmpty { DEFAULT_RECOMMENDED_KEYWORDS }
+            val trends = trendDeferred.await()
             val hotBooks = hotBooksDeferred.await()
             LibraryHomeOverview(
-                hotKeywords = trends,
-                hotBooks = hotBooks
+                hotKeywords = trends.ifEmpty { DEFAULT_RECOMMENDED_KEYWORDS },
+                hotBooks = hotBooks.getOrDefault(emptyList()),
+                suggestedKeywords = trends.isEmpty(),
+                hotBooksUnavailable = hotBooks.isFailure
             )
         }
     }
@@ -285,6 +289,9 @@ object HautLibraryOpacClient {
 
                 val infoRaw = infoDeferred.await()
                 val holdingsRaw = holdingsDeferred.await()
+                check(!holdingsRaw.isNullOrBlank() && JSONObject(holdingsRaw).optJSONObject("data")?.has("holdings") == true) {
+                    "馆藏明细暂未更新"
+                }
                 parseBookDetailPayloads(
                     fallbackBook = book,
                     infoJson = infoRaw,
@@ -393,9 +400,10 @@ object HautLibraryOpacClient {
             msg.ifBlank { "馆藏检索服务暂时繁忙，请稍后重试" }
         }
 
-        val data = root.optJSONObject("data") ?: JSONObject()
-        val total = data.optInt("total", 0)
-        val dataList = data.optJSONArray("dataList") ?: JSONArray()
+        val data = checkNotNull(root.optJSONObject("data")) { "馆藏响应缺少结果" }
+        val total = data.optInt("total", -1)
+        check(total >= 0) { "馆藏响应缺少总数" }
+        val dataList = checkNotNull(data.optJSONArray("dataList")) { "馆藏响应缺少列表" }
         val count = dataList.length().coerceAtMost(LibraryCatalogSnapshot.MAX_BOOKS)
 
         val books = (0 until count).mapNotNull { idx ->
@@ -473,7 +481,10 @@ object HautLibraryOpacClient {
             )
         }
 
-        val loadedSoFar = (page - 1) * pageSize + books.size
+        check(books.size == count && (books.isNotEmpty() || total <= (page - 1L) * pageSize)) {
+            "馆藏分页结果不完整"
+        }
+        val loadedSoFar = (page - 1L) * pageSize + books.size
         val hasMore = books.isNotEmpty() && loadedSoFar < total
 
         return LibrarySearchPageResult(
