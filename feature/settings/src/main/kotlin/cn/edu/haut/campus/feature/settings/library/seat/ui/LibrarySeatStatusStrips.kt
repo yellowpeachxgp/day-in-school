@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingRecord
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingStatus
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
@@ -37,6 +38,8 @@ import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -133,16 +136,40 @@ internal fun LibrarySeatSessionStatusBar(
     }
 }
 
+/** 只保留当前账号最后一次成功读取的学校记录。失败时间不能替代快照时间。 */
+internal data class SeatOverviewRead(
+    val snapshot: LibrarySeatOverviewSnapshot? = null,
+    val refreshing: Boolean = false,
+    val failed: Boolean = false
+) {
+    val notice: String?
+        get() = when {
+            failed -> {
+                val time = snapshot?.fetchedAtEpochMs?.takeIf { it > 0 }?.let {
+                    Instant.ofEpochMilli(it).atZone(LibraryBookingSchoolWindow.HAUT.zoneId)
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                }
+                if (time == null) "预约核实失败，当前状态待查" else "预约核实失败，上次核实时间 $time"
+            }
+            refreshing -> "正在核实预约状态…"
+            snapshot == null -> "预约状态待核实"
+            else -> null
+        }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySeatOverviewStrip(
-    seatOverview: LibrarySeatOverviewSnapshot?,
-    isRefreshingOverview: Boolean,
+    overview: SeatOverviewRead,
     nowEpochMs: Long,
     onOpenOfficialManage: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
-    val activeBooking = seatOverview?.currentBooking?.takeIf { it.isActive }
+    val seatOverview = overview.snapshot
+    val activeBooking = if (overview.failed) null else {
+        seatOverview?.currentBooking?.takeIf { it.isActive }
+            ?: seatOverview?.inProgressBookings?.firstOrNull { it.isActive }
+    }
     val historyCount = (seatOverview?.inProgressBookings?.size ?: 0) + (seatOverview?.recentHistory?.size ?: 0)
 
     XPeachGlassSurface(
@@ -239,11 +266,9 @@ internal fun LibrarySeatOverviewStrip(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
-                    text = if (isRefreshingOverview) "正在同步预约状态…" else "当前无预约",
+                    text = overview.notice ?: "本次未查到有效预约",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = if (overview.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                     CampusTextButton(label = "学校官方入口", onClick = onOpenOfficialManage)

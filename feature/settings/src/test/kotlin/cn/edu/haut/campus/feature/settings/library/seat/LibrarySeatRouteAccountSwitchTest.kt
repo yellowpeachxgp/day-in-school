@@ -220,6 +220,43 @@ class LibrarySeatRouteAccountSwitchTest {
         assertPlanHidden(planB)
     }
 
+    @Test
+    fun firstOverviewFailureIsNotAnEmptyBookingAndAnotherReadCanRecover() {
+        val actions = showBooking(failOverview = true)
+        compose.onNodeWithText("预约核实失败，当前状态待查").assertIsDisplayed()
+        compose.onNodeWithText("预约记录").performClick()
+        compose.onAllNodesWithText("预约核实失败，当前状态待查").assertCountEquals(2)
+        compose.onAllNodesWithText("未查到", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("关闭").performClick()
+        compose.runOnIdle { actions.failOverview = false }
+        compose.onNodeWithText("预约记录").performClick()
+        compose.onAllNodesWithText("预约核实失败", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("合成记录区 · ${SeatActions.HISTORY_TITLE}号座").assertIsDisplayed()
+    }
+
+    @Test
+    fun failedReadKeepsThePreviousSuccessTimeAndRecords() {
+        val actions = showBooking()
+        compose.onNodeWithText("本次未查到有效预约").assertIsDisplayed()
+        compose.runOnIdle { actions.failOverview = true }
+        compose.onNodeWithText("预约记录 (1)").performClick()
+        compose.onAllNodesWithText("预约核实失败，上次核实时间 2024-01-01 08:00:00").assertCountEquals(2)
+        compose.onAllNodesWithText("未查到", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("合成记录区 · ${SeatActions.HISTORY_TITLE}号座").assertIsDisplayed()
+    }
+
+    private fun showBooking(failOverview: Boolean = false): SeatActions {
+        val owner = owner("甲", "甲已核验")
+        val cloud = MutableStateFlow(LibrarySeatCloudScope(owner.profileId, 0L, null))
+        val plan = historyPlan(owner, "2041-05-08", "甲侧座位", "合成计划")
+        val actions = SeatActions(owner).also { it.failOverview = failOverview }
+        showRoute(
+            MutableStateFlow(owner), MutableStateFlow(preferencesFor(owner)), cloud,
+            MutableStateFlow(snapshot(owner, cloud.value, plan)), actions
+        )
+        return actions
+    }
+
     private fun showRoute(
         identity: MutableStateFlow<LibrarySeatSessionOwner>,
         preferences: MutableStateFlow<AppPreferencesState>,
@@ -341,6 +378,7 @@ class LibrarySeatRouteAccountSwitchTest {
         private var reply = CompletableDeferred<LibrarySeatSessionState>()
         var requestedStudent: String? = null
             private set
+        var failOverview = false
         val overviewReads = mutableListOf<LibrarySeatSessionOwner>()
 
         fun finishBinding(owner: LibrarySeatSessionOwner, succeeds: Boolean) {
@@ -361,12 +399,13 @@ class LibrarySeatRouteAccountSwitchTest {
         override suspend fun fetchLibrarySeatOverview(owner: LibrarySeatSessionOwner): Result<LibrarySeatOverviewSnapshot> {
             assertEquals(this.owner, owner)
             overviewReads += owner
+            if (failOverview) return Result.failure(java.net.SocketTimeoutException("合成超时"))
             val record = LibrarySeatBookingRecord(
                 1, 1, HISTORY_TITLE, "合成记录区", 1,
                 "2040-01-01 07:00", "2040-01-01 09:00", LibrarySeatBookingStatus.SIGNED_OUT
             )
             val history = if (owner.studentNo == "甲") listOf(record) else emptyList()
-            return Result.success(LibrarySeatOverviewSnapshot(null, emptyList(), history))
+            return Result.success(LibrarySeatOverviewSnapshot(null, emptyList(), history, fetchedAtEpochMs = 1_704_067_200_000L))
         }
 
         override suspend fun snapshotBookingSubmissionIdentity() =
