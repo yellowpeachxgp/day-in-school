@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -48,21 +50,35 @@ class ProfilePreferencesWipeTest {
         }
     }
 
-    private suspend fun bindImage(file: File) {
-        services.saveCustomWallpaperTheme(file.absolutePath, 0xFF123456L, listOf(0xFF123456L), true)
+    private val pathKey = CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH
+    private val jpeg = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 0xff.toByte(), 0xd9.toByte())
+    private val draft = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
+
+    /** 旧版本在取色阶段写文件，再把原始路径存入偏好。升级测试直接还原该磁盘状态。 */
+    private suspend fun bindLegacyImage(file: File) {
+        fixture.dataStore.edit { it[pathKey] = file.absolutePath }
+    }
+
+    private suspend fun importImage(owner: RepairTestFixture = fixture): File {
+        val service = owner.repository.campusServicesRepository
+        service.saveCustomWallpaperTheme(draft, 0xFF123456L, listOf(0xFF123456L), true)
+        val file = File(checkNotNull(service.preferencesFlow.first().customWallpaperPath))
+        images.add(file)
+        assertTrue(file.readBytes().contentEquals(jpeg))
+        assertEquals(file.absolutePath, owner.dataStore.data.first()[pathKey])
+        assertFalse(owner.dataStore.data.first().asMap().values.any { it.toString().contains(draft) })
+        return file
     }
 
     @Test
     fun wipeRemovesPersonalKeysAndImportedImageWithoutResettingPrivacyOrRevocation() = runBlocking {
-        val own = image()
-        val other = image()
+        val own = importImage()
         val second = RepairTestFixture.create(context, "prof_preference_other")
         try {
             val otherServices = second.repository.campusServicesRepository
-            otherServices.saveCustomWallpaperTheme(other.absolutePath, 0xFFAABBCCL, listOf(0xFFAABBCCL))
+            val other = importImage(second)
             otherServices.saveCustomCampusZonesJson("[2]")
             services.completeOnboarding()
-            bindImage(own)
             services.updateWallpaperVisualParams(0.5f, 4f, 0.8f)
             services.saveCanteenDishReview("canteen", "合成菜品", stars = 4, comment = "个人评价")
             services.setSelectedCampusId("campus_test")
@@ -138,7 +154,7 @@ class ProfilePreferencesWipeTest {
     fun failedWallpaperRemovalKeepsPathForRetryAndNeverDeletesExternalSource() = runBlocking {
         val blocked = image()
         assertTrue(blocked.delete() && blocked.mkdir())
-        bindImage(blocked)
+        bindLegacyImage(blocked)
         assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is IOException)
         assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
         assertEquals(blocked.absolutePath, fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
@@ -149,7 +165,7 @@ class ProfilePreferencesWipeTest {
         assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
 
         val external = image(context.cacheDir)
-        bindImage(external)
+        bindLegacyImage(external)
         wiper.wipeAllPersonalData()
         assertTrue(external.isFile)
         assertNull(services.preferencesFlow.first().customWallpaperPath)
@@ -158,13 +174,104 @@ class ProfilePreferencesWipeTest {
     @Test
     fun switchingAndClearingWallpaperRemovesOnlyThePreviousImport() = runBlocking {
         val first = image()
-        val replacement = image()
-        bindImage(first)
-        bindImage(replacement)
+        bindLegacyImage(first)
+        val second = importImage()
+        val replacement = importImage()
+        assertFalse(second.exists())
         assertFalse(first.exists())
         assertTrue(replacement.isFile)
         services.clearCustomWallpaperTheme()
         assertFalse(replacement.exists())
         assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB])
+    }
+
+    @Test
+    fun restartBeforeImageCommitDiscardsOnlyThePartialCopyAndKeepsOldTheme() = runBlocking {
+        val old = importImage()
+        val other = image()
+        val partial = newWallpaperTarget(context, fixture.profile.id).also { images.add(it) }
+        fixture.dataStore.edit { it[pathKey] = WallpaperSwap(old.absolutePath, partial.absolutePath).encode() }
+        partial.writeBytes(jpeg.copyOf(3))
+        // 模拟写到一半进程退出，重新订阅偏好时没有原导入协程或草稿可用。
+        assertEquals(old.absolutePath, services.preferencesFlow.first().customWallpaperPath)
+        assertEquals(old.absolutePath, fixture.dataStore.data.first()[pathKey])
+        assertTrue(old.isFile && other.isFile)
+        assertFalse(partial.exists())
+        wiper.wipeAllPersonalData()
+        assertFalse(old.exists())
+        assertTrue(other.isFile)
+    }
+
+    @Test
+    fun firstImportInterruptedBeforeCreationOrDuringWriteCanBeWipedWithoutOpeningTheme() = runBlocking {
+        val other = image()
+        for (started in listOf(false, true)) {
+            val pending = newWallpaperTarget(context, fixture.profile.id).also { images.add(it) }
+            val record = WallpaperSwap(null, pending.absolutePath).encode()
+            fixture.dataStore.edit { it[pathKey] = record }
+            if (started) pending.writeBytes(jpeg.copyOf(2))
+            assertNull(visibleWallpaper(record))
+            wiper.wipeAllPersonalData()
+            assertFalse(pending.exists())
+            assertNull(fixture.dataStore.data.first()[pathKey])
+            assertTrue(other.isFile)
+        }
+    }
+
+    @Test
+    fun restartAfterCommitKeepsNewFileAndRetriesOnlyOldFileRemoval() = runBlocking {
+        val old = image()
+        val fresh = importImage()
+        val unclaimed = image()
+        val record = WallpaperSwap(fresh.absolutePath, old.absolutePath).encode()
+        fixture.dataStore.edit { it[pathKey] = record }
+        assertTrue(old.delete() && old.mkdir())
+        assertEquals(fresh.absolutePath, services.preferencesFlow.first().customWallpaperPath)
+        assertEquals(record, fixture.dataStore.data.first()[pathKey])
+        assertTrue(old.delete())
+        old.writeText("合成旧图")
+        assertEquals(fresh.absolutePath, services.preferencesFlow.first().customWallpaperPath)
+        assertFalse(old.exists())
+        assertEquals(fresh.absolutePath, fixture.dataStore.data.first()[pathKey])
+        assertTrue(fresh.isFile && unclaimed.isFile)
+    }
+
+    @Test
+    fun cannotAdoptAnotherProfilesPathOrInjectCleanupInstructions() = runBlocking {
+        val own = importImage()
+        val second = RepairTestFixture.create(context, "prof_other_import")
+        try {
+            val foreign = importImage(second)
+            val external = image(context.cacheDir)
+            assertTrue(runCatching { WallpaperSwap(own.absolutePath, foreign.absolutePath) }.isFailure)
+            val forged = WallpaperSwap(null, foreign.absolutePath).encode()
+            for (input in listOf(foreign.absolutePath, external.absolutePath, forged, "data:image/jpeg;base64,AA==")) {
+                assertTrue(runCatching { services.saveCustomWallpaperTheme(input, 1L, emptyList()) }.isFailure)
+                assertEquals(own.absolutePath, fixture.dataStore.data.first()[pathKey])
+                assertTrue(own.isFile && foreign.isFile && external.isFile)
+            }
+            wiper.wipeAllPersonalData()
+            assertFalse(own.exists())
+            assertTrue(foreign.isFile && external.isFile)
+        } finally {
+            second.close()
+        }
+    }
+
+    @Test
+    fun pendingCleanupNeverFollowsLinksAndFailedWipeRetainsBothReferences() = runBlocking {
+        val own = importImage()
+        val external = image(context.cacheDir)
+        val pending = newWallpaperTarget(context, fixture.profile.id).also { images.add(it) }
+        val record = WallpaperSwap(own.absolutePath, pending.absolutePath).encode()
+        fixture.dataStore.edit { it[pathKey] = record }
+        Files.createSymbolicLink(pending.toPath(), external.toPath())
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is IOException)
+        assertEquals(record, fixture.dataStore.data.first()[pathKey])
+        assertTrue(external.isFile)
+        Files.delete(pending.toPath())
+        assertTrue(wiper.resumePendingWipe())
+        assertFalse(own.exists())
+        assertTrue(external.isFile)
     }
 }
