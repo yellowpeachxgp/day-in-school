@@ -207,10 +207,14 @@ internal fun BuildingIndoorMapContent(
     }
     val pilotLoad by pilotLoadState
     var manualStartNodeId by remember(building.id) { mutableStateOf<String?>(null) }
-    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom) {
+    var options by remember(building.id) { mutableStateOf(PilotRouteOptions()) }
+    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom, floorPlan, selectedFloorIndex, footprint.featureId) {
         val graph = pilotLoad.graph
         val room = selectedRoom
-        if (graph != null && room != null) {
+        if (graph != null && room != null && room.levelIndex == selectedFloorIndex &&
+            floorPlan != null && floorPlan.buildingFeatureId == footprint.featureId &&
+            floorPlan.levelIndex == selectedFloorIndex && room in floorPlan.rooms
+        ) {
             PilotIndoorNavigation.resolveRoomNode(graph, room)
         } else {
             null
@@ -222,6 +226,7 @@ internal fun BuildingIndoorMapContent(
     val pilotRoute = pilotRouteOverride ?: remember(
         pilotLoad.graph,
         pilotTargetNode,
+        options,
         manualStartNodeId,
         outdoorLatitude,
         outdoorLongitude,
@@ -237,7 +242,8 @@ internal fun BuildingIndoorMapContent(
                 manualStartNodeId = manualStartNodeId,
                 outdoorLatitude = outdoorLatitude,
                 outdoorLongitude = outdoorLongitude,
-                outdoorStartLabel = outdoorStartLabel ?: defaultOutdoorStart
+                outdoorStartLabel = outdoorStartLabel ?: defaultOutdoorStart,
+                options = options
             )
         } else {
             null
@@ -345,7 +351,10 @@ internal fun BuildingIndoorMapContent(
                 isLargeFont = isLargeFont,
                 showSearchAndFilters = !isFullBodyState,
                 bannerState = bannerState,
-                onSearchQueryChange = { interaction.searchQuery = it },
+                onSearchQueryChange = {
+                    interaction.searchQuery = it
+                    onSelectRoom(null)
+                },
                 onSelectCategoryFilter = { interaction.selectedCategoryFilter = it },
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxWidth()
@@ -432,6 +441,9 @@ internal fun BuildingIndoorMapContent(
                     pilotTargetNode = pilotTargetNode,
                     pilotManualStartNode = pilotManualStartNode,
                     pilotRoute = pilotRoute,
+                    options = options,
+                    onOptionsChanged = { options = it },
+                    needsStart = manualStartNodeId == null && (outdoorLatitude == null || outdoorLongitude == null),
                     isLargeFont = isLargeFont,
                     maxDrawerHeight = screenMaxHeight * if (isLargeFont) 0.42f else 0.36f,
                     onSelectRoom = onSelectRoom,
@@ -906,6 +918,9 @@ private fun IndoorBottomRoomDrawer(
     pilotTargetNode: cn.edu.haut.campus.core.campusgraph.IndoorGraphNode?,
     pilotManualStartNode: cn.edu.haut.campus.core.campusgraph.IndoorGraphNode?,
     pilotRoute: PilotRoutePresentation?,
+    options: PilotRouteOptions,
+    onOptionsChanged: (PilotRouteOptions) -> Unit,
+    needsStart: Boolean,
     isLargeFont: Boolean,
     maxDrawerHeight: androidx.compose.ui.unit.Dp,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
@@ -1061,6 +1076,9 @@ private fun IndoorBottomRoomDrawer(
                         targetNode = pilotTargetNode,
                         manualStartNode = pilotManualStartNode,
                         route = pilotRoute,
+                        options = options,
+                        onOptionsChanged = onOptionsChanged,
+                        needsStart = needsStart,
                         onUseOutdoorStart = onUseOutdoorStart,
                         onUseEntranceStart = onUseEntranceStart,
                         onSetSelectedRoomAsStart = onSetSelectedRoomAsStart

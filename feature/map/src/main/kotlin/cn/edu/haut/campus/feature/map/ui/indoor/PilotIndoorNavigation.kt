@@ -21,6 +21,25 @@ internal data class PilotIndoorGraphLoad(
     val error: String?
 )
 
+/** 用户本次找教室手动指定的限制，不代表现场开放情况。 */
+internal data class PilotRouteOptions(
+    val closedEntrances: Set<String> = emptySet(),
+    val skipElevators: Boolean = false,
+    val skipStairs: Boolean = false
+) {
+    fun applyTo(graph: IndoorRouteGraph): IndoorRouteGraph? {
+        if (closedEntrances.isEmpty() && !skipElevators && !skipStairs) return graph
+        val blocked = graph.nodes.filter {
+            (it.kind == IndoorGraphNodeKind.ENTRANCE && it.id in closedEntrances) ||
+                (skipElevators && it.kind == IndoorGraphNodeKind.ELEVATOR) ||
+                (skipStairs && it.kind == IndoorGraphNodeKind.STAIRS)
+        }.map { it.id }.toSet()
+        val edges = graph.edges.filterNot { it.fromNodeId in blocked || it.toNodeId in blocked }
+        if (edges.isEmpty()) return null
+        return graph.copy(nodes = graph.nodes.filterNot { it.id in blocked }, edges = edges)
+    }
+}
+
 /** 室内试点路线的 UI 表达；统一室内手动起点与室外到入口衔接两种来源。 */
 internal data class PilotRoutePresentation(
     val startLabel: String,
@@ -41,7 +60,8 @@ internal data class PilotRoutePresentation(
 internal object PilotIndoorNavigation {
     const val PILOT_BUILDING_ID = "b_t5"
     private const val ASSET_PATH = "datapacks/haut.indoor.b-t5.json"
-    private const val DEFAULT_ENTRANCE_ID = "node/entrance/south"
+    private const val PILOT_BUILDING_REF = "haut/lianhuajie/building/b_t5"
+    private const val PILOT_POLYGON_ID = "1067001020"
 
     @Volatile
     private var cachedGraph: IndoorRouteGraph? = null
@@ -49,7 +69,8 @@ internal object PilotIndoorNavigation {
     @Volatile
     private var cachedError: String? = null
 
-    fun supports(building: Building): Boolean = building.id == PILOT_BUILDING_ID
+    fun supports(building: Building): Boolean = building.id == PILOT_BUILDING_ID &&
+        building.campusId in setOf("", "lianhuajie", "haut-lianhuajie")
 
     suspend fun load(context: Context): PilotIndoorGraphLoad = withContext(Dispatchers.IO) {
         cachedGraph?.let { return@withContext PilotIndoorGraphLoad(loading = false, graph = it, error = null) }
@@ -76,30 +97,22 @@ internal object PilotIndoorNavigation {
 
     /** 把官方 GIS 房间几何/名称映射到试点图节点；坐标距离是防误匹配门槛，绝不跨楼猜测。 */
     fun resolveRoomNode(graph: IndoorRouteGraph, room: GisIndoorRoom): IndoorGraphNode? {
+        if (graph.buildingRef != PILOT_BUILDING_REF) return null
+        if (room.parentPolygonId != null && room.parentPolygonId != PILOT_POLYGON_ID) return null
+        // GIS 的 0 层是路网的 1F。同坐标的上下楼层及冲突房号不能靠距离消歧。
+        if (room.levelIndex < 0 || !room.centerLat.isFinite() || !room.centerLon.isFinite()) return null
+        val level = graph.levels.singleOrNull { it.floorIndex == room.levelIndex + 1 } ?: return null
         val code = roomCode(room.name)
-        val named = graph.roomNodes().filter { node ->
-            val nodeCode = roomCode(node.title)
-            nodeCode != null && code != null && nodeCode == code
-        }
-        val candidates = named.ifEmpty {
-            if (!code.isNullOrBlank()) {
-                graph.roomNodes().filter { it.title.contains(code, ignoreCase = true) }
-            } else {
-                emptyList()
+        val candidates = graph.roomNodes().filter { node ->
+            node.levelId == level.id && when {
+                code != null -> roomCode(node.title) == code
+                else -> room.name.isNotBlank() && node.title.equals(room.name.trim(), ignoreCase = true)
             }
         }
-        val nearestNamed = candidates
-            .map { node -> node to IndoorRoutePlanner.distanceMeters(room.centerLat, room.centerLon, node.latitude, node.longitude) }
-            .filter { it.second <= 24.0 }
-            .minByOrNull { it.second }
-        if (nearestNamed != null) return nearestNamed.first
-
-        // 同名文本缺失或公开 GIS 使用别名时，只允许非常近的几何质心兜底；超过 6m 即视为未知。
-        return graph.roomNodes()
-            .map { node -> node to IndoorRoutePlanner.distanceMeters(room.centerLat, room.centerLon, node.latitude, node.longitude) }
-            .filter { it.second <= 6.0 }
-            .minByOrNull { it.second }
-            ?.first
+        val match = candidates.singleOrNull() ?: return null
+        val distance = IndoorRoutePlanner.distanceMeters(room.centerLat, room.centerLon, match.latitude, match.longitude)
+        val limit = if (code == null) 6.0 else 24.0
+        return match.takeIf { distance <= limit }
     }
 
     fun planRoute(
@@ -108,47 +121,30 @@ internal object PilotIndoorNavigation {
         manualStartNodeId: String?,
         outdoorLatitude: Double?,
         outdoorLongitude: Double?,
-        outdoorStartLabel: String = "当前位置（室外）"
+        outdoorStartLabel: String = "当前位置（室外）",
+        options: PilotRouteOptions = PilotRouteOptions()
     ): PilotRoutePresentation? {
-        val manualStart = manualStartNodeId?.let { graph.node(it) }
-        if (manualStartNodeId != null && manualStart == null) return null
-        if (manualStart != null) {
-            val route = IndoorRoutePlanner.plan(graph, manualStart.id, target.id) ?: return null
-            return indoorPresentation(
-                startLabel = "手动起点：" + manualStart.title,
-                route = route
-            )
+        val available = options.applyTo(graph) ?: return null
+        if (available.node(target.id) != target) return null
+        if (manualStartNodeId != null) {
+            val start = available.node(manualStartNodeId) ?: return null
+            val route = IndoorRoutePlanner.plan(available, start.id, target.id) ?: return null
+            return indoorPresentation("手动起点：" + start.title, route)
         }
-
-        val lat = outdoorLatitude
-        val lon = outdoorLongitude
-        if (lat != null && lon != null) {
-            val outdoor = IndoorRoutePlanner.planOutdoorToNode(
-                graph = graph,
-                outdoorLatitude = lat,
-                outdoorLongitude = lon,
-                endNodeId = target.id
-            )
-            if (outdoor != null) {
-                return PilotRoutePresentation(
-                    startLabel = outdoorStartLabel,
-                    totalDistanceMeters = outdoor.totalDistanceMeters.toInt(),
-                    estimatedWalkMinutes = outdoor.estimatedWalkMinutes,
-                    floorSwitches = outdoor.indoorRoute.floorSwitches,
-                    steps = outdoor.steps,
-                    outdoorApproach = true,
-                    entranceTitle = outdoor.entrance.title
-                )
-            }
-        }
-
-        val fallbackEntrance = graph.node(DEFAULT_ENTRANCE_ID)?.takeIf { it.kind == IndoorGraphNodeKind.ENTRANCE }
-            ?: graph.entrances().firstOrNull()
-            ?: return null
-        val route = IndoorRoutePlanner.plan(graph, fallbackEntrance.id, target.id) ?: return null
-        return indoorPresentation(
-            startLabel = "默认入口：" + fallbackEntrance.title + "（无定位/手动起点）",
-            route = route
+        // 没有可信定位时，请用户点选入口，不能替用户假设到达了某扇门。
+        val lat = outdoorLatitude ?: return null
+        val lon = outdoorLongitude ?: return null
+        val outdoor = available.entrances().mapNotNull { entrance ->
+            IndoorRoutePlanner.planOutdoorToNode(available, lat, lon, target.id, preferredEntranceId = entrance.id)
+        }.minByOrNull { it.totalDistanceMeters } ?: return null
+        return PilotRoutePresentation(
+            startLabel = outdoorStartLabel,
+            totalDistanceMeters = outdoor.totalDistanceMeters.toInt(),
+            estimatedWalkMinutes = outdoor.estimatedWalkMinutes,
+            floorSwitches = outdoor.indoorRoute.floorSwitches,
+            steps = outdoor.steps,
+            outdoorApproach = true,
+            entranceTitle = outdoor.entrance.title
         )
     }
 
