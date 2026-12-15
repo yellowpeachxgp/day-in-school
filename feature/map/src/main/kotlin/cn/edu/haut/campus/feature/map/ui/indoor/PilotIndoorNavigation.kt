@@ -48,7 +48,8 @@ internal data class PilotRoutePresentation(
     val floorSwitches: Int,
     val steps: List<IndoorRouteStep>,
     val outdoorApproach: Boolean,
-    val entranceTitle: String?
+    val entranceTitle: String?,
+    val entranceId: String? = null
 )
 
 /**
@@ -68,6 +69,8 @@ internal object PilotIndoorNavigation {
 
     @Volatile
     private var cachedError: String? = null
+
+    fun isPilotGraph(graph: IndoorRouteGraph) = graph.buildingRef == PILOT_BUILDING_REF
 
     fun supports(building: Building): Boolean = building.id == PILOT_BUILDING_ID &&
         building.campusId in setOf("", "lianhuajie", "haut-lianhuajie")
@@ -144,7 +147,8 @@ internal object PilotIndoorNavigation {
             floorSwitches = outdoor.indoorRoute.floorSwitches,
             steps = outdoor.steps,
             outdoorApproach = true,
-            entranceTitle = outdoor.entrance.title
+            entranceTitle = outdoor.entrance.title,
+            entranceId = outdoor.entrance.id
         )
     }
 

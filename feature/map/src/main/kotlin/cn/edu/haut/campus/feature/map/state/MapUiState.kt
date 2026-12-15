@@ -17,6 +17,7 @@ import cn.edu.haut.campus.core.model.CustomCampusZone
 import cn.edu.haut.campus.core.model.GeoPoint
 import cn.edu.haut.campus.core.model.ResolvedClassroomLocation
 import cn.edu.haut.campus.core.model.SchoolProfile
+import cn.edu.haut.campus.feature.map.ui.indoor.PilotIndoorNavigation
 
 /**
  * 校园地图不可变渲染快照。
@@ -90,8 +91,12 @@ internal data class MapUiState(
     val mapCenterLonGcj: Double,
     val mapZoom: Float,
     val defaultCenterLatGcj: Double,
-    val defaultCenterLonGcj: Double
+    val defaultCenterLonGcj: Double,
+    val indoorJourney: IndoorJourney? = null
 ) {
+    val routeRoom get() = selectedIndoorRoom.takeIf {
+        targetBuilding == null || !PilotIndoorNavigation.supports(targetBuilding) || indoorJourney?.leg != null
+    }
     val hasCampusMap get() = mapProviderAvailable || customZones.isNotEmpty()
     val canShowCanvas get() = hasCampusMap || (isDrawingZoneMode && userLocation != null)
 }

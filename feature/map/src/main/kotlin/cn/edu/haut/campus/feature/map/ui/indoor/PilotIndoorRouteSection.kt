@@ -188,6 +188,7 @@ internal fun PilotIndoorRouteSection(
                             PilotStartPill(
                                 label = stringResource(R.string.cis_indoor_skip_entrance, entrance.title.substringBefore("（")),
                                 selected = closed,
+                                modifier = Modifier.testTag("pilot_skip_${entrance.id}"),
                                 onClick = {
                                     val ids = options.closedEntrances
                                     onOptionsChanged(options.copy(closedEntrances = if (closed) ids - entrance.id else ids + entrance.id))
@@ -197,11 +198,13 @@ internal fun PilotIndoorRouteSection(
                         PilotStartPill(
                             label = stringResource(R.string.cis_indoor_skip_elevators),
                             selected = options.skipElevators,
+                            modifier = Modifier.testTag("pilot_skip_elevators"),
                             onClick = { onOptionsChanged(options.copy(skipElevators = !options.skipElevators)) }
                         )
                         PilotStartPill(
                             label = stringResource(R.string.cis_indoor_skip_stairs),
                             selected = options.skipStairs,
+                            modifier = Modifier.testTag("pilot_skip_stairs"),
                             onClick = { onOptionsChanged(options.copy(skipStairs = !options.skipStairs)) }
                         )
                     }
