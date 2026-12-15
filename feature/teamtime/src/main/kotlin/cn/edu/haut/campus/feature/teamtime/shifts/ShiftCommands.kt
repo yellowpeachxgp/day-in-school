@@ -35,7 +35,8 @@ internal fun shiftLabel(value: String): String = when (value) {
     "MEMBER" -> "成员"
     "PROMOTE" -> "候补转正"
     "VACATE" -> "部长离任"
-    "RESET_APPROVALS" -> "重新审核"
+    "DEPART" -> "成员离任"
+    "RESET_REVIEW", "RESET_APPROVALS" -> "重新审核"
     else -> ShiftAction.entries.find { it.name == value }?.label() ?: "记录变动"
 }
 
@@ -103,6 +104,7 @@ internal data class ShiftDraft(
     val creditAbsence: Boolean,
     val creditLeave: Boolean,
     val creditSubstitute: Boolean,
+    val creditExempt: Boolean,
     val custom: Boolean = false,
     val plans: List<ShiftPlan> = emptyList(),
 ) {
@@ -115,7 +117,7 @@ internal data class ShiftDraft(
                 location = slot?.location ?: rules.location, capacity = (slot?.capacity ?: rules.capacity).toString(),
                 waiting = (slot?.waitCapacity ?: rules.waiting).toString(), limit = rules.limit.toString(),
                 creditAbsence = rules.absenceCredit, creditLeave = rules.leaveCredit,
-                creditSubstitute = rules.substituteCredit,
+                creditSubstitute = rules.substituteCredit, creditExempt = rules.exemptCredit,
                 plans = rules.days.map { day ->
                     ShiftPlan(day, rules.start, rules.end, rules.location, rules.capacity.toString(), rules.waiting.toString(), "")
                 },
@@ -148,6 +150,7 @@ internal data class ShiftDraft(
                     "capacity" to capacity.toInt().json(), "waitlist_capacity" to waiting.toInt().json(),
                     "weekly_limit" to limit.toInt().json(), "credit_absence" to JsonValue.Bool(creditAbsence),
                     "credit_leave" to JsonValue.Bool(creditLeave), "credit_substitute" to JsonValue.Bool(creditSubstitute),
+                    "credit_exempt" to JsonValue.Bool(creditExempt),
                 )))
                 ShiftAction.TERM -> {
                     require(available(person) && LocalDate.parse(until) >= day)

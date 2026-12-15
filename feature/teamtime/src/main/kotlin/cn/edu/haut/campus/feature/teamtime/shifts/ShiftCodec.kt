@@ -31,6 +31,7 @@ internal object ShiftCodec {
             rules.text("start"), rules.text("end"), rules.text("location"),
             rules.int("capacity"), rules.int("waitlist_capacity"), rules.int("weekly_limit"),
             rules.flag("credit_absence"), rules.flag("credit_leave"), rules.flag("credit_substitute"),
+            rules.obj("credit_exempt")?.let { requireNotNull(it.boolOrNull()) } ?: true,
         )
     }
 

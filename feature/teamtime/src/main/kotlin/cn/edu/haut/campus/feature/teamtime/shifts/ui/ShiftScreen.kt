@@ -42,6 +42,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.teamtime.shifts.Audit
 import cn.edu.haut.campus.feature.teamtime.shifts.Registration
 import cn.edu.haut.campus.feature.teamtime.shifts.ShiftBoard
+import cn.edu.haut.campus.feature.teamtime.shifts.ShiftRules
 import cn.edu.haut.campus.feature.teamtime.shifts.ShiftDraft
 import cn.edu.haut.campus.feature.teamtime.shifts.ShiftFailure
 import cn.edu.haut.campus.feature.teamtime.shifts.ShiftOption
@@ -208,7 +209,7 @@ private fun ShiftContents(
                         val rules = week.rules
                         Header("第 ${week.version} 版 · ${shiftLabel(week.status)}")
                         Text("实到含迟到。尚未核对的登记不自动计为缺勤。")
-                        Text("抵扣规则　缺勤${credit(rules.absenceCredit)} · 请假${credit(rules.leaveCredit)} · 代班${credit(rules.substituteCredit)}")
+                        Text(rules.creditSummary())
                         Actions(options.filter { it.action == ShiftAction.CLOSE }, select)
                         if (board.org.manager && week.status == "CLOSED" && !state.unresolved) {
                             Text("只导出群、周、版本、成员编号、计数和登记编号。请妥善保管。")
@@ -226,6 +227,10 @@ private fun ShiftContents(
         }
     }
 }
+
+internal fun ShiftRules.creditSummary(): String =
+    "抵扣规则　缺勤${credit(absenceCredit)} · 请假${credit(leaveCredit)} · " +
+        "豁免${credit(exemptCredit)} · 代班${credit(substituteCredit)}"
 
 private fun credit(value: Boolean) = if (value) "可抵" else "不抵"
 internal fun Slot.caption(monday: LocalDate) = "${date(monday)}　$start–$end · $location"
@@ -260,22 +265,30 @@ private fun SlotCard(board: ShiftBoard, slot: Slot, now: Instant, options: List<
     XPeachCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
             Header(slot.caption(board.monday))
-            Text("正选 ${slot.enrolled}/${slot.capacity}　候补 ${slot.waiting}/${slot.waitCapacity}　部长 ${board.name(slot.leader)}")
+            val upcoming = week.status == "OPEN" && slot.time(board.monday) > now
+            val awaitingLeader = upcoming && !board.leaderOnDuty(slot, now.atZone(beijing).toLocalDate())
+            val leader = if (awaitingLeader) "待交接" else board.name(slot.leader)
+            Text("正选 ${slot.enrolled}/${slot.capacity}　候补 ${slot.waiting}/${slot.waitCapacity}　部长 $leader")
+            if (awaitingLeader) {
+                Text("部长待交接，暂停报名和候补递补。")
+            } else if (upcoming && slot.waiting > 0 && slot.enrolled < slot.capacity) {
+                Text("正选有空位，等待云端按候补顺序递补。")
+            }
             if (slot.date(board.monday) == now.atZone(beijing).toLocalDate() && slot.today.isNotEmpty()) {
                 Text("今日在班　" + slot.today.joinToString("、") { board.name(it) })
             }
             if (slot.id in board.localBusy.orEmpty()) Text("与本机个人安排冲突，请先核对。")
-            slot.conflicts.forEach {
+            if (upcoming && !awaitingLeader) slot.conflicts.forEach {
                 Text(when (it) {
-                    "BUSY" -> "与已共享的本人忙闲冲突，仍可报名。"
-                    "NOT_SHARED" -> "未共享忙闲，不影响报名。"
+                    "BUSY" -> "与已共享的本人忙闲冲突，请核对时间。"
+                    "NOT_SHARED" -> "未共享忙闲，不影响报名资格。"
                     "LIMIT" -> "本周正选和候补已达到上限。"
                     "OVERLAP" -> "与你已报名的班次重叠。"
                     "OUTSIDE_TERM" -> "班次日期不在本人任期内。"
                     else -> "有未识别的限制，请重新核对。"
                 })
             }
-            if (slot.enrolled >= slot.capacity && slot.waiting < slot.waitCapacity) Text("正选已满，新报名进入候补。")
+            if (options.any { it.resource == slot.id && it.action == ShiftAction.JOIN } && slot.enrolled >= slot.capacity) Text("正选已满，新报名进入候补。")
             if (slot.enrolled >= slot.capacity && slot.waiting >= slot.waitCapacity) Text("本班正选与候补已满。")
             Actions(options.filter { it.resource == slot.id }, select)
             week.records.filter { it.slot == slot.id }.forEach { row ->
@@ -350,6 +363,7 @@ private fun OrganizationCard(board: ShiftBoard, options: List<ShiftOption>, sele
         Header("组织第 ${org.version} 版 · 规则第 ${org.ruleVersion} 版")
         Text("周${rules.days.joinToString("、")}　${rules.start}–${rules.end}　${rules.location}")
         Text("正选 ${rules.capacity}　候补 ${rules.waiting}　每人每周 ${rules.limit} 次")
+        Text(rules.creditSummary())
         Text("新规则只用于以后发布的周表。整周停排须在首班开始前完成。")
         Actions(options.filter { it.action in setOf(ShiftAction.CONFIGURE, ShiftAction.TERM, ShiftAction.PUBLISH, ShiftAction.CANCEL_WEEK) }, select)
         Header("成员任期")

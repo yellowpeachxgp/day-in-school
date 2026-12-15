@@ -70,6 +70,7 @@ internal fun ShiftEditor(
                 ShiftField("每人每周次数（1 至 7）", draft.limit, 1) { edit(draft.copy(limit = it)) }
                 Choice("缺勤抵扣", draft.creditAbsence, "抵扣", "不抵扣") { edit(draft.copy(creditAbsence = it)) }
                 Choice("请假抵扣", draft.creditLeave, "抵扣", "不抵扣") { edit(draft.copy(creditLeave = it)) }
+                Choice("豁免抵扣", draft.creditExempt, "抵扣", "不抵扣") { edit(draft.copy(creditExempt = it)) }
                 Choice("代班抵扣", draft.creditSubstitute, "抵扣", "不抵扣") { edit(draft.copy(creditSubstitute = it)) }
             }
             ShiftAction.TERM -> {
@@ -87,6 +88,7 @@ internal fun ShiftEditor(
             ShiftAction.PUBLISH -> {
                 val rules = board.org.rules
                 Text("周${rules.days.joinToString("、")}　${rules.start}–${rules.end}　${rules.location}")
+                Text(rules.creditSummary())
                 Text("每班正选 ${rules.capacity} 人，候补 ${rules.waiting} 人。只可发布未开始的班次。")
                 Choice("排班方式", draft.custom, "逐班设置", "按规则发布") { edit(draft.copy(custom = it)) }
                 if (!draft.custom) {
@@ -108,7 +110,7 @@ internal fun ShiftEditor(
                 }
             }
             ShiftAction.ASSIGN -> {
-                Text("交接后，原部长失去本班权限，待审申请需要新部长核对。")
+                Text("交接后，原部长失去本班权限，待审申请需要新部长核对。候补递补以交接后云端返回的名单为准。")
                 Leaders(board, today, listOf(checkNotNull(slot).day), draft.person) { edit(draft.copy(person = it)) }
             }
             ShiftAction.EDIT -> Text("正选、候补容量分别不能低于当前人数。")
@@ -119,7 +121,7 @@ internal fun ShiftEditor(
                     Text("时间可能冲突，请确认仍要报名。")
                 }
             }
-            ShiftAction.WITHDRAW -> Text("退出将释放本人名额，候补按顺序补位。")
+            ShiftAction.WITHDRAW -> Text("退出将释放本人名额。部长在任时由云端按顺序递补，空缺时等待交接。")
             ShiftAction.LEAVE -> Text("请假获批前仍须值班。原因只供你和负责审核的部长核对。")
             ShiftAction.SWAP, ShiftAction.SUBSTITUTE -> {
                 Text("先由对方回应，再由所涉班次的部长分别审核。通过前原排班不变。")
@@ -148,7 +150,10 @@ internal fun ShiftEditor(
                 }
             }
             ShiftAction.VERIFY -> Choice("核对考勤登记", draft.decision, "认可", "有异议") { edit(draft.copy(decision = it)) }
-            ShiftAction.CLOSE -> Text("周结后只允许管理员更正他人考勤。待核对的记录不会自动算作缺勤。")
+            ShiftAction.CLOSE -> {
+                Text(checkNotNull(week).rules.creditSummary())
+                Text("周结后只允许管理员更正他人考勤。待核对的记录不会自动算作缺勤。")
+            }
         }
         if (action == ShiftAction.CONFIGURE || action == ShiftAction.EDIT) {
             ShiftField("地点", draft.location, 80) { edit(draft.copy(location = it)) }

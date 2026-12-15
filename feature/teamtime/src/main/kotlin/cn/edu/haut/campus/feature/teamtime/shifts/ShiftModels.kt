@@ -16,7 +16,7 @@ internal fun Instant.monday(): LocalDate =
 internal data class ShiftRules(
     val days: List<Int>, val start: String, val end: String, val location: String,
     val capacity: Int, val waiting: Int, val limit: Int,
-    val absenceCredit: Boolean, val leaveCredit: Boolean, val substituteCredit: Boolean,
+    val absenceCredit: Boolean, val leaveCredit: Boolean, val substituteCredit: Boolean, val exemptCredit: Boolean = true,
 )
 
 internal data class Term(val member: String, val role: String, val from: LocalDate, val until: LocalDate, val ended: Boolean) {
@@ -81,10 +81,16 @@ internal data class ShiftBoard(
 
     fun memberOn(day: LocalDate): Boolean = org.terms.any { it.member == me && it.covers(day) }
 
+    /** 普通成员只看得到本人任期，其他部长以云端复核后仍在班次上的群成员为准。 */
+    fun leaderOnDuty(slot: Slot, today: LocalDate): Boolean {
+        val id = slot.leader ?: return false
+        if (roster.members.none { it.memberId == id }) return false
+        val term = org.terms.singleOrNull { it.member == id } ?: return !org.manager && id != me
+        return term.role == "LEADER" && term.covers(today) && term.covers(slot.date(monday))
+    }
+
     fun canLead(slot: Slot, today: LocalDate): Boolean =
-        slot.manage && slot.leader == me && org.terms.any {
-            it.member == me && it.role == "LEADER" && it.covers(today) && it.covers(slot.date(monday))
-        }
+        slot.manage && slot.leader == me && leaderOnDuty(slot, today)
 
     /** 所有操作均由界面与提交前复核共用，管理员不自动获得当班部长的考勤权。 */
     fun options(now: Instant): List<ShiftOption> = buildList {
@@ -117,7 +123,9 @@ internal data class ShiftBoard(
                 if (before) add(ShiftOption(ShiftAction.EDIT, slot.id))
             }
             val full = slot.enrolled >= slot.capacity && slot.waiting >= slot.waitCapacity
-            if (member && open && before && !full && memberOn(slot.date(monday)) &&
+            val pendingPromotion = slot.waiting > 0 && slot.enrolled < slot.capacity
+            if (member && open && before && !full && !pendingPromotion && leaderOnDuty(slot, day) &&
+                memberOn(slot.date(monday)) &&
                 slot.conflicts.all { it in setOf("BUSY", "NOT_SHARED") } &&
                 rows.none { it.member == me && it.status in setOf("ENROLLED", "WAITLISTED") }
             ) add(ShiftOption(ShiftAction.JOIN, slot.id))
@@ -153,6 +161,21 @@ internal data class ShiftBoard(
                 ) add(ShiftOption(ShiftAction.REVIEW, request.id, slot.id))
             }
         }
+    }
+}
+
+// 云端读取开放周时会按读取时刻重新计算过期与交接事件。只在比较时忽略这些系统事件的时刻。
+private val reconciledActions = setOf("VOID", "VACATE", "RESET_REVIEW", "DEPART", "PROMOTE")
+
+internal fun ShiftBoard.sameForAction(other: ShiftBoard): Boolean {
+    val shown = week ?: return this == other
+    val live = other.week ?: return false
+    if (shown.status != "OPEN" || shown.history.size != live.history.size) return this == other
+    if (copy(week = shown.copy(history = live.history)) != other) return false
+    return shown.history.indices.all { index ->
+        val a = shown.history[index]
+        val b = live.history[index]
+        if (a.actor == null && a.action in reconciledActions) a.copy(at = b.at) == b else a == b
     }
 }
 

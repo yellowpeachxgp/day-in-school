@@ -53,7 +53,7 @@ internal class ShiftController(
                 val live = source().read(shown.monday)
                 if (epoch != sequence) return@launch
                 require(live.me == shown.me && live.org.group == shown.org.group)
-                if (live != shown) mutable.value = state.value.copy(board = live, message = "排班已更新，请核对最新记录。")
+                if (!shown.sameForAction(live)) mutable.value = state.value.copy(board = live, message = "排班已更新，请核对最新记录。")
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (epoch != sequence) return@launch
@@ -72,7 +72,7 @@ internal class ShiftController(
             currentCoroutineContext().ensureActive()
             if (live.org.me != shown.me || live.org.group != shown.org.group) throw ShiftException(ShiftFailure.DENIED)
             // 检查任期、角色、周版本和编辑时所见的成员、规则；快照有变化先重读，禁止静默套用新版本。
-            if (live != shown || call.option !in live.options(clock.instant())) {
+            if (!shown.sameForAction(live) || call.option !in live.options(clock.instant())) {
                 mutable.value = ShiftState(shown.monday, live, message = "名单、权限或班次已变化，请重新核对后操作。")
                 return@run
             }

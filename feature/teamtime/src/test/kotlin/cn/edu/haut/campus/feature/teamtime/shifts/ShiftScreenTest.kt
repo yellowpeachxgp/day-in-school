@@ -46,6 +46,34 @@ class ShiftScreenTest {
     }
 
     @Test
+    fun 空缺部长班次显示等待交接且不展示报名按钮() {
+        val board = f.board()
+        val open = checkNotNull(board.week).copy(
+            slots = listOf(f.first.copy(leader = null, enrolled = 0, waiting = 1, today = emptyList())),
+            records = emptyList(),
+        )
+        show(board.copy(week = open), f.before)
+        val hint = "部长待交接，暂停报名和候补递补。"
+        compose.onNodeWithTag("shifts_body").performScrollToNode(hasText(hint))
+        compose.onNodeWithText(hint).assertIsDisplayed()
+        compose.onNodeWithTag("shift_JOIN").assertDoesNotExist()
+    }
+
+    @Test
+    fun 周结和确认页采用发布时的豁免规则() {
+        val board = f.board(f.manager)
+        val open = checkNotNull(board.week).copy(rules = f.rules.copy(exemptCredit = false))
+        show(board.copy(week = open), f.after)
+        compose.onNodeWithTag("shifts_body").performScrollToNode(hasText("周结"))
+        compose.onNodeWithText("周结").performClick()
+        compose.onNodeWithTag("shifts_body").performScrollToNode(hasTestTag("shift_CLOSE"))
+        compose.onNodeWithText("豁免不抵", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("shift_CLOSE").performClick()
+        compose.onNodeWithText("豁免不抵", substring = true).performScrollTo().assertIsDisplayed()
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
     fun 本人入口仅申报不能手动考勤() {
         show(f.board())
         compose.onNodeWithTag("shifts_body").performScrollToNode(hasTestTag("shift_REPORT"))
