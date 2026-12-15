@@ -60,6 +60,44 @@ class DegreeAppNavigationTest {
     }
 
     @Test
+    fun degreeAndGradesBothOpenSandboxWithTheActivePlanGap() {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        sessionTask {
+            prepare(sessions.initialize(), listOf(grade("host-math", "MATH1", "高等数学A", "5")))
+        }
+        ComposeSemanticsHarness.launchMainActivity().use { app ->
+            // 切换动画期间两个页面都有返回按钮，等离场页退出后再点下一次。
+            fun awaitExit(label: String) {
+                repeat(30) { if (!app.hasText(label)) return }
+                app.requireNoText(label)
+            }
+            app.openDegreeFromGrades()
+            app.importPlan(planJson)
+            app.requireText("已修 5 / 11 学分，剩余缺口 6", timeoutMs = 10_000)
+            app.scrollToText("带入选课沙盘")
+            app.clickExact("带入选课沙盘")
+            awaitExit("带入选课沙盘")
+            app.requireText("从毕业缺口选课", timeoutMs = 10_000)
+            app.requireText("2023.1 · 认定 5 / 11 学分，还差 6")
+            app.clickExact("返回")
+            awaitExit("从毕业缺口选课")
+            app.requireText("已修 5 / 11 学分，剩余缺口 6", timeoutMs = 10_000)
+            app.clickExact("返回")
+
+            app.requireText("导出CSV", timeoutMs = 10_000)
+            app.scrollToText("选课草稿")
+            app.clickText("选课草稿")
+            app.scrollToText("打开候选目录与选课草稿")
+            app.clickExact("打开候选目录与选课草稿")
+            awaitExit("打开候选目录与选课草稿")
+            app.requireText("从毕业缺口选课", timeoutMs = 10_000)
+            app.requireText("2023.1 · 认定 5 / 11 学分，还差 6")
+            app.clickExact("返回")
+            app.requireText("导出CSV", timeoutMs = 10_000)
+        }
+    }
+
+    @Test
     fun gradesOpenPersistedDegreeAuditAndDiscardDepartedSession() {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val (firstId, secondId) = sessionTask {
