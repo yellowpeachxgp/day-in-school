@@ -258,7 +258,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
 
             val parcel = cloudDao.getParcelByTrackingNumber("TRACK-W005C8-DIRTY")!!
             assertNull(parcel.pickupCode)
-            assertEquals("莲花街北苑菜鸟驿站", parcel.stationName)
+            assertNull(parcel.stationName)
             assertEquals("校园快递", parcel.carrierName)
             assertNull(parcel.itemTitle)
             assertEquals(ParcelLifecycleStatus.IN_TRANSIT.wireName, parcel.status)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * ParcelHub 拆分期运行时端口。
@@ -82,7 +83,7 @@ class ParcelHubRepository internal constructor(
             carrierName = cleanCarrier,
             status = nextStatus,
             pickupCode = mergedPickup,
-            stationName = effectiveStation ?: existing?.stationName.cleanNullableLiteral() ?: "莲花街北苑菜鸟驿站",
+            stationName = effectiveStation ?: existing?.stationName.cleanNullableLiteral(),
             itemTitle = effectiveTitle ?: existing?.itemTitle.cleanNullableLiteral(),
             estimatedDeliveryText = if (nextStatus == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName) {
                 "已到达驿站/快递柜，请凭取件码取件"
@@ -101,42 +102,29 @@ class ParcelHubRepository internal constructor(
         entity
     }
 
-    suspend fun markParcelPickedUp(parcelId: String) {
-        val list = cloudAndParcelDao.getParcelItemsSnapshot()
-        val found = list.firstOrNull { it.id == parcelId } ?: return
-        cloudAndParcelDao.upsertParcelItem(
-            found.copy(
-                status = ParcelLifecycleStatus.PICKED_UP.wireName,
-                estimatedDeliveryText = "本人已取件签收",
-                updatedAtEpochMillis = System.currentTimeMillis()
-            )
-        )
-        notifyScheduleOrPolicyChanged("PARCEL_PICKED_UP")
-        runtimePort.launchCloudSync()
-    }
+    private val pickups = ParcelPickupStore(environment.database)
+    val pickupUndo = pickups.undo
 
-    suspend fun markAllStationParcelsPickedUp(stationName: String) {
-        val now = System.currentTimeMillis()
-        val list = cloudAndParcelDao.getParcelItemsSnapshot()
-        var updatedCount = 0
-        for (item in list) {
-            if (item.status != ParcelLifecycleStatus.PICKED_UP.wireName &&
-                (item.stationName ?: "校内菜鸟驿站") == stationName
-            ) {
-                cloudAndParcelDao.upsertParcelItem(
-                    item.copy(
-                        status = ParcelLifecycleStatus.PICKED_UP.wireName,
-                        estimatedDeliveryText = "本人已取件签收",
-                        updatedAtEpochMillis = now
-                    )
-                )
-                updatedCount++
-            }
-        }
-        if (updatedCount > 0) {
-            notifyScheduleOrPolicyChanged("PARCEL_STATION_BATCH_PICKED_UP")
+    // 今日卡片只传站名。在本档案的快递中心逐件确认，导航本身不写入。
+    private val pendingPickup = AtomicReference<StationPickup?>()
+    fun requestPickupConfirmation(selection: StationPickup?) = pendingPickup.set(selection)
+    fun takePickupConfirmation(): StationPickup? = pendingPickup.getAndSet(null)
+
+    suspend fun markParcelPickedUp(parcelId: String): ParcelPickupResult =
+        reportPickup(pickups.markOne(parcelId), "PARCEL_PICKED_UP")
+
+    suspend fun markAllStationParcelsPickedUp(selection: StationPickup): ParcelPickupResult =
+        reportPickup(pickups.markBatch(selection), "PARCEL_STATION_BATCH_PICKED_UP")
+
+    suspend fun undoParcelPickup(receipt: ParcelPickupUndo): ParcelPickupResult =
+        reportPickup(pickups.undo(receipt), "PARCEL_PICKUP_UNDONE")
+
+    private suspend fun reportPickup(result: ParcelPickupResult, reason: String): ParcelPickupResult {
+        if (result.updatedCount > 0) {
+            notifyScheduleOrPolicyChanged(reason)
             runtimePort.launchCloudSync()
         }
+        return result
     }
 
     suspend fun deleteParcelById(parcelId: String) {
@@ -353,7 +341,6 @@ class ParcelHubRepository internal constructor(
                     val mergedPickup = dto.pickupCode.cleanNullableLiteral() ?: existing?.pickupCode.cleanNullableLiteral()
                     val mergedStation = dto.stationName.cleanNullableLiteral()
                         ?: existing?.stationName.cleanNullableLiteral()
-                        ?: "校园快递服务点"
                     val effectiveStatus = when {
                         existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
                             ParcelLifecycleStatus.PICKED_UP.wireName

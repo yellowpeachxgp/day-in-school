@@ -299,7 +299,6 @@ class SyncOrchestrator internal constructor(
                     val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
                     val mergedStation = rp.stationName.cleanNullableLiteral()
                         ?: existing?.stationName.cleanNullableLiteral()
-                        ?: "莲花街北苑菜鸟驿站"
                     val mergedTitle = rp.itemTitle.cleanNullableLiteral()
                         ?: existing?.itemTitle.cleanNullableLiteral()
                     val mergedCarrier = rp.carrierName.cleanNullLiteral(

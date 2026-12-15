@@ -153,6 +153,7 @@ class ParcelHubW005c2CharacterizationTest {
 
         val targetA = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "YT00000001",
+            pickupCodeInput = "A-2-2345",
             stationNameInput = "莲花街北苑菜鸟驿站"
         ).getOrThrow()
         val targetB = repo.parcelHubRepository.upsertParcelItemFromInput(
@@ -164,10 +165,12 @@ class ParcelHubW005c2CharacterizationTest {
             stationNameInput = "嵩山路菜鸟驿站"
         ).getOrThrow()
 
-        repo.parcelHubRepository.markAllStationParcelsPickedUp("莲花街北苑菜鸟驿站")
+        val confirmed = requireNotNull(StationPickup.fromVisible("莲花街北苑菜鸟驿站", parcelDao.getParcelItemsSnapshot()))
+        assertEquals(listOf(targetA.id), confirmed.items.map { it.id })
+        assertEquals(ParcelPickupResult(1, 0), repo.parcelHubRepository.markAllStationParcelsPickedUp(confirmed))
         val afterBatch = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
         assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetA.id).status)
-        assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetB.id).status)
+        assertEquals(targetB, afterBatch.getValue(targetB.id))
         assertNotEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(otherStation.id).status)
 
         repo.parcelHubRepository.deleteParcelById(otherStation.id)
@@ -186,6 +189,83 @@ class ParcelHubW005c2CharacterizationTest {
             ),
             notifications
         )
+    }
+
+    @Test
+    fun d01_only_confirmed_ready_items_change_and_undo_respects_later_updates() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val base = hub.upsertParcelItemFromInput("SF10000001", pickupCodeInput = "A-3-0001").getOrThrow()
+        assertNull(base.stationName)
+        val station = "北苑驿站"
+        suspend fun seed(id: String, status: String = "READY_FOR_PICKUP", site: String? = station): ParcelItemEntity {
+            val item = base.copy(id = id, trackingNumber = "TEST" + id, status = status, stationName = site)
+            parcelDao.upsertParcelItem(item)
+            return item
+        }
+        val ready = seed("01", site = " 北苑驿站 ")
+        val laterChanged = seed("02")
+        val unselected = seed("03")
+        val moved = seed("04")
+        val deleted = seed("05")
+        val noLongerReady = seed("06")
+        val inTransitWithOldCode = seed("07", "IN_TRANSIT")
+        val signed = seed("08", "PICKED_UP")
+        val other = seed("09", site = "南苑驿站")
+        val absent = seed("10", site = null)
+        val visible = parcelDao.getParcelItemsSnapshot() + ready
+        assertNull(StationPickup.fromVisible(" undefined ", visible))
+        val snapshot = requireNotNull(StationPickup.fromVisible(station, visible))
+        assertEquals(setOf("01", "02", "03", "04", "05", "06"), snapshot.items.map { it.id }.toSet())
+        val confirmed = snapshot.selected(snapshot.items.map { it.id }.toSet() - unselected.id)
+
+        val newArrival = seed("11")
+        parcelDao.upsertParcelItem(moved.copy(stationName = "南苑驿站"))
+        parcelDao.deleteParcelItemById(deleted.id)
+        parcelDao.upsertParcelItem(noLongerReady.copy(status = "IN_TRANSIT"))
+        val before = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
+        val reasons = mutableListOf<String>()
+        repo.onScheduleOrPolicyChangedListener = { reasons += it }
+        assertEquals(ParcelPickupResult(2, 3), hub.markAllStationParcelsPickedUp(confirmed))
+        val after = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
+        assertEquals(before.keys, after.keys)
+        assertEquals(setOf(ready.id, laterChanged.id), before.keys.filter { before[it] != after[it] }.toSet())
+        listOf(inTransitWithOldCode, signed, other, absent, newArrival, unselected).forEach { assertEquals(it, after[it.id]) }
+        assertEquals(ParcelPickupResult(0, 5), hub.markAllStationParcelsPickedUp(confirmed))
+        assertEquals(ParcelPickupResult(0, 1), hub.markParcelPickedUp(inTransitWithOldCode.id))
+
+        val receipt = requireNotNull(hub.pickupUndo.value)
+        val external = after.getValue(laterChanged.id).copy(estimatedDeliveryText = "物流已确认签收")
+        parcelDao.upsertParcelItem(external)
+        assertEquals(ParcelPickupResult(1, 1), hub.undoParcelPickup(receipt))
+        val restored = requireNotNull(parcelDao.getParcelById(ready.id))
+        assertEquals(ready, restored.copy(updatedAtEpochMillis = ready.updatedAtEpochMillis))
+        assertEquals(external, parcelDao.getParcelById(external.id))
+        assertEquals(ParcelPickupResult(0, 2), hub.undoParcelPickup(receipt))
+        assertEquals(listOf("PARCEL_STATION_BATCH_PICKED_UP", "PARCEL_PICKUP_UNDONE"), reasons)
+    }
+
+    @Test
+    fun d01_stale_receipt_cannot_undo_another_operation_or_profile() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val first = hub.upsertParcelItemFromInput("SF10000002", pickupCodeInput = "A-1-0002").getOrThrow()
+        val second = hub.upsertParcelItemFromInput("SF10000003", pickupCodeInput = "A-1-0003").getOrThrow()
+        hub.markParcelPickedUp(first.id)
+        val oldReceipt = requireNotNull(hub.pickupUndo.value)
+        hub.markParcelPickedUp(second.id)
+        val receipt = requireNotNull(hub.pickupUndo.value)
+        assertEquals(ParcelPickupResult(0, 1), hub.undoParcelPickup(oldReceipt))
+        val other = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_d01_other")
+        try {
+            val marked = requireNotNull(parcelDao.getParcelById(second.id))
+            other.database.cloudAndParcelDao().upsertParcelItem(marked)
+            assertEquals(ParcelPickupResult(0, 1), other.repository.parcelHubRepository.undoParcelPickup(receipt))
+            assertEquals(marked, other.database.cloudAndParcelDao().getParcelById(second.id))
+        } finally {
+            other.close()
+        }
+        assertEquals(ParcelPickupResult(1, 0), hub.undoParcelPickup(receipt))
+        assertTrue(requireNotNull(parcelDao.getParcelById(first.id)).isPickedUpUi())
+        assertTrue(requireNotNull(parcelDao.getParcelById(second.id)).isPendingPickup())
     }
 
     @Test

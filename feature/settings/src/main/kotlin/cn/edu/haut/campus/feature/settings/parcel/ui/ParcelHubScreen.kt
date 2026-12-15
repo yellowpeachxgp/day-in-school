@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
+import cn.edu.haut.campus.core.database.ParcelPickupResult
+import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.isInTransitUi
 import cn.edu.haut.campus.core.database.isPendingPickup
@@ -53,6 +55,7 @@ import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiAction
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiState
 import cn.edu.haut.campus.feature.settings.root.data.ui.isSecondaryLargeFontScale
 import cn.edu.haut.campus.feature.settings.root.data.ui.toSecondaryCampusViewState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -78,11 +81,32 @@ internal fun ParcelHubScreenContent(
     var aiConsentGranted by remember { mutableStateOf(false) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
+    var pendingPickup by remember(actions) { mutableStateOf<StationPickup?>(null) }
+    var pickupBusy by remember(actions) { mutableStateOf(false) }
+
+    fun updatePickup(label: String, write: suspend () -> ParcelPickupResult) {
+        if (pickupBusy) return
+        pickupBusy = true
+        scope.launch {
+            try {
+                val result = write()
+                feedbackBanner = "$label ${result.updatedCount} 件，跳过 ${result.skippedCount} 件"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                feedbackBanner = "未能确认取件结果，请核对列表后重试"
+            } finally {
+                pickupBusy = false
+            }
+        }
+    }
+
     fun reloadXiaomiAccounts() {
         xiaomiAccounts = actions.getXiaomiAccounts()
     }
 
     LaunchedEffect(actions) {
+        pendingPickup = actions.takePickupConfirmation()
         actions.ensureDefaultReferencePluginsInstalled()
         reloadXiaomiAccounts()
     }
@@ -190,6 +214,16 @@ internal fun ParcelHubScreenContent(
                         }
                     }
 
+                    state.pickupUndo?.let { receipt ->
+                        TextButton(
+                            enabled = !pickupBusy,
+                            onClick = { updatePickup("已撤销") { actions.undoParcelPickup(receipt) } },
+                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                        ) {
+                            Text("撤销上次本机取件标记（${receipt.count} 件）")
+                        }
+                    }
+
                     when (selectedTab) {
                         0 -> {
                             XiaomiQuickConnectCard(
@@ -237,11 +271,8 @@ internal fun ParcelHubScreenContent(
                                 ParcelItemCard(
                                     item = item,
                                     largeFont = largeFont,
-                                    onMarkPickedUp = { pickupCode ->
-                                        scope.launch {
-                                            actions.markParcelPickedUp(item.id)
-                                            feedbackBanner = "已标记「$pickupCode」为已取件"
-                                        }
+                                    onMarkPickedUp = {
+                                        updatePickup("已标记取件") { actions.markParcelPickedUp(item.id) }
                                     },
                                     onOpenTimeline = { detailParcel = item },
                                     onDelete = {
@@ -324,12 +355,7 @@ internal fun ParcelHubScreenContent(
                                 inTransitCount = inTransitParcels.size,
                                 pickedUpCount = pickedUpParcels.size,
                                 largeFont = largeFont,
-                                onMarkStationPickedUp = { station ->
-                                    scope.launch {
-                                        val count = actions.markAllStationParcelsPickedUp(station)
-                                        feedbackBanner = "已将「$station」的 $count 件快递全部标记为已取件"
-                                    }
-                                }
+                                onMarkStationPickedUp = { if (!pickupBusy) pendingPickup = it }
                             )
 
                             ParcelRouteReminderAndStationsSection(
@@ -342,6 +368,17 @@ internal fun ParcelHubScreenContent(
             }
             Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
         }
+    }
+
+    pendingPickup?.let { selection ->
+        StationPickupDialog(
+            selection = selection,
+            onDismiss = { pendingPickup = null },
+            onConfirm = { confirmed ->
+                pendingPickup = null
+                updatePickup("已标记取件") { actions.markAllStationParcelsPickedUp(confirmed) }
+            }
+        )
     }
 
     if (showXiaomiLoginDialog) {

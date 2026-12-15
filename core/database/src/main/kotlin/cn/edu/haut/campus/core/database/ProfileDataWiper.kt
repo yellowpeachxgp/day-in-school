@@ -119,7 +119,7 @@ class ProfileDataWiper internal constructor(
         val parcels = cloudAndParcelDao.getParcelItemsSnapshot()
         for (p in parcels) {
             val cleanPickup = p.pickupCode.cleanNullableLiteral()
-            val cleanStation = p.stationName.cleanNullableLiteral() ?: "莲花街北苑菜鸟驿站"
+            val cleanStation = p.stationName.cleanNullableLiteral()
             val cleanCarrier = p.carrierName.cleanNullLiteral("校园快递")
             val cleanTitle = p.itemTitle.cleanNullableLiteral()
             val nextStatus = if (p.pickupCode != null && cleanPickup == null && p.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName) {

@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.today
 
 import androidx.lifecycle.ViewModel
+import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
@@ -109,14 +110,18 @@ class TodayViewModel internal constructor(
             TodayUiAction.OpenGrades -> emit(TodayUiEffect.NavigateToGrades)
             TodayUiAction.OpenTimetable -> emit(TodayUiEffect.NavigateToTimetable)
             is TodayUiAction.MarkParcelPickedUp -> launchOperation {
-                repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
+                val result = repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
                 ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
+                if (result.updatedCount > 0) emit(TodayUiEffect.RefreshWidgets)
+                _uiState.update {
+                    it.copy(dynamicSyncBanner = if (result.updatedCount > 0) "已标记取件 1 件，可在快递中心撤销" else "包裹状态已变化，跳过 1 件")
+                }
             }
-            is TodayUiAction.MarkStationParcelsPickedUp -> launchOperation {
-                repository.parcelHubRepository.markAllStationParcelsPickedUp(action.stationName)
-                ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
+            is TodayUiAction.MarkStationParcelsPickedUp -> {
+                // 今日卡片每站最多展示四件。仅转交候选列表，交由快递中心逐件确认。
+                val selection = StationPickup.fromVisible(action.stationName, _uiState.value.parcelItems, limit = 4)
+                repository.parcelHubRepository.requestPickupConfirmation(selection)
+                emit(TodayUiEffect.NavigateToParcelHub)
             }
             TodayUiAction.SyncParcels -> launchOperation {
                 _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }

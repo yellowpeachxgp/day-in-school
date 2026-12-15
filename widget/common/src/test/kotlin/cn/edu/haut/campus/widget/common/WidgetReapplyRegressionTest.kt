@@ -212,6 +212,55 @@ class WidgetReapplyRegressionTest {
     }
 
     @Test
+    fun parcelWidget_readFailureClearsOldCodesAndIsDistinctFromEmptyAndRecovery() {
+        val root = host.renderParcel()
+        val code = root.findViewById<TextView>(TodayR.id.tv_parcel_code_main)
+        val previousCode = code.text.toString()
+        reapplyWidget(root) { manager, id, options ->
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { error("合成读取异常") }
+        }
+        assertEquals("读取失败", code.text.toString())
+        assertEquals("快递读取失败，点击重试", root.contentDescription.toString())
+        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_1_code).text.toString())
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_2_desc).text.toString())
+        assertEquals("", root.findViewById<View>(TodayR.id.layout_parcel_sub_1).contentDescription.toString())
+
+        reapplyWidget(root) { manager, id, options ->
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { emptyList() }
+        }
+        assertEquals("暂无待取件", code.text.toString())
+        reapplyWidget(root) { manager, id, options ->
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options)
+        }
+        assertEquals(previousCode, code.text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+    }
+
+    @Test
+    fun parcelWidget_rejectsDifferentProfileOrGenerationBeforeReadingParcels() {
+        host.renderParcel()
+        val shadow = org.robolectric.shadow.api.Shadow.extract<FixedWidgetScheduleShadow>(ScheduleSnapshotUseCase)
+        val original = shadow.snapshot
+        val manager = AppWidgetManager.getInstance(context)
+        val id = original.config.appWidgetId
+        try {
+            for (stale in listOf(original.copy(profileId = "切换前档案"), original.copy(generation = original.generation + 1))) {
+                shadow.snapshot = stale
+                runBlocking {
+                    ParcelAppWidgetProvider.updateWidget(context, manager, id, manager.getAppWidgetOptions(id)) {
+                        throw AssertionError("档案或世代不符时不得读取快递")
+                    }
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(R.id.widget_switching_root, requireNotNull(shadowOf(manager).getViewFor(id)).id)
+            }
+        } finally {
+            shadow.snapshot = original
+        }
+    }
+
+    @Test
     fun parcelWidget_reapplyFromFont200To100_restoresPaddingMarginsVisibilityAndTextSizes() {
         host.applyFontScale(2.0f)
         val root = host.renderParcel(widthDp = 360, heightDp = 168)
