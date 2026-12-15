@@ -13,8 +13,19 @@ enum class RestoreRefreshStep { SEARCH, REMINDERS, BOOKING_REMINDERS, WIDGETS }
 
 data class BackupRefreshCheckpoint(
     val pending: Set<RestoreRefreshStep> = emptySet(),
-    val commitUncertain: Boolean = false
-)
+    val commitUncertain: Boolean = false,
+    // 只有此前已确认提交的预约提醒待办，才能在本次回执缺失时保留给用户重试。
+    val priorBookingPending: Boolean = false
+) {
+    init {
+        require(!priorBookingPending || (commitUncertain && RestoreRefreshStep.BOOKING_REMINDERS in pending)) {
+            "预约提醒待办来源不完整"
+        }
+    }
+
+    val recoverablePending: Set<RestoreRefreshStep>
+        get() = if (commitUncertain && !priorBookingPending) pending - RestoreRefreshStep.BOOKING_REMINDERS else pending
+}
 
 /** 先写待办，再提交数据库。仅记录刷新项目和确认状态，不能据此重放导入或发起预约。 */
 class BackupRefreshStore(context: Context, scope: SchoolAccountScope) {
@@ -32,20 +43,25 @@ class BackupRefreshStore(context: Context, scope: SchoolAccountScope) {
             return BackupRefreshCheckpoint()
         }
         val pending = RestoreRefreshStep.entries.filterTo(linkedSetOf()) { it.name in names }
-        check(pending.isNotEmpty() && names.all { name ->
-            name == UNCONFIRMED || RestoreRefreshStep.entries.any { step -> step.name == name }
+        check((pending.isNotEmpty() || names == listOf(UNCONFIRMED)) && names.all { name ->
+            name == UNCONFIRMED || name == PRIOR_BOOKING || RestoreRefreshStep.entries.any { step -> step.name == name }
         }) {
             "刷新进度不完整"
         }
-        return BackupRefreshCheckpoint(pending, UNCONFIRMED in names)
+        return BackupRefreshCheckpoint(pending, UNCONFIRMED in names, PRIOR_BOOKING in names)
     }
 
     fun save(checkpoint: BackupRefreshCheckpoint) {
-        if (checkpoint.pending.isEmpty()) {
+        // 本机刷新全部完成也无法证明导入事务已提交。保留未知标记，直到明确提交或擦除档案。
+        if (checkpoint.pending.isEmpty() && !checkpoint.commitUncertain) {
             clear()
             return
         }
-        val names = checkpoint.pending.map { it.name } + if (checkpoint.commitUncertain) listOf(UNCONFIRMED) else emptyList()
+        val names = buildList {
+            addAll(checkpoint.pending.map { it.name })
+            if (checkpoint.commitUncertain) add(UNCONFIRMED)
+            if (checkpoint.priorBookingPending) add(PRIOR_BOOKING)
+        }
         val output = file.startWrite()
         try {
             output.write(names.joinToString("\n").toByteArray())
@@ -65,6 +81,7 @@ class BackupRefreshStore(context: Context, scope: SchoolAccountScope) {
 
     companion object {
         private const val UNCONFIRMED = "UNCONFIRMED"
+        private const val PRIOR_BOOKING = "PRIOR_BOOKING"
 
         /** 每次装配档案时都注册，保证尚未打开设置页的冷启动也能续清。 */
         internal fun registerWipe(context: Context, repository: CampusRepository) {
