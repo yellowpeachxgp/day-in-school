@@ -17,6 +17,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -253,6 +254,163 @@ class DormViewModelTest {
         assertTrue(port.createLedgerInputs.isEmpty())
         assertEquals(ROSTER_REVIEW_NOTICE, vm.uiState.value.notice)
         assertEquals(2, vm.uiState.value.ledgerDraft.equalMemberIds.size)
+    }
+
+    @Test
+    fun 回执丢失后加人不能重算或清空原草稿且重进仍需核账() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val initial = sample.copy(members = sample.members.take(2))
+        val delegate = FakeDormCollaborationPort(initial)
+        val journals = inMemoryLedgerJournals()
+        val port = object : DormCollaborationPort by delegate {
+            override suspend fun createLedgerEntry(
+                groupId: String, input: DormLedgerEntryInput, idempotencyKey: String,
+            ): DormLedgerEntry {
+                delegate.createLedgerEntry(groupId, input, idempotencyKey)
+                throw DormCollaborationException(DormErrorKind.NETWORK, "回执丢失")
+            }
+        }
+        fun open() = DormViewModel(port, FakeUtilityPort, "haut", ledgerJournal = journals)
+        val vm = open()
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(title = "洗衣液", amountYuan = "10")
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        val frozen = vm.uiState.value.ledgerDraft
+        val id = checkNotNull(vm.uiState.value.ledgerReviewId)
+        delegate.snapshot = sample
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.ReviewEqualSplit)
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft()))
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(draft.copy(splitType = DormSplitRuleType.SELECTED)))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertEquals(frozen, vm.uiState.value.ledgerDraft)
+        assertEquals(id, vm.uiState.value.ledgerReviewId)
+        assertEquals(LEDGER_UNKNOWN_NOTICE, vm.uiState.value.notice)
+
+        val reopened = open()
+        advanceUntilIdle()
+        assertEquals(id, reopened.uiState.value.ledgerReviewId)
+        assertEquals(LedgerEntryDraft(), reopened.uiState.value.ledgerDraft)
+        reopened.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+        reopened.dispatch(DormUiAction.SubmitLedgerEntry)
+        reopened.dispatch(DormUiAction.FinishLedgerReview(java.util.UUID.randomUUID()))
+        advanceUntilIdle()
+        assertEquals(id, reopened.uiState.value.ledgerReviewId)
+        reopened.dispatch(DormUiAction.FinishLedgerReview(id))
+        advanceUntilIdle()
+        assertEquals(null, reopened.uiState.value.ledgerReviewId)
+        assertEquals(LedgerEntryDraft(), reopened.uiState.value.ledgerDraft)
+        assertEquals(1, delegate.createLedgerInputs.size)
+    }
+
+    @Test
+    fun 结果未知重试遇到名单预检失败仍保留原编号直至原请求成功() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val delegate = FakeDormCollaborationPort(sample)
+        val keys = mutableListOf<String>()
+        val inputs = mutableListOf<DormLedgerEntryInput>()
+        val port = object : DormCollaborationPort by delegate {
+            override suspend fun createLedgerEntry(
+                groupId: String, input: DormLedgerEntryInput, idempotencyKey: String,
+            ): DormLedgerEntry {
+                keys += idempotencyKey
+                inputs += input
+                when (keys.size) {
+                    1 -> throw DormCollaborationException(DormErrorKind.CONTRACT, "回执不完整")
+                    2 -> {
+                        delegate.snapshot = sample.copy(members = sample.members.take(2))
+                        throw DormLedgerRosterChanged()
+                    }
+                }
+                return sample.ledgerEntries.first()
+            }
+        }
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft(title = "垃圾袋", amountYuan = "10")))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        val id = checkNotNull(vm.uiState.value.ledgerReviewId)
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertEquals(id, vm.uiState.value.ledgerReviewId)
+        assertEquals(LEDGER_UNKNOWN_NOTICE, vm.uiState.value.notice)
+        vm.dispatch(DormUiAction.ReviewEqualSplit)
+        assertEquals(sample.members.activeLedgerIds(), vm.uiState.value.ledgerDraft.equalMemberIds)
+        delegate.snapshot = sample
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertEquals(3, keys.size)
+        assertEquals(1, keys.distinct().size)
+        assertEquals(1, inputs.distinct().size)
+        assertEquals(null, vm.uiState.value.ledgerReviewId)
+    }
+
+    @Test
+    fun 同群两个页面竞争提交和在途重复点击只发一笔() = runTest {
+        val delegate = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val gate = CompletableDeferred<Unit>()
+        val journals = inMemoryLedgerJournals()
+        val port = object : DormCollaborationPort by delegate {
+            override suspend fun createLedgerEntry(
+                groupId: String, input: DormLedgerEntryInput, idempotencyKey: String,
+            ): DormLedgerEntry {
+                val result = delegate.createLedgerEntry(groupId, input, idempotencyKey)
+                gate.await()
+                return result
+            }
+        }
+        val pages = List(2) { DormViewModel(port, FakeUtilityPort, "haut", ledgerJournal = journals) }
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(title = "洗衣液", amountYuan = "10")
+        for (vm in pages) {
+            vm.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+            vm.dispatch(DormUiAction.SubmitLedgerEntry)
+            vm.dispatch(DormUiAction.SubmitLedgerEntry)
+            vm.dispatch(DormUiAction.UpdateLedgerDraft(draft.copy(amountYuan = "20")))
+        }
+        advanceUntilIdle()
+        val first = pages.first()
+        assertTrue(first.uiState.value.actionInFlight)
+        assertEquals("10", first.uiState.value.ledgerDraft.amountYuan)
+        val id = checkNotNull(first.uiState.value.ledgerReviewId)
+        first.dispatch(DormUiAction.FinishLedgerReview(id))
+        val other = pages.last()
+        other.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        assertEquals(id, other.uiState.value.ledgerReviewId)
+        other.dispatch(DormUiAction.FinishLedgerReview(id))
+        advanceUntilIdle()
+        assertEquals(id, journals(null, DormPreviewFixtures.groupId).pending())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, delegate.createLedgerInputs.size)
+        assertFalse(first.uiState.value.actionInFlight)
+        assertEquals(null, first.uiState.value.ledgerReviewId)
+    }
+
+    @Test
+    fun 核账记录读取失败仍可查看账本但不能当成无待核对记录提交() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val port = FakeDormCollaborationPort(sample)
+        val vm = DormViewModel(port, FakeUtilityPort, "haut", ledgerJournal = { _, _ ->
+            DormLedgerJournal { _, _ -> error("资料库暂不可用") }
+        })
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.ledgerReviewUnavailable)
+        assertEquals(sample.ledgerEntries, vm.uiState.value.snapshot?.ledgerEntries)
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft(title = "洗衣液", amountYuan = "10")))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertTrue(port.createLedgerInputs.isEmpty())
     }
 
     @Test

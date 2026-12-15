@@ -72,6 +72,8 @@ data class DormUiState(
     val notice: String? = null,
     val newGroupName: String = "",
     val ledgerDraft: LedgerEntryDraft = LedgerEntryDraft(),
+    val ledgerReviewId: java.util.UUID? = null,
+    val ledgerReviewUnavailable: Boolean = false,
     val dutyRotaDraft: DutyRotaDraft = DutyRotaDraft(),
     val leaveReasons: Map<DutyLeaveKey, String> = emptyMap(),
     val repairDraft: RepairDraft = RepairDraft(),
@@ -90,6 +92,7 @@ sealed interface DormUiAction {
     data class UpdateLedgerDraft(val draft: LedgerEntryDraft) : DormUiAction
     data object ReviewEqualSplit : DormUiAction
     data object SubmitLedgerEntry : DormUiAction
+    data class FinishLedgerReview(val requestId: java.util.UUID) : DormUiAction
     data class ReverseLedgerEntry(val entryId: String) : DormUiAction
     data object ProposeSettlement : DormUiAction
     data class ConfirmSettlement(val settlementId: String) : DormUiAction

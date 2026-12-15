@@ -33,6 +33,7 @@ class DormViewModel(
     private val clock: Clock = Clock.systemUTC(),
     private val currentCloudUserId: suspend () -> String? = { null },
     initialGroupId: String? = null,
+    private val ledgerJournal: (String?, String) -> DormLedgerJournal = inMemoryLedgerJournals(),
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DormUiState())
     val uiState: StateFlow<DormUiState> = mutableState.asStateFlow()
@@ -75,6 +76,7 @@ class DormViewModel(
             is DormUiAction.UpdateLedgerDraft -> updateLedgerDraft(action.draft)
             DormUiAction.ReviewEqualSplit -> updateLedgerDraft(mutableState.value.ledgerDraft, review = true)
             DormUiAction.SubmitLedgerEntry -> submitLedgerEntry()
+            is DormUiAction.FinishLedgerReview -> finishLedgerReview(action.requestId)
             is DormUiAction.ReverseLedgerEntry -> reverseLedgerEntry(action.entryId)
             DormUiAction.ProposeSettlement -> proposeSettlement()
             is DormUiAction.ConfirmSettlement -> confirmSettlement(action.settlementId)
@@ -123,6 +125,10 @@ class DormViewModel(
                     snapshot.partialWarnings.isNotEmpty() -> DormScreenStatus.PARTIAL
                     else -> DormScreenStatus.CONTENT
                 }
+                // 本机核账记录无法读取时只暂停手工记账，仍可查阅群账本。
+                val review = runCatching {
+                    snapshot.selectedGroupId?.let { ledgerJournal(before, it).pending() }
+                }.onFailure { if (it is CancellationException) throw it }
                 val userId = currentCloudUserId()
                 if (requestSequence != refreshSequence) return@launch
                 if (before != userId) throw DormCollaborationException(
@@ -133,6 +139,7 @@ class DormViewModel(
                 requestedGroupId = snapshot.selectedGroupId
                 val groupIds = snapshot.groups.map { it.groupId }.toSet()
                 mutableState.update {
+                    val pending = review.getOrElse { _ -> it.ledgerReviewId }
                     it.copy(
                         loading = false,
                         status = status,
@@ -143,6 +150,9 @@ class DormViewModel(
                             else -> null
                         },
                         snapshot = snapshot,
+                        ledgerReviewId = pending,
+                        ledgerReviewUnavailable = review.isFailure,
+                        ledgerDraft = if (pending == it.ledgerReviewId) it.ledgerDraft else LedgerEntryDraft(),
                         currentCloudUserId = userId,
                         leaveReasons = if (userId == it.currentCloudUserId) {
                             it.leaveReasons.filterKeys { key -> key.groupId in groupIds }
@@ -201,6 +211,8 @@ class DormViewModel(
             state.copy(
                 snapshot = DormSnapshot(groups = groups ?: state.snapshot?.groups.orEmpty(), selectedGroupId = null),
                 ledgerDraft = LedgerEntryDraft(),
+                ledgerReviewId = null,
+                actionInFlight = false,
                 dutyRotaDraft = DutyRotaDraft(),
                 repairDraft = RepairDraft(),
             )
@@ -262,6 +274,8 @@ class DormViewModel(
 
     private fun updateLedgerDraft(draft: LedgerEntryDraft, review: Boolean = false) {
         mutableState.update { state ->
+            if (state.actionInFlight || state.loading || state.ledgerReviewUnavailable ||
+                state.ledgerReviewId != null) return@update state
             val members = state.snapshot?.members.orEmpty()
             val equal = draft.splitType == DormSplitRuleType.EQUAL && draft.amountYuan.isNotBlank()
             val frozen = state.ledgerDraft.equalMemberIds
@@ -284,6 +298,15 @@ class DormViewModel(
         val state = mutableState.value
         val snapshot = state.snapshot ?: return
         val groupId = snapshot.selectedGroupId ?: return
+        if (!state.canWriteLedger()) return
+        val pending = state.ledgerReviewId
+        // 重进页面只恢复编号，没有原始草稿时只能人工核账。
+        val rosterChanged = state.ledgerDraft.splitType == DormSplitRuleType.EQUAL &&
+            state.ledgerDraft.equalMemberIds != snapshot.members.activeLedgerIds()
+        if (pending != null && (state.ledgerDraft.occurredAtIso == null || rosterChanged)) {
+            mutableState.update { it.copy(notice = LEDGER_UNKNOWN_NOTICE) }
+            return
+        }
         val preparedDraft = if (state.ledgerDraft.occurredAtIso == null) {
             val date = state.ledgerDraft.dateText.trim()
             val instant = if (date.isEmpty()) Instant.now(clock) else {
@@ -296,18 +319,82 @@ class DormViewModel(
             }
             state.ledgerDraft.copy(occurredAtIso = instant.toString())
         } else state.ledgerDraft
-        if (preparedDraft != state.ledgerDraft) {
-            mutableState.update { it.copy(ledgerDraft = preparedDraft) }
-        }
         val input = try {
             buildLedgerInput(preparedDraft, snapshot.members)
         } catch (error: IllegalArgumentException) {
             mutableState.update { it.copy(notice = error.message) }
             return
         }
-        val retry = retryTokenForPayload("ledger-entry", groupId, input.title, input.amountFen.toString(), input.paidByMemberId, input.occurredAt, input.splitRule.toString(), input.entryKind.name, input.note.orEmpty())
-        runMutation("已追加账本记录；历史不会被改写", retry.payloadKey) {
-            port.createLedgerEntry(groupId, input, retry.idempotencyKey)
+        val id = pending ?: UUID.randomUUID()
+        val frozen = preparedDraft.copy(paidByMemberId = input.paidByMemberId)
+        runLedgerAction(state, id, frozen) { journal ->
+            if (pending == null) journal.begin(id) else check(journal.pending() == id)
+            if (!sameLedgerScope(state)) return@runLedgerAction null
+            mutableState.update { it.copy(ledgerReviewId = id) }
+            try {
+                port.createLedgerEntry(groupId, input, "ledger-entry-$id")
+            } catch (_: DormLedgerRosterChanged) {
+                // 本次未发出不能证明前次未入账。仅首次预检失败时允许改名单。
+                if (pending != null) return@runLedgerAction LEDGER_UNKNOWN_NOTICE
+                journal.finish(id)
+                if (sameLedgerScope(state)) mutableState.update { it.copy(ledgerReviewId = null) }
+                return@runLedgerAction ROSTER_REVIEW_NOTICE
+            }
+            journal.finish(id)
+            if (sameLedgerScope(state)) {
+                mutableState.update {
+                    it.copy(ledgerReviewId = null, ledgerDraft = if (pending == null) frozen else LedgerEntryDraft())
+                }
+            }
+            "已追加账本记录，历史不会被改写"
+        }
+    }
+
+    private fun runLedgerAction(
+        state: DormUiState,
+        id: UUID,
+        draft: LedgerEntryDraft,
+        action: suspend (DormLedgerJournal) -> String?,
+    ) {
+        val group = state.snapshot?.selectedGroupId ?: return
+        val locked = state.copy(ledgerDraft = draft, actionInFlight = true, notice = null)
+        if (!mutableState.compareAndSet(state, locked)) return
+        viewModelScope.launch {
+            try {
+                if (!sameLedgerScope(state)) return@launch
+                val journal = ledgerJournal(state.currentCloudUserId, group)
+                val notice = journal.exclusive(id) { action(journal) } ?: return@launch
+                if (sameLedgerScope(state)) refresh(notice = notice)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (sameLedgerScope(state)) applyError(error)
+            } finally {
+                if (sameLedgerScope(state)) mutableState.update { it.copy(actionInFlight = false) }
+            }
+        }
+    }
+
+    private fun DormUiState.canWriteLedger() =
+        !actionInFlight && !loading && !ledgerReviewUnavailable &&
+            status in setOf(DormScreenStatus.CONTENT, DormScreenStatus.PARTIAL) &&
+            snapshot?.let { it.staleness == Staleness.FRESH && DormPart.MEMBERS !in it.failedParts &&
+                DormPart.ENTRIES !in it.failedParts } == true
+
+    private fun sameLedgerScope(start: DormUiState): Boolean {
+        val current = mutableState.value
+        return current.currentCloudUserId == start.currentCloudUserId &&
+            current.snapshot?.selectedGroupId == start.snapshot?.selectedGroupId
+    }
+
+    private fun finishLedgerReview(id: UUID) {
+        val state = mutableState.value
+        if (!state.canWriteLedger() || state.ledgerReviewId != id) return
+        runLedgerAction(state, id, state.ledgerDraft) { journal ->
+            journal.finish(id)
+            if (sameLedgerScope(state)) {
+                mutableState.update { it.copy(ledgerReviewId = null, ledgerDraft = LedgerEntryDraft()) }
+            }
+            "已结束核对并清空草稿，未新增账目"
         }
     }
 
@@ -578,10 +665,7 @@ class DormViewModel(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 mutableState.update { it.copy(actionInFlight = false) }
-                if (error is DormLedgerRosterChanged) {
-                    // 仅补读，保留输入和原预览。重新预览后仍需本人再次提交。
-                    refresh(notice = ROSTER_REVIEW_NOTICE)
-                } else if (repair && error is Exception && (error as? DormCollaborationException)?.kind !in
+                if (repair && error is Exception && (error as? DormCollaborationException)?.kind !in
                     setOf(DormErrorKind.AUTHENTICATION_REQUIRED, DormErrorKind.PERMISSION_DENIED)) {
                     mutableState.update {
                         it.copy(notice = "报修操作结果待核对，请刷新报修记录。原草稿保留，重试同一内容不会更换请求编号。")
@@ -614,11 +698,12 @@ class DormViewModel(
             clock: Clock = Clock.systemUTC(),
             currentCloudUserId: suspend () -> String? = { null },
             initialGroupId: String? = null,
+            ledgerJournal: (String?, String) -> DormLedgerJournal = inMemoryLedgerJournals(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(DormViewModel::class.java))
-                return DormViewModel(port, utilityStatusPort, schoolId, clock, currentCloudUserId, initialGroupId) as T
+                return DormViewModel(port, utilityStatusPort, schoolId, clock, currentCloudUserId, initialGroupId, ledgerJournal) as T
             }
         }
     }

@@ -123,6 +123,47 @@ class BuiltinAutomationTemplatesTest {
     }
 
     @Test
+    fun delayedCommuteUsesClassStartForCountdownAndFreshnessForLinkExpiry() = runTest {
+        val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE)!!
+        val initial = template.instantiate(scope)
+        val rule = initial.copy(enabled = true, conditions = initial.conditions.map { spec ->
+            if (spec.type != BuiltinAutomationTypes.CONDITION_COMMUTE_TIME) spec
+            else spec.copy(config = JsonValue.Obj(spec.config.fields + ("travelMinutes" to JsonValue.Num("35"))))
+        })
+        val event = commuteEvent("other")
+        val before = rule.trigger as TriggerSpec.BeforeEvent
+        val key = BuiltinTriggerPlanner.beforeEventKey(rule.id, before, event)
+        val trigger = TriggerInstance(rule.id, key, event.start.minus(before.offset))
+        // 晚唤醒五分钟，此时距开课还有 55 分钟，课表只剩 10 分钟有效期。
+        val now = trigger.firedAt.plusSeconds(300)
+        val expiresAt = now.plusSeconds(600)
+        val store = InMemoryAutomationRuleStore()
+        store.upsert(rule)
+        val posted = mutableListOf<Pair<String, String?>>()
+        val engine = engineAt(
+            now, StaticTimelineService(listOf(event)), ruleStore = store,
+            lastRefresh = expiresAt.minus(Duration.ofDays(7)),
+            notificationPort = object : LocalNotificationActionPort {
+                override suspend fun post(
+                    scope: SchoolAccountScope, actionExecutionKey: String, title: String,
+                    body: String, channel: String?, deeplink: String?
+                ): Boolean {
+                    posted.add(body to deeplink)
+                    return true
+                }
+            }
+        )
+
+        val result = engine.executeTrigger(trigger) as TriggerExecutionResult.Executed
+        assertEquals(RunStatus.EXECUTED, result.run.status)
+        assertTrue(engine.executeTrigger(trigger) is TriggerExecutionResult.Duplicate)
+        val (body, link) = posted.single()
+        assertEquals("距上课约 55 分钟，跨校单程约 35 分钟。建议在 20 分钟内出发。", body)
+        assertEquals(expiresAt, AutomationRunLink.parse(link, now)?.expiresAt)
+        assertEquals(null, AutomationRunLink.parse(link, expiresAt))
+    }
+
+    @Test
     fun fridayUtilityLowBalanceTemplateDryRunUsesFreshBalanceEvidence() = runTest {
         val fridayEvening = Instant.parse("2026-03-06T09:30:00Z") // 周五 17:30 +08
         val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE)!!
@@ -533,7 +574,9 @@ class BuiltinAutomationTemplatesTest {
         commuteMinutes: Int? = null,
         utilityReadings: List<UtilityBalanceReading> = emptyList(),
         courseCancellationActive: Boolean? = true,
-        ruleStore: InMemoryAutomationRuleStore = InMemoryAutomationRuleStore()
+        ruleStore: InMemoryAutomationRuleStore = InMemoryAutomationRuleStore(),
+        lastRefresh: Instant = at.minusSeconds(60),
+        notificationPort: LocalNotificationActionPort? = null
     ): DefaultAutomationEngine {
         val conditions = BuiltinConditionEvaluators(
             zoneProvider = { zone },
@@ -551,7 +594,7 @@ class BuiltinAutomationTemplatesTest {
                 override suspend fun lastSuccessfulAt(
                     scope: SchoolAccountScope,
                     capability: cn.edu.haut.campus.core.model.CapabilityKind
-                ) = at.minusSeconds(60)
+                ) = lastRefresh
             },
             weatherProvider = weatherProvider,
             weatherLocationPort = object : WeatherLocationPort {
@@ -570,7 +613,7 @@ class BuiltinAutomationTemplatesTest {
             }
         )
         val actions = BuiltinActionExecutors(
-            notificationPort = null,
+            notificationPort = notificationPort,
             personalEventStore = null,
             refreshPort = null,
             zoneProvider = { zone }

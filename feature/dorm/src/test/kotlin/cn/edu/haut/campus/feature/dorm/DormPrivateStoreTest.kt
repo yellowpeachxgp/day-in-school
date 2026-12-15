@@ -62,6 +62,18 @@ class DormPrivateStoreTest {
         fun store(group: String = "room", member: String = "period") =
             DormPrivateStore(context, session, runtime, "first", group, member)
         val first = store()
+        fun journal(group: String = "room") =
+            DormPrivateStore(context, session, runtime, "first", group, null).ledgerJournal()
+        val id = java.util.UUID.randomUUID()
+        journal().begin(id)
+        assertEquals(id, journal().pending())
+        assertNull(journal("another").pending())
+        assertTrue(runCatching { journal().begin(java.util.UUID.randomUUID()) }.isFailure)
+        assertTrue(runCatching { journal().finish(java.util.UUID.randomUUID()) }.isFailure)
+        assertEquals(id, journal().pending())
+        journal().finish(id)
+        assertNull(journal().pending())
+        journal().begin(id)
         val rows = listOf(DormPurchase("垃圾袋"))
         first.replace(emptyList(), rows)
         val photo = byteArrayOf(1, 2, 3)
@@ -74,11 +86,13 @@ class DormPrivateStoreTest {
         assertTrue(runCatching { first.replace(emptyList(), rows) }.isFailure)
         actor = "other"
         assertTrue(runCatching { first.list() }.isFailure)
+        assertTrue(runCatching { journal().pending() }.isFailure)
         actor = "first"
         session.repository.profileDataWiper.wipeAllPersonalData()
         assertEquals(0, session.repository.currentAccountDatabase.vaultDao().countBlobStore())
         session.repository.campusServicesRepository.completeOnboarding()
         assertTrue(runCatching { first.list() }.isFailure)
+        assertNull(journal().pending())
         assertTrue(store().list().isEmpty())
         assertNull(store().photo("repair:one"))
     }

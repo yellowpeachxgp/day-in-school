@@ -72,6 +72,9 @@ fun DormRoute(
                 schoolId = activeSession.school.id.value,
                 currentCloudUserId = runtime.currentCloudUserId,
                 initialGroupId = runtime.initialGroupId,
+                ledgerJournal = { user, group ->
+                    DormPrivateStore(context, activeSession, runtime, checkNotNull(user), group, null).ledgerJournal()
+                },
                 clock = Clock.system(repository.timeZone),
             ),
         )
