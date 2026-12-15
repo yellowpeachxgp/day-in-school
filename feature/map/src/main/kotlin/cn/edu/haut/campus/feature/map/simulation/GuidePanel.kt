@@ -40,38 +40,37 @@ internal fun GuidePanel(
             GuidePurpose.PROCEDURE -> "选择有日程记录的办事步骤，办理窗口与接待时间请另行核对。"
             GuidePurpose.LEAVING -> "按离校安排选择出发点和校门，请先核对通行情况。"
         })
-        if (targets.isEmpty()) {
-            Text("当天没有可引用的${purpose.title}行程，请核对日期和地点资料。")
-            scene(null)
-            return@key
-        }
-        Text("从哪里出发")
-        SimulationChoices {
-            guideOrigins.forEach { id ->
-                Option(points.getValue(id).name, start == id, "guide_start_$id") { start = id }
+        // 在同一个用途下只渲染一次场景，避免从内联的组合块中提前返回。
+        if (targets.isNotEmpty()) {
+            Text("从哪里出发")
+            SimulationChoices {
+                guideOrigins.forEach { id ->
+                    Option(points.getValue(id).name, start == id, "guide_start_$id") { start = id }
+                }
             }
-        }
-        Text("选择目的地")
-        SimulationChoices {
-            targets.forEachIndexed { index, target ->
-                val time = target.deadline?.let { minuteLabel(it) + " " }.orEmpty()
-                Option(time + target.title, goal == target, "guide_target_$index") { goal = target }
+            Text("选择目的地")
+            SimulationChoices {
+                targets.forEachIndexed { index, target ->
+                    val time = target.deadline?.let { minuteLabel(it) + " " }.orEmpty()
+                    Option(time + target.title, goal == target, "guide_target_$index") { goal = target }
+                }
             }
         }
         val origin = start
-        val selected = goal
-        when {
-            selected != null && selected.entry == null -> Text("缺少可核对的片区入口，保留日程，不绘制路线。")
-            origin == null || selected == null -> Text("选好起点与目的地后计算。")
-            origin == selected.entry -> Text("起点和目的地相同，请检查选择。")
-            else -> {
-                key(origin, selected) {
-                    RouteDetails(date, origin, selected, router, scene)
-                }
-                return@key
+        val selected = goal?.takeIf { it in targets }
+        if (origin != null && selected?.entry != null && origin != selected.entry) {
+            key(origin, selected) {
+                RouteDetails(date, origin, selected, router, scene)
             }
+        } else {
+            Text(when {
+                targets.isEmpty() -> "当天没有可引用的${purpose.title}行程，请核对日期和地点资料。"
+                selected != null && selected.entry == null -> "缺少可核对的片区入口，保留日程，不绘制路线。"
+                origin == null || selected == null -> "选好起点与目的地后计算。"
+                else -> "起点和目的地相同，请检查选择。"
+            })
+            scene(null)
         }
-        scene(null)
     }
 }
 
