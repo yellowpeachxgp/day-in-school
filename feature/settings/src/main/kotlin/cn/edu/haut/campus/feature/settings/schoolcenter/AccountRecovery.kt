@@ -80,8 +80,8 @@ fun AccountRecoveryContent(message: String, retry: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val sessions = remember(context) { AccountSessionCoordinator.getInstance(context) }
     val snapshots = remember(sessions) { sessions.states.map(::RecoverySnapshot) }
-    val current by snapshots.collectAsStateWithLifecycle(initialValue = RecoverySnapshot(sessions.states.value))
-    val state = current.state
+    val current by snapshots.collectAsStateWithLifecycle(initialValue = null)
+    val state = current?.state
     val failure = state as? AccountSessionState.Failure
     val profiles = remember(sessions, failure) { sessions.profiles.catch { emit(emptyList()) } }
     val rows by profiles.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -123,14 +123,14 @@ fun AccountRecoveryContent(message: String, retry: () -> Unit) {
             }
         }
         warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        CampusOutlinedButton(label = "重试", enabled = !busy, onClick = {
+        CampusOutlinedButton(label = "重试", enabled = state != null && !busy, onClick = {
             if (!busy && sessions.states.value === state) {
                 ProfileSwitchOrigin.clear()
                 retry()
             }
         })
         if (activity != null) {
-            CampusTextButton(label = "退出应用", enabled = !busy, onClick = {
+            CampusTextButton(label = "退出应用", enabled = state != null && !busy, onClick = {
                 if (!busy && sessions.states.value === state) activity.finish()
             })
         }
