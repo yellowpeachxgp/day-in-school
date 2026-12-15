@@ -208,7 +208,7 @@ class SyncOrchestrator internal constructor(
                 }
 
                 val requestedParcels = cloudAndParcelDao.getParcelItemsSnapshot().associateBy { it.trackingNumber }
-                val localParcels = requestedParcels.values.map { p ->
+                val localParcels = requestedParcels.values.filter { it.belongsToParcelAccount(expectedCloudUserId) }.map { p ->
                     CloudSyncedParcelDto(
                         id = p.id,
                         trackingNumber = p.trackingNumber,
@@ -282,6 +282,7 @@ class SyncOrchestrator internal constructor(
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
             var addedParcelCount = 0
+            var parcelConflict = false
             withBookingCommit { liveStuLocked ->
                 requireCurrentSync()
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
@@ -306,6 +307,10 @@ class SyncOrchestrator internal constructor(
                         if (cleanTracking.isBlank()) continue
                         val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
                         if (existing != requestedParcels[cleanTracking]) continue
+                        if (existing != null && !existing.belongsToParcelAccount(expectedCloudUserId)) {
+                            parcelConflict = true
+                            continue
+                        }
                         // 云端标识不能覆盖另一张本地运单，也不能复活本次请求期间删除的行。
                         if (existing == null && rp.id.isNotBlank() && cloudAndParcelDao.getParcelById(rp.id) != null) continue
                         val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
@@ -343,7 +348,9 @@ class SyncOrchestrator internal constructor(
                                         else -> ParcelLifecycleStatus.fromWire(mergedStatus).label
                                     },
                                     sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
-                                    fieldProvenanceJson = existing?.fieldProvenanceJson ?: """{"provider_id":"parcel.cloud-sync","updated_at":$now}""",
+                                    fieldProvenanceJson = existing?.fieldProvenanceJson ?: org.json.JSONObject()
+                                        .put("provider_id", "parcel.cloud-sync").put("updated_at", now)
+                                        .withParcelOwner(null, expectedCloudUserId),
                                     checkpointsJson = existing?.checkpointsJson ?: "[]",
                                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                                     updatedAtEpochMillis = now
@@ -390,6 +397,7 @@ class SyncOrchestrator internal constructor(
                     }
                 )
 
+                val requestedPlans = existingPlansSnapshot.associateBy { it.id }
                 for (rj in orderedRemoteJobs) {
                     // 3.1 先按稳定云端 jobId（次选精确 planId）在实时 mutableExistingById 中一对一查找（已认领行严禁二次复用！）
                     val existingByStableJob = mutableExistingById.values.firstOrNull {
@@ -464,7 +472,9 @@ class SyncOrchestrator internal constructor(
                     // 用提交锁内的最新行判断。停止可发生在快照请求发出后，旧排队和执行态不能重新激活它。
                     if (matchingLocal != null) {
                         // 普通同步的子任务投影缺少父计划与同组任务证据，待查结果只由专用回读处理。
-                        if (matchingLocal.hasUnresolvedBooking()) continue
+                        if (matchingLocal.hasUnresolvedBooking() || requestedPlans[matchingLocal.id] != matchingLocal) continue
+                        if (matchingLocal.status == "SCHOOL_CANCELLED") continue
+                        if (matchingLocal.status == "CANCELLED" && rj.state != "SCHOOL_CANCELLED") continue
                         val keepLocalProgress = matchingLocal.fireStatus.startsWith("DISPATCH_INTENT") ||
                             matchingLocal.status in setOf(
                                 "EXECUTING", "CANCELLED", "SCHOOL_CANCELLED", "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
@@ -643,6 +653,7 @@ class SyncOrchestrator internal constructor(
                     for (lp in latestLocalPlans) {
                         if (lp.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                             lp.id !in authoritativeServerMergedPlanIds && !lp.hasUnresolvedBooking() &&
+                            requestedPlans[lp.id] == lp && lp.status !in terminalRemoteStates &&
                             cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(lp, syncedCloudUserId, activeStuNo.orEmpty()) &&
                             (lp.id in reconfirmSet ||
                                 (verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty() &&
@@ -676,7 +687,15 @@ class SyncOrchestrator internal constructor(
             if (parcelChanged) {
                 notifyScheduleOrPolicyChanged("PARCEL_CLOUD_SYNCED")
             }
-            verifiedSnapshot.copy(addedParcelCount = addedParcelCount)
+            if (!verifiedSnapshot.parcelSnapshotComplete || parcelConflict) {
+                val message = if (parcelConflict) "部分运单归属无法核实，已保留本机记录" else "云端快递清单不完整，已保留本机记录"
+                val other = verifiedSnapshot.syncSummaryMessage.takeUnless { verifiedSnapshot.syncStatus == "FULLY_SYNCED" }
+                verifiedSnapshot.copy(
+                    parcelSnapshotComplete = false, addedParcelCount = addedParcelCount,
+                    syncStatus = if (other == null) "PARTIAL_PARCELS" else verifiedSnapshot.syncStatus,
+                    syncSummaryMessage = listOfNotNull(other, message).joinToString("。")
+                )
+            } else verifiedSnapshot.copy(addedParcelCount = addedParcelCount)
             }
         }
     }

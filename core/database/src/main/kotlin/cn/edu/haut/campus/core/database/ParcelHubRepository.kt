@@ -99,7 +99,8 @@ class ParcelHubRepository internal constructor(
                     else -> "运输中，预计 1-2 日送达校园驿站"
                 },
                 sourcesJson = """[{"provider_id":"${spec.providerId}","priority":${spec.sourcePriority}}]""",
-                fieldProvenanceJson = """{"provider_id":"${spec.providerId}","updated_at":$now}""",
+                fieldProvenanceJson = org.json.JSONObject().put("provider_id", spec.providerId)
+                    .put("updated_at", now).withParcelOwner(existing, cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId),
                 checkpointsJson = existing?.checkpointsJson ?: "[]",
                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                 updatedAtEpochMillis = now
@@ -423,7 +424,8 @@ class ParcelHubRepository internal constructor(
                                     if (dto.latestTime.cleanNullLiteral().isNotBlank()) "更新于 ${dto.latestTime.cleanNullLiteral()}" else "来自小米智能助理"
                                 },
                                 sourcesJson = """[{"provider_id":"parcel.xiaomi.personal-assistant","priority":95,"account":"${cred.id}"}]""",
-                                fieldProvenanceJson = provenanceObj.toString(),
+                                // 第三方账号不自动获得向当前云账号上传的授权。
+                                fieldProvenanceJson = provenanceObj.withParcelOwner(existing, null),
                                 checkpointsJson = if (checkpointsArr.length() > 0) checkpointsArr.toString() else (existing?.checkpointsJson ?: "[]"),
                                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                                 updatedAtEpochMillis = now

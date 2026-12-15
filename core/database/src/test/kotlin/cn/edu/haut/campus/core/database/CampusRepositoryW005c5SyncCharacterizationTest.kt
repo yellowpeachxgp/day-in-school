@@ -441,6 +441,23 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
         assertEquals(saved, incomplete.lastSuccessEpochMillis)
         assertEquals(cached, dao.getParcelItemsSnapshot())
         checkCloudPickupRace(repo, cloudUserId)
+        val parcel = requireNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
+        assertTrue(parcel.belongsToParcelAccount(cloudUserId))
+        for (provenance in listOf("{}", JSONObject().withParcelOwner(null, "other-account"))) {
+            val isolated = parcel.copy(fieldProvenanceJson = provenance)
+            dao.upsertParcelItem(isolated)
+            val uploads = ConcurrentLinkedQueue<String>()
+            repo.cloudHttpTransportForTest = { _, url, body, _, _ ->
+                if (url.endsWith("/sync/snapshot") && body != null) uploads.add(body)
+                syncPayloadWithJobAndParcel(cloudUserId).replace("C5-01", "其他取件码")
+            }
+            val snapshot = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+            assertTrue(!snapshot.parcelSnapshotComplete)
+            assertTrue(snapshot.syncSummaryMessage.contains("归属"))
+            assertTrue(uploads.isNotEmpty())
+            uploads.forEach { assertEquals(0, JSONObject(it).getJSONArray("parcel_upserts").length()) }
+            assertEquals(isolated, dao.getParcelByTrackingNumber("trk_c5_sync"))
+        }
         repo.cloudHttpTransportForTest = null
     }
 
