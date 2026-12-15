@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.contentPackIdentityEpoch
 import cn.edu.haut.campus.core.reminder.ReminderPermissions
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiEffect
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityRadarScreen
@@ -23,7 +24,7 @@ fun FacilityRadarRoute(
     activeSession: ActiveSession,
     onBack: () -> Unit,
     onNavigateToCloudLogin: () -> Unit,
-    onNavigateToMap: ((String) -> Unit)? = null,
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val epochs = remember(activeSession) { activeSession.repository.contentPackIdentityEpoch }
@@ -51,7 +52,7 @@ internal fun FacilityRadarRoute(
     onNavigateToCloudLogin: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     clock: Clock = Clock.systemUTC(),
-    onNavigateToMap: ((String) -> Unit)? = null,
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val viewModelStoreOwner = rememberFacilityRadarViewModelStoreOwner(sessionKey)
     val factory = remember(repositoryFactory, clock) { FacilityRadarViewModel.factory(repositoryFactory, clock) }

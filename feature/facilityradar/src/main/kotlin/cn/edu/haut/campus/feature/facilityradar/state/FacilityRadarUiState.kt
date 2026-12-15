@@ -69,6 +69,16 @@ data class FacilityReportUi(
     val canFlag: Boolean,
 )
 
+/** 宿主地图使用稳定编号定向，楼名仅作为展示与搜索提示。 */
+@Immutable
+data class FacilityMapTarget(
+    val schoolId: String,
+    val campusId: String,
+    val placeRef: String,
+    val buildingRef: String,
+    val query: String,
+)
+
 @Immutable
 data class FacilityRadarItemUi(
     val placeRef: String,
@@ -91,7 +101,7 @@ data class FacilityRadarItemUi(
     val activeTimer: FacilityTimerUi?,
     val mapX: Float?,
     val mapY: Float?,
-    val mapQuery: String? = null,
+    val mapTarget: FacilityMapTarget? = null,
 )
 
 @Immutable

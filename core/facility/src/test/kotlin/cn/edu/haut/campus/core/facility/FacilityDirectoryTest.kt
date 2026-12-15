@@ -3,11 +3,11 @@ package cn.edu.haut.campus.core.facility
 import cn.edu.haut.campus.core.campusgraph.DisDatapackCampusGraphDecoder
 import cn.edu.haut.campus.core.campusgraph.FacilityNode
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
 import java.io.File
 import java.time.LocalDate
-import cn.edu.haut.campus.core.model.SchoolId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -8,13 +8,13 @@ import cn.edu.haut.campus.core.community.CommunityHttpResponse
 import cn.edu.haut.campus.core.community.CommunityResult
 import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
 import cn.edu.haut.campus.core.community.CommunityTransport
-import cn.edu.haut.campus.core.facility.FacilityStatusMetric
-import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
 import cn.edu.haut.campus.core.facility.FacilityEffectiveState
 import cn.edu.haut.campus.core.facility.FacilityFavoritesStore
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
+import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityTimer
 import cn.edu.haut.campus.core.facility.FacilityTimerStore
 import cn.edu.haut.campus.core.model.AccountId
@@ -125,6 +125,42 @@ class FacilityRadarRepositoryTest {
         val page = repo.queryStatuses(listOf(foreign)) as CommunityResult.Success
         assertTrue(foreign in page.value.unverifiablePlaceRefs)
         assertEquals(1, transport.requests.size)
+    }
+
+    @Test
+    fun conflictAndCorrectionRetainBothReportersAndUseOnlyTheMatchingOriginal() = runTest {
+        val originalId = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        val oppositeId = "0f7b8b5c-6de9-4f5d-a94f-f27dff5d1111"
+        val correctionId = "7fa85f64-5717-4562-b3fc-2c963f66afa6"
+        fun report(id: String, state: String, alias: String, target: String? = null) = """{
+          "report_id":"$id","place_ref":"$washerRef","school_id":"haut","campus_id":"lianhuajie","place_type":"facility",
+          "metric":"OPERATION","state":"$state","observed_at":"2026-11-28T11:00:00Z",
+          "reported_at":"2026-11-28T11:01:00Z","expires_at":"2026-11-29T11:00:00Z","ttl_seconds":86400,
+          "report_kind":"${if (target == null) "OBSERVATION" else "CORRECTION"}",
+          "corrects_report_id":${target?.let { "\"$it\"" } ?: "null"},"corrected_by_report_ids":[],
+          "reporter_alias":"$alias","is_own_report":${alias == "同学甲"},"note":null,
+          "moderation_state":"VISIBLE","aggregation_eligible":true
+        }"""
+        val first = report(originalId, "WORKING", "同学甲")
+        val other = report(oppositeId, "OUT_OF_SERVICE", "同学乙")
+        val correction = report(correctionId, "OUT_OF_SERVICE", "同学甲", originalId)
+        val transport = ScriptedTransport(
+            CommunityHttpResponse(200, successBody("[" + unknownStatusJson(washerRef) + "]")),
+            CommunityHttpResponse(200, successBody("[$first,$other]")),
+            CommunityHttpResponse(201, successBody(correction))
+        )
+        val repo = repository(transport)
+        repo.queryStatuses(listOf(washerRef))
+        val reports = repo.listReports(washerRef) as CommunityResult.Success
+        assertEquals(setOf("同学甲", "同学乙"), reports.value.map { it.reporterAlias }.toSet())
+        val at = Instant.parse("2026-11-28T12:00:00Z")
+        assertTrue(repo.submitReport(washerRef, FacilityStatusMetric.ACCESS, FacilityObservationState.CLOSED,
+            at, originalId, null) is CommunityResult.Failure)
+        assertTrue(repo.submitReport(washerRef, FacilityStatusMetric.OPERATION, FacilityObservationState.OUT_OF_SERVICE,
+            at, originalId, null) is CommunityResult.Success)
+        assertEquals(3, transport.requests.size)
+        assertTrue(transport.requests.last().body.orEmpty().contains(originalId))
+        assertEquals(FacilityObservationState.WORKING, reports.value.first().state)
     }
 
     @Test

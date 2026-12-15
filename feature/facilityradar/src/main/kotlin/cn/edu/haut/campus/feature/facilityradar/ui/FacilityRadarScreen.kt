@@ -97,6 +97,7 @@ import cn.edu.haut.campus.feature.facilityradar.R
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityMetricStatusUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarItemUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
@@ -107,7 +108,7 @@ import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerDraft
 fun FacilityRadarScreen(
     state: FacilityRadarUiState,
     onAction: (FacilityRadarUiAction) -> Unit,
-    onNavigateToMap: ((String) -> Unit)? = null,
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val hasActiveFilter = state.query.isNotBlank() ||
         state.selectedType != null ||
@@ -226,8 +227,8 @@ fun FacilityRadarScreen(
                     }
                     state.selectedEntry?.let { entry ->
                         DetailSection(entry, state, onAction)
-                        val destination = entry.mapQuery
-                        if (onNavigateToMap != null && !destination.isNullOrBlank()) {
+                        val destination = entry.mapTarget
+                        if (onNavigateToMap != null && destination != null) {
                             CampusOutlinedButton(
                                 label = stringResource(R.string.cis_facilityradar_open_map),
                                 onClick = { onNavigateToMap(destination) }
@@ -998,6 +999,31 @@ private fun DetailSection(
                         compact = true,
                         onClick = { onAction(FacilityRadarUiAction.ReportStateSelected(item.wireName)) },
                     )
+                }
+            }
+            val examples = when (metric) {
+                FacilityStatusMetric.OPERATION -> listOf("缺纸" to "DEGRADED", "卡纸" to "OUT_OF_SERVICE",
+                    "漏水" to "OUT_OF_SERVICE", "损坏" to "OUT_OF_SERVICE", "已修复" to "WORKING")
+                FacilityStatusMetric.ACCESS -> listOf("入口封闭" to "CLOSED", "施工绕行" to "RESTRICTED")
+                FacilityStatusMetric.OCCUPANCY -> listOf("排队较长" to "CROWDED")
+                FacilityStatusMetric.SAFETY -> emptyList()
+            }
+            if (examples.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    examples.forEach { (text, value) ->
+                        XPeachFilterPill(
+                            label = text,
+                            selected = state.reportNote == text && state.reportState == value,
+                            compact = true,
+                            onClick = {
+                                onAction(FacilityRadarUiAction.ReportStateSelected(value))
+                                onAction(FacilityRadarUiAction.ReportNoteChanged(text))
+                            }
+                        )
+                    }
                 }
             }
             OutlinedTextField(
