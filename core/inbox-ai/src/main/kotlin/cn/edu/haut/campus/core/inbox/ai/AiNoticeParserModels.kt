@@ -43,9 +43,9 @@ data class AiNoticeParserAvailability(
 
         fun unavailable(reason: AiNoticeUnavailableReason): AiNoticeParserAvailability {
             val explanation = when (reason) {
-                AiNoticeUnavailableReason.FEATURE_DISABLED -> "BYOK AI 默认关闭；开启并配置后才能使用 AI 解析，规则解析仍可用。"
-                AiNoticeUnavailableReason.NOT_CONFIGURED -> "尚未配置 AI endpoint 或 Key；AI 解析不可用，规则解析仍可用。"
-                AiNoticeUnavailableReason.INVALID_CONFIGURATION -> "AI 配置或 Key 不可用；AI 解析不可用，规则解析仍可用。"
+                AiNoticeUnavailableReason.FEATURE_DISABLED -> "AI 默认关闭。可在设置中启用 AI 服务，本机规则解析仍可用。"
+                AiNoticeUnavailableReason.NOT_CONFIGURED -> "请先设置 AI 服务。本机规则解析仍可用。"
+                AiNoticeUnavailableReason.INVALID_CONFIGURATION -> "请检查 AI 服务设置。本机规则解析仍可用。"
                 AiNoticeUnavailableReason.INPUT_TOO_LARGE -> "通知文本超出 AI 解析上限；规则解析仍可用。"
                 AiNoticeUnavailableReason.CONTEXT_TOO_LARGE -> "课程上下文超出 AI 解析上限；规则解析仍可用。"
                 AiNoticeUnavailableReason.INVALID_INPUT -> "通知为空或包含 AI 解析不支持的控制字符；规则解析仍可用。"

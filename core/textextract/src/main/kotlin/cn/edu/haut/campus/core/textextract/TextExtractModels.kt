@@ -10,10 +10,11 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import java.security.MessageDigest
 import java.time.Instant
 
-/** 文本抽取来源。PDF 首版只抽取已嵌入文本，不把 PDF 页面隐式渲染成图片。 */
+/** 文本抽取来源。PDF 只要调用了逐页识别，便单独记录来源。 */
 enum class ExtractionSourceKind {
     IMAGE_OCR,
-    PDF_EMBEDDED_TEXT
+    PDF_EMBEDDED_TEXT,
+    PDF_WITH_PAGE_OCR
 }
 
 /**

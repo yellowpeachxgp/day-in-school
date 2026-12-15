@@ -38,7 +38,7 @@ object AndroidTextExtractors {
         val recConfig = readAsset(appContext, PaddleOcrConfig.REC_CONFIG_ASSET_PATH).toString(Charsets.UTF_8)
         val characters = ModelConfigParser.parseCharacterList(recConfig, PaddleOcrConfig.REC_CONFIG_ASSET_PATH)
         val ocr = PaddleOcrOnnxEngine(detBytes, recBytes, characters, config)
-        val pdf = PdfBoxTextExtractor {
+        val pdf = PdfBoxTextExtractor(ocrEngine = ocr) {
             PDFBoxResourceLoader.init(appContext)
         }
         return DefaultTextExtractService(ocr, pdf)
