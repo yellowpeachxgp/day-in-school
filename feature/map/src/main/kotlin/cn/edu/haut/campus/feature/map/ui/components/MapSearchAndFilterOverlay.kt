@@ -259,8 +259,7 @@ internal fun MapFullScreenOutdoorView(
                     activeFootprint = state.activeBuildingFootprint,
                     selectedIndoorRoom = state.selectedIndoorRoom,
                     allBuildings = state.allBuildings,
-                    hasLiveGps = state.userLocation?.isInsideLianhuajieCampus == true ||
-                        state.userLocation?.isInsideSongshanluCampus == true,
+                    hasLiveGps = navigationPlan.originIsLiveGps,
                     deviceHeadingDegrees = state.effectiveHeadingDegrees,
                     manualOriginBuilding = state.manualOriginBuilding,
                     inAppNavigationActive = state.inAppNavigationActive,
