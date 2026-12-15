@@ -243,6 +243,35 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun cancellingTheCallerAfterDispatchLeavesAnUnknownResultWithoutAnotherWrite() = runBlocking {
+        val barrier = ResponseBarrier()
+        val writes = AtomicInteger()
+        bindCloud { method, url ->
+            if (url.endsWith("/cancel") || method == "DELETE") {
+                writes.incrementAndGet()
+                barrier.respond("""{"ok":true}""")
+            } else notFound
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val stop = async(Dispatchers.IO) { engine.stopInFlightOrQueuedDelegation(original.id) }
+        try {
+            barrier.awaitRequest()
+            assertEquals("RESULT_UNKNOWN", dao.getLibraryBookingPlanById(original.id)?.status)
+            stop.cancel()
+        } finally {
+            barrier.release()
+        }
+        withTimeout(10_000L) { stop.join() }
+        assertTrue(stop.isCancelled)
+        assertEquals("RESULT_UNKNOWN", engine.stopInFlightOrQueuedDelegation(original.id)?.status)
+        assertEquals(1, writes.get())
+    }
+
+    @Test
     fun lostStopReplySurvivesRestartAndCannotLaunchAnotherWrite() = runBlocking {
         val writes = AtomicInteger()
         bindCloud { method, url ->
@@ -259,7 +288,7 @@ class LibraryBookingOwnershipRegressionTest {
         dao.upsertLibraryBookingPlan(original)
         val pending = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
         assertEquals("RESULT_UNKNOWN", pending.status)
-        assertEquals(2, writes.get())
+        assertEquals(1, writes.get())
         reopenRepository { method, _, _, _, _ ->
             if (method != "GET") writes.incrementAndGet()
             notFound
@@ -269,11 +298,23 @@ class LibraryBookingOwnershipRegressionTest {
         assertEquals(pending, dao.getLibraryBookingPlanById(original.id))
         assertFalse(hasFireAlarm(pending))
         assertTrue(createPlan().isFailure)
-        assertEquals(2, writes.get())
+        assertEquals(1, writes.get())
     }
 
     @Test
     fun cloudReadbackKeepsTheSchoolReceiptWhenConfirmationWonTheRace() = runBlocking {
+        val stopped = assertConfirmedStop("fixture-booking")
+        assertTrue(stopped.lastDiagnosticMessage.orEmpty().contains("学校已确认"))
+    }
+
+    @Test
+    fun mockCloudConfirmationIsExplicitlyMarkedAsSimulated() = runBlocking {
+        val stopped = assertConfirmedStop("haut_mock_fixture")
+        assertTrue(stopped.lastDiagnosticMessage.orEmpty().contains("模拟"))
+        assertFalse(stopped.lastDiagnosticMessage.orEmpty().contains("学校已确认"))
+    }
+
+    private suspend fun assertConfirmedStop(bookingId: String): LibraryBookingPlanEntity {
         val seatWrites = AtomicInteger()
         bindCloud { method, url ->
             when {
@@ -287,7 +328,7 @@ class LibraryBookingOwnershipRegressionTest {
                      "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-parent",
                       "booking_local_date":"$day","state":"CONFIRMED","user_intent_state":"REVOKED",
                       "external_execution_state":"SCHOOL_CONFIRMED","school_reservation":{
-                      "external_booking_id":"fixture-booking","seat_alias":"合成座位","region_alias":"合成阅览区",
+                      "external_booking_id":"$bookingId","seat_alias":"合成座位","region_alias":"合成阅览区",
                       "evidence_sha256":"fixture-evidence"}}]}}
                 """.trimIndent()
                 else -> notFound
@@ -301,10 +342,11 @@ class LibraryBookingOwnershipRegressionTest {
         dao.upsertLibraryBookingPlan(original)
         val stopped = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stopped.status)
-        assertEquals("fixture-booking", stopped.externalBookingId)
+        assertEquals(bookingId, stopped.externalBookingId)
         assertEquals("fixture-evidence", stopped.evidenceSha256)
         assertEquals(stopped, dao.getLibraryBookingPlanById(original.id))
         assertEquals(0, seatWrites.get())
+        return stopped
     }
 
     @Test

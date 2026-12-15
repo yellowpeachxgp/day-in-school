@@ -468,7 +468,20 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         assertEquals("CANCELLED", stopped.plan?.status)
         assertEquals(0, stopped.plan?.remainingDays)
         assertEquals(stopped.plan, dao.getLibraryBookingPlanById(plan.id))
-        assertEquals(listOf("POST reservation-jobs/fixture-job/cancel", "DELETE reservation-plans/fixture-plan"), writes)
+        val unknownCancel = pending.copy(
+            status = "CANCEL_RESULT_UNKNOWN", fireStatus = "CANCEL_RESULT_UNKNOWN", externalBookingId = "fixture-seat"
+        )
+        dao.upsertLibraryBookingPlan(unknownCancel)
+        assertEquals(unknownCancel, engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan)
+        response.set("""
+            {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
+             "reservation_plans":[{"id":"fixture-plan","enabled":false}],
+             "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
+              "state":"SCHOOL_CANCELLED","school_cancellation_state":"SCHOOL_CANCELLED",
+              "school_reservation":{"external_booking_id":"fixture-seat","official_status":"SCHOOL_CANCELLED"}}]}}
+        """.trimIndent())
+        assertEquals("SCHOOL_CANCELLED", engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan?.status)
+        assertEquals(listOf("POST reservation-jobs/fixture-job/cancel"), writes)
     }
 
     private fun storedPagePlan(id: String, student: String, cloud: String? = null) = LibraryBookingPlanEntity(

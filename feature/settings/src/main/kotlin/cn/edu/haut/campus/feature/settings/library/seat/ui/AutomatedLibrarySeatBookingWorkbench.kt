@@ -109,6 +109,14 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     currentCoroutineContext().ensureActive()
                     LibraryDelegationResult(LibraryDelegationState.RESULT_UNKNOWN)
                 }
+                if (result.plan?.externalBookingId?.startsWith("haut_mock_") == true) {
+                    onFeedback(
+                        result.state == LibraryDelegationState.STOPPED,
+                        if (result.state == LibraryDelegationState.STOPPED) "模拟委托已停止，已取得模拟回执"
+                        else "模拟委托结果待查"
+                    )
+                    return@launch
+                }
                 when (result.state) {
                     LibraryDelegationState.NOT_SENT -> onFeedback(false, "停止请求未发出，请核对当前账号和任务状态")
                     LibraryDelegationState.PROCESSING -> onFeedback(false, "云端任务处理中，停止结果待查")
@@ -120,6 +128,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     LibraryDelegationState.STOPPED -> when (result.plan?.takeIf { it.id == plan.id }?.status) {
                         "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> onFeedback(true, "委托已停止，学校已确认预约，未发起退座")
                         "CANCELLED" -> onFeedback(true, "委托已停止，未发起学校退座")
+                        "SCHOOL_CANCELLED" -> onFeedback(true, "已查到原预约的学校退座回执")
                         else -> onFeedback(false, "停止结果待查，请核实任务状态")
                     }
                 }
