@@ -56,7 +56,7 @@ internal fun PublisherDirectoryPanel(
         Text("当前宿主未配置有效的目录签发公钥。请使用已配置的宿主版本，仍可导入内置发布者的签名包。")
     }
     when {
-        directory.unreadable -> Text("目录记录无法验证，请检查宿主版本和签发来源。", color = MaterialTheme.colorScheme.error)
+        directory.unreadable -> Text("部分目录记录无法验证，相关授权已停用。请核对宿主版本和签发来源。", color = MaterialTheme.colorScheme.error)
         directory.publishers.isEmpty() -> Text("本校尚未接入独立发布者")
     }
     directory.publishers.forEach { publisher ->

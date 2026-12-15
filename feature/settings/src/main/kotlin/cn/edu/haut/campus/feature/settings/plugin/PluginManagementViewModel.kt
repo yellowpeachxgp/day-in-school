@@ -239,10 +239,10 @@ class PluginManagementViewModel(
         val session = currentPluginSession() ?: return
         val generation = refreshGeneration.incrementAndGet()
         val (snapshot, directory) = withContext(Dispatchers.IO) {
-            val records = runCatching { installer.publishers(schoolId) }
+            val records = runCatching { installer.publisherSnapshot(schoolId) }.getOrNull()
             loadSnapshot() to PublisherDirectoryUi(
                 installer.builtInPublishers.sorted(), installer.directoryConfigured,
-                records.getOrDefault(emptyList()), records.isFailure
+                records?.records.orEmpty(), records?.unreadable ?: true
             )
         }
         if (generation == refreshGeneration.get() && currentPluginSession() === session) {

@@ -209,12 +209,12 @@ class PluginManagementImportTest {
         choosePublisher(directoryDocument(1))
         waitForText("审核独立发布者")
         compose.onNodeWithTag("cancel-publisher-review").performClick()
-        assertTrue(installer.publishers(schoolId).isEmpty())
+        assertTrue(installer.publisherSnapshot(schoolId).records.isEmpty())
         choosePublisher(directoryDocument(1))
         waitForText("审核独立发布者")
         compose.onNodeWithTag("confirm-publisher-review").performClick()
         waitForText("已审核发布者，请另行导入签名插件包")
-        assertEquals(1, installer.publishers(schoolId).single().version)
+        assertEquals(1, installer.publisherSnapshot(schoolId).records.single().version)
         assertTrue(installer.snapshot().isEmpty())
 
         val zip = signedZip("1.0.0", listOf("ui.slot.render"), INDEPENDENT, contributor)
@@ -233,7 +233,7 @@ class PluginManagementImportTest {
         waitForText("原目录第 1 版")
         compose.onNodeWithTag("confirm-publisher-review").performClick()
         waitForText("已审核发布者，请另行导入签名插件包")
-        assertEquals(2, installer.publishers(schoolId).single().version)
+        assertEquals(2, installer.publisherSnapshot(schoolId).records.single().version)
         tapTag("publisher-revoke-$INDEPENDENT")
         waitForText("撤销发布者信任")
         compose.onNodeWithTag("cancel-publisher-review").performClick()
@@ -245,7 +245,7 @@ class PluginManagementImportTest {
         assertEquals("DISABLED", installer.snapshot().single().status)
         choosePublisher(directoryDocument(2))
         waitForText("请选择更高版本的签名目录")
-        assertTrue(installer.publishers(schoolId).single().revoked)
+        assertTrue(installer.publisherSnapshot(schoolId).records.single().revoked)
     }
 
     @Test
@@ -263,7 +263,7 @@ class PluginManagementImportTest {
         val target = switchToOtherSchool()
         compose.waitForIdle()
         compose.onNodeWithTag("confirm-publisher-review").assertDoesNotExist()
-        assertTrue(installer.publishers(originalSchool).isEmpty())
+        assertTrue(installer.publisherSnapshot(originalSchool).records.isEmpty())
         assertNoInstallations(target)
     }
 
