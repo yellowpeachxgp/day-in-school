@@ -42,6 +42,7 @@ enum class TodayWriteKind {
     RestoreCanceledOccurrence,
     DeleteLegacyOccurrenceOverride,
     SelectCurrentTerm,
+    ChangeRoomOnce,
     CancelClassOccurrence
 }
 

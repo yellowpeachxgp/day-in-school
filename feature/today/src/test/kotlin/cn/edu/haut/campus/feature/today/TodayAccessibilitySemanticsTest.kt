@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -404,5 +405,22 @@ class TodayAccessibilitySemanticsTest {
         composeRule.onNodeWithText("回今天").performClick()
         composeRule.waitForIdle()
         assertSelectedDateFullyVisibleInWeekStrip("1月7日 周三，今天")
+    }
+
+    @Test
+    fun courseDetailSavesOnlySelectedRoom() {
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent {
+            TodayStageNPreviewHarness(
+                state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("示例高等数学").performScrollTo().performClick()
+        composeRule.onNodeWithTag("today_once_room").performScrollTo().performTextReplacement("新教室")
+        composeRule.onNodeWithText("保存本次").performScrollTo().performClick()
+        val edit = actions.filterIsInstance<TodayUiAction.ChangeRoomOnce>().single()
+        assertEquals("新教室", edit.room)
+        assertEquals(TodayPreviewFixtures.fixedNow.toLocalDate(), edit.detailState.occurrence.date)
     }
 }

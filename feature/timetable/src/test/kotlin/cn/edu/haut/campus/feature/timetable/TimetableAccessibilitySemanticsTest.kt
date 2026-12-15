@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertTextContains
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -274,5 +276,43 @@ class TimetableAccessibilitySemanticsTest {
         composeRule.onNodeWithText("冲突2").performClick()
         composeRule.onNodeWithText("乙班教师", substring = true).performClick()
         composeRule.onNodeWithText("当日临时教室").fetchSemanticsNode()
+    }
+
+    @Test
+    fun firstTapDefaultsToSingleRoomAndDoesNotCopyDraftToSemester() {
+        val actions = mutableListOf<TimetableUiAction>()
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("A101", substring = true).performClick()
+        composeRule.onNodeWithTag("timetable_once_room").performTextReplacement("临时教室")
+        composeRule.onNodeWithContentDescription("整学期").performClick()
+        composeRule.onNodeWithText("示例教学楼 A101").fetchSemanticsNode()
+        composeRule.onNodeWithContentDescription("只改这次").performClick()
+        composeRule.onNodeWithTag("timetable_once_room").assertTextContains("示例教学楼 A101")
+            .performTextReplacement("新教室")
+        composeRule.onNodeWithText("保存本次").performClick()
+        val edit = actions.filterIsInstance<TimetableUiAction.SaveSingleDayOccurrenceEdit>().single()
+        assertEquals(TimetablePreviewFixtures.fixedDate, edit.targetDate)
+        assertEquals("新教室", edit.newRoom)
+        assertTrue(actions.none { it is TimetableUiAction.SaveMergedCourseRuleEdit })
+    }
+
+    @Test
+    fun singleMoveOffersOneStepUndoWithBothMembers() {
+        val actions = mutableListOf<TimetableUiAction>()
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.weekSample(TimetablePreviewFixtures.WeekSample.MOVED),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("撤销本次调整").performClick()
+        val undo = actions.filterIsInstance<TimetableUiAction.RestoreCanceledGroup>().single()
+        assertEquals("move", undo.groupRows.single().moveId)
+        assertEquals(setOf("in", "out"), undo.occurrenceOverrides.map { it.id }.toSet())
     }
 }

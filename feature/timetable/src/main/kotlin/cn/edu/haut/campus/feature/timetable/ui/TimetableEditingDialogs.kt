@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,9 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +68,7 @@ import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.feature.timetable.R
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
+import cn.edu.haut.campus.feature.timetable.state.TimetableUiState
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteCompletion
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
@@ -199,6 +196,7 @@ internal fun TimetableEditingDialogs(
     term: cn.edu.haut.campus.core.model.Term?,
     terms: List<cn.edu.haut.campus.core.model.Term>,
     examsByTerm: Map<String, Int> = emptyMap(),
+    schedule: TimetableUiState? = null,
     courses: List<Course>,
     rules: List<CourseScheduleRule>,
     today: LocalDate,
@@ -215,13 +213,27 @@ internal fun TimetableEditingDialogs(
         val occToEdit = editingOccurrenceTarget.occurrence
         val ownerTermId = editingOccurrenceTarget.ownerTermId
         val targetCourse = courses.firstOrNull { it.id == occToEdit.courseId }
-        val targetRule = rules.firstOrNull { it.id == occToEdit.ruleId }
+        val targetRule = rules.firstOrNull {
+            it.id == occToEdit.ruleId && it.termId == ownerTermId && it.courseId == occToEdit.courseId
+        }
+        val preview = remember(schedule) { schedule?.let { SchedulePreview(it) } }
+        val changes = remember(occToEdit, schedule?.occurrenceOverrides) {
+            schedule?.occurrenceOverrides.orEmpty().adjustmentRows(ownerTermId, occToEdit)
+        }
+        val originalRules = rules.filter { row ->
+            row.termId == ownerTermId && row.courseId == occToEdit.courseId &&
+                (row.id in occToEdit.mergedRuleIds || changes.any { it.courseRuleId == row.id })
+        }
+        val originalStart = originalRules.minOfOrNull { it.startPeriod } ?: occToEdit.startPeriod
+        val originalEnd = originalRules.maxOfOrNull { it.endPeriod } ?: occToEdit.endPeriod
 
         var editScopeMode by remember(occToEdit) {
             mutableIntStateOf(1)
         } // 0: 全学期规则, 1: 仅本次(单次改教室/节次/跨天调课)
         var editedName by remember(occToEdit) { mutableStateOf(occToEdit.courseName) }
-        var editedRoom by remember(occToEdit) { mutableStateOf(occToEdit.rawRoom) }
+        var editedRoom by remember(occToEdit, editScopeMode) {
+            mutableStateOf(if (editScopeMode == 0) targetRule?.rawRoom.orEmpty() else occToEdit.rawRoom)
+        }
         var editedTeacher by remember(occToEdit) { mutableStateOf(occToEdit.teacher.orEmpty()) }
         var editedWeekday by remember(occToEdit, targetRule) {
             mutableIntStateOf(targetRule?.weekday?.value ?: occToEdit.weekday.value)
@@ -229,10 +241,17 @@ internal fun TimetableEditingDialogs(
         var editedWeeksText by remember(targetRule) {
             mutableStateOf(targetRule?.let { WeeksSetParser.format(it.weeks) } ?: "1-16周")
         }
-        var editedStartPeriod by remember(occToEdit) { mutableStateOf(occToEdit.startPeriod.toString()) }
-        var editedEndPeriod by remember(occToEdit) { mutableStateOf(occToEdit.endPeriod.toString()) }
+        var editedStartPeriod by remember(occToEdit, editScopeMode) {
+            mutableStateOf((if (editScopeMode == 0) originalStart else occToEdit.startPeriod).toString())
+        }
+        var editedEndPeriod by remember(occToEdit, editScopeMode) {
+            mutableStateOf((if (editScopeMode == 0) originalEnd else occToEdit.endPeriod).toString())
+        }
         var targetDateText by remember(occToEdit) { mutableStateOf(occToEdit.date.toString()) }
-        var singleDateError by remember(occToEdit) { mutableStateOf<String?>(null) }
+        var singleDateError by remember(occToEdit, editScopeMode, editedStartPeriod, editedEndPeriod, editedWeeksText) {
+            mutableStateOf<String?>(null)
+        }
+        var confirmDelete by remember(occToEdit, editScopeMode) { mutableStateOf(false) }
         var selectedColor by remember(occToEdit) { mutableLongStateOf(occToEdit.colorArgb) }
         val writeLifecycle = rememberTimetableWriteLifecycle(
             key = occToEdit,
@@ -247,7 +266,7 @@ internal fun TimetableEditingDialogs(
 
         XPeachAlertDialog(
             onDismissRequest = { if (!writePending) onEditingOccurrenceDismiss() },
-            title = { Text("课程调整") },
+            title = { Text(occToEdit.courseName, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -258,6 +277,21 @@ internal fun TimetableEditingDialogs(
                         style = MaterialTheme.typography.bodyMedium,
                         color = XPeachTheme.readablePrimary
                     )
+                    Text(
+                        listOfNotNull(
+                            occToEdit.teacher?.takeIf { it.isNotBlank() },
+                            targetRule?.let { WeeksSetParser.format(it.weeks) },
+                            when (targetCourse?.source) {
+                                cn.edu.haut.campus.core.model.CourseSource.MANUAL -> "手动添加"
+                                cn.edu.haut.campus.core.model.CourseSource.OFFICIAL_JW -> "教务同步"
+                                cn.edu.haut.campus.core.model.CourseSource.CSV_ICS -> "文件导入"
+                                cn.edu.haut.campus.core.model.CourseSource.OCR -> "图片识别"
+                                null -> null
+                            }
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    singleDateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     writeLifecycle.errorMessage?.let { message ->
                         Text(
                             text = message,
@@ -267,12 +301,16 @@ internal fun TimetableEditingDialogs(
                     }
                     if (targetRule != null) {
                         XPeachSegmentedTabs(
-                            items = listOf("修改全学期规则", "仅改本次 (${occToEdit.date.format(SHORT_DATE_FMT)})"),
+                            items = listOf("整学期", "只改这次"),
                             selectedIndex = editScopeMode,
-                            onSelect = { editScopeMode = it }
+                            onSelect = { if (!writePending) editScopeMode = it }
                         )
                     }
                     if (editScopeMode == 0 && targetRule != null) {
+                        Text(
+                            "整学期修改会影响所选周次，包含已上过的课。名称、教师和配色会用于这门课的全部时段。",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         OutlinedTextField(
                             value = editedName,
                             onValueChange = { editedName = it },
@@ -355,11 +393,51 @@ internal fun TimetableEditingDialogs(
                             onSelect = { selectedColor = it }
                         )
                     } else {
+                        OutlinedTextField(
+                            value = editedRoom,
+                            onValueChange = { editedRoom = it },
+                            label = { Text("当日临时教室") },
+                            singleLine = true,
+                            enabled = !writePending,
+                            shape = controlShape,
+                            modifier = Modifier.fillMaxWidth().testTag("timetable_once_room")
+                        )
                         Text(
-                            text = "仅对本次课生效（可改教室、节次或跨日期调课），不影响其他教学周排课",
+                            "只调整这一次，其他周不变。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                            if (occToEdit.rawRoom.isNotBlank()) {
+                                CampusTonalButton(
+                                    label = "找教室",
+                                    leadingIcon = Icons.Default.LocationOn,
+                                    onClick = {
+                                        onEditingOccurrenceDismiss()
+                                        onNavigateToMapWithRoom(occToEdit.rawRoom)
+                                    },
+                                    enabled = !writePending
+                                )
+                            }
+                            CampusOutlinedButton(
+                                label = "本节停课",
+                                onClick = {
+                                    val token = writeLifecycle.begin(TimetableWriteKind.CancelClassOccurrence)
+                                    onAction(TimetableUiAction.CancelClassOccurrence(occToEdit, ownerTermId, token))
+                                },
+                                enabled = !writePending
+                            )
+                            if (changes.isNotEmpty()) {
+                                CampusTextButton(
+                                    label = if (changes.first().moveId != null) "撤销本次调课" else "撤销本次调整",
+                                    enabled = !writePending,
+                                    onClick = {
+                                        val token = writeLifecycle.begin(TimetableWriteKind.RestoreCanceledGroup)
+                                        onAction(TimetableUiAction.RestoreCanceledGroup(ownerTermId, changes, changes, token))
+                                    }
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = targetDateText,
                             onValueChange = {
@@ -369,23 +447,22 @@ internal fun TimetableEditingDialogs(
                             label = { Text("上课日期 (YYYY-MM-DD)") },
                             singleLine = true,
                             shape = controlShape,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("timetable_once_date")
                         )
-                        if (singleDateError != null) {
+                        val targetDate = runCatching { LocalDate.parse(targetDateText.trim()) }.getOrNull()
+                        val first = editedStartPeriod.toIntOrNull()
+                        val last = editedEndPeriod.toIntOrNull()
+                        if (targetDate != null && first != null && last != null && preview != null) {
+                            val sameDay = targetDate == occToEdit.date
+                            val slot = preview.slot(
+                                targetDate, first, last, targetRule?.customStartTime?.takeIf { sameDay },
+                                targetRule?.customEndTime?.takeIf { sameDay }, occToEdit
+                            )
                             Text(
-                                text = singleDateError!!,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
+                                slot.summary,
+                                color = if (slot.conflicts.isEmpty()) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.error
                             )
                         }
-                        OutlinedTextField(
-                            value = editedRoom,
-                            onValueChange = { editedRoom = it },
-                            label = { Text("当日临时教室") },
-                            singleLine = true,
-                            shape = controlShape,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -410,86 +487,14 @@ internal fun TimetableEditingDialogs(
                             onEndPeriodChange = { editedEndPeriod = it },
                             stackVertically = isLargeFont
                         )
-                        if (!occToEdit.overrideId.isNullOrBlank() && occToEdit.ruleId != null) {
-                            CampusTextButton(
-                                label = "恢复原排课规则",
-                                onClick = {
-                                    val writeToken = writeLifecycle.begin(TimetableWriteKind.ResetSingleDayOccurrenceEdit)
-                                    onAction(TimetableUiAction.ResetSingleDayOccurrenceEdit(occToEdit, writeToken = writeToken))
-                                },
-                                enabled = !writePending,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-
-                    if (isLargeFont) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-                        ) {
-                            CampusTonalButton(
-                                label = "查看位置",
-                                leadingIcon = Icons.Default.LocationOn,
-                                onClick = {
-                                    onEditingOccurrenceDismiss()
-                                    onNavigateToMapWithRoom(editedRoom)
-                                },
-                                enabled = !writePending,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            CampusOutlinedButton(
-                                label = "本节停课",
-                                onClick = {
-                                    val writeToken = writeLifecycle.begin(TimetableWriteKind.CancelClassOccurrence)
-                                    onAction(TimetableUiAction.CancelClassOccurrence(occToEdit, ownerTermId, writeToken = writeToken))
-                                },
-                                enabled = !writePending,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    onEditingOccurrenceDismiss()
-                                    onNavigateToMapWithRoom(editedRoom)
-                                },
-                                enabled = !writePending,
-                                shape = controlShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = TouchTargetTokens.MinInteractive)
-                            ) {
-                                Icon(
-                                    Icons.Default.LocationOn,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(TouchTargetTokens.IconSm)
-                                )
-                                Spacer(modifier = Modifier.width(SpacingTokens.Xs))
-                                Text("查看位置", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val writeToken = writeLifecycle.begin(TimetableWriteKind.CancelClassOccurrence)
-                                    onAction(TimetableUiAction.CancelClassOccurrence(occToEdit, ownerTermId, writeToken = writeToken))
-                                },
-                                enabled = !writePending,
-                                shape = controlShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = TouchTargetTokens.MinInteractive)
-                            ) {
-                                Text("本节停课", maxLines = 1, softWrap = false)
-                            }
-                        }
                     }
                     if (targetRule != null && editScopeMode == 0) {
                         androidx.compose.material3.TextButton(
                             onClick = {
+                                if (!confirmDelete) {
+                                    confirmDelete = true
+                                    return@TextButton
+                                }
                                 val writeToken = writeLifecycle.begin(TimetableWriteKind.DeleteCourseScheduleRules)
                                 onAction(
                                     TimetableUiAction.DeleteCourseScheduleRules(
@@ -505,7 +510,7 @@ internal fun TimetableEditingDialogs(
                                 .heightIn(min = TouchTargetTokens.MinInteractive)
                         ) {
                             Text(
-                                text = "删除该排课时段",
+                                text = if (confirmDelete) "确认删除整学期此时段及其单次调整" else "删除该排课时段",
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -533,6 +538,13 @@ internal fun TimetableEditingDialogs(
                             val parsedTargetDate = runCatching { LocalDate.parse(targetDateText.trim()) }.getOrNull()
                             if (parsedTargetDate == null) {
                                 singleDateError = "请输入有效日期 (YYYY-MM-DD)"
+                                return@Button
+                            }
+                            if (term == null || term.id != ownerTermId ||
+                                (parsedTargetDate != occToEdit.date &&
+                                    cn.edu.haut.campus.core.domain.TeachingWeekCalculator.calculateRawTeachingWeek(parsedTargetDate, term) == null)
+                            ) {
+                                singleDateError = "请选择当前学期内的上课日期"
                                 return@Button
                             }
                             val cleanRoom = editedRoom.trim().ifEmpty { occToEdit.rawRoom }
@@ -586,7 +598,7 @@ internal fun TimetableEditingDialogs(
                     shape = controlShape,
                     modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
                 ) {
-                    Text(if (writePending) "写入中…" else "保存")
+                    Text(if (writePending) "写入中…" else if (editScopeMode == 1) "保存本次" else "保存整学期")
                 }
             },
             dismissButton = {

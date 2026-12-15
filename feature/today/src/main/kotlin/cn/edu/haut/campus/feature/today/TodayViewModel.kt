@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.today.state.withTerms
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.domain.ReminderPlanner
@@ -276,6 +277,24 @@ class TodayViewModel internal constructor(
                 updateCourseReminderFeedback(action.detailState, action.termId, feedback)
                 loadSnoozeOptions(action.detailState, action.termId, freshDialogLoad = false)
             }
+            is TodayUiAction.ChangeRoomOnce -> launchDurableOperation(
+                kind = TodayWriteKind.ChangeRoomOnce,
+                operationToken = action.writeToken,
+                write = {
+                    val occ = action.detailState.occurrence
+                    require(action.room.isNotBlank() && occ.startPeriod in 1..12 && occ.endPeriod in occ.startPeriod..12) {
+                        "请核对教室和节次"
+                    }
+                    val timetable = repository.timetableRepository
+                    val rules = timetable.rulesFlow.first()
+                    require(occ.mergedRuleIds.isNotEmpty() && occ.mergedRuleIds.all { id ->
+                        rules.any { it.id == id && it.termId == action.termId && it.courseId == occ.courseId }
+                    }) { "课程已变化，请重新选择" }
+                    timetable.saveSingleDayOccurrenceEdit(
+                        occ, action.termId, occ.startPeriod, occ.endPeriod, action.room.trim()
+                    )
+                }
+            )
             is TodayUiAction.CancelClassOccurrence -> launchDurableOperation(
                 kind = TodayWriteKind.CancelClassOccurrence,
                 operationToken = action.writeToken,
@@ -308,13 +327,20 @@ class TodayViewModel internal constructor(
             if (result == null) {
                 emit(TodayUiEffect.NavigateToImporter)
             } else {
-                result.onSuccess { syncData ->
+                result.onSuccess {
                     emit(TodayUiEffect.RefreshWidgets)
-                    _uiState.update {
-                        it.copy(
-                            dynamicSyncBanner = "已同步 " + syncData.timetableCandidates.size +
-                                " 门课程、" + syncData.examItems.size + " 场考试"
-                        )
+                    val terms = repository.termRepository.termsFlow.first()
+                    val rules = repository.timetableRepository.rulesFlow.first()
+                    val exams = repository.examRepository.examSchedulesFlow.first()
+                    ensureSessionCurrent()
+                    _uiState.update { old ->
+                        val next = old.withTerms(terms)
+                        val viewed = next.currentTerm
+                        val count = rules.filter { it.termId == viewed?.id }.distinctBy { it.courseId }.size
+                        val examCount = exams.count { it.termId == viewed?.id }
+                        next.copy(dynamicSyncBanner = if (viewed == null) "同步结束，暂无可查看的学期" else {
+                            "同步结束 · 正在查看 ${viewed.displayName} · $count 门课、$examCount 场考试"
+                        })
                     }
                 }.onFailure { error ->
                     _uiState.update {
@@ -340,6 +366,20 @@ class TodayViewModel internal constructor(
             snapshotOverrides.firstOrNull { it.id == oid }
         }
         val command = when {
+            action.undoAdjustment && clickedRow != null && !clickedRow.moveId.isNullOrBlank() -> {
+                val move = requireNotNull(clickedRow.moveId)
+                CampusRepository.RestoreCommand(
+                    commandId = UUID.randomUUID().toString(),
+                    accountProfileId = repository.profileId,
+                    termId = clickTermId,
+                    intent = CampusRepository.RestoreIntent.UNDO_MOVES,
+                    selectedMoves = listOf(CampusRepository.SelectedMove(
+                        moveId = move,
+                        expectedMembers = snapshotOverrides.filter { it.termId == clickTermId && it.moveId == move }
+                            .map { CampusRepository.RowIdentity(it.id, it.mutationToken) }
+                    ))
+                )
+            }
             action.overrideId != null && clickedRow == null -> CampusRepository.RestoreCommand(
                 commandId = UUID.randomUUID().toString(),
                 accountProfileId = repository.profileId,
@@ -367,10 +407,13 @@ class TodayViewModel internal constructor(
             )
             else -> {
                 val hitRows = snapshotOverrides.filter {
-                    it.termId == clickTermId &&
-                        it.courseRuleId != null &&
-                        it.courseRuleId in action.mergedRuleIds &&
-                        it.date == action.date && it.canceled
+                    it.termId == clickTermId && it.courseRuleId != null && it.date == action.date &&
+                        if (action.undoAdjustment) {
+                            clickedRow != null && clickedRow.courseRuleId != null && it.moveId.isNullOrBlank() &&
+                                (it.id == clickedRow.id || it.reason == "MERGED_INTO:${clickedRow.courseRuleId}")
+                        } else {
+                            it.courseRuleId in action.mergedRuleIds && it.canceled
+                        }
                 }
                 CampusRepository.RestoreCommand(
                     commandId = UUID.randomUUID().toString(),
@@ -425,7 +468,7 @@ class TodayViewModel internal constructor(
                         if (restoreResult.legacyReviewRequired) {
                             "已恢复「" + action.courseName + "」，检测到可能关联的旧版调入记录，请核对"
                         } else {
-                            "已恢复「" + action.courseName + "」当日排课与提醒"
+                            "已恢复「" + action.courseName + "」原排课"
                         }
                     CampusRepository.OccurrenceCommandStatus.CONFLICT ->
                         "「" + action.courseName + "」记录已变化，未修改，请刷新后重新选择"

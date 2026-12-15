@@ -543,4 +543,58 @@ class TodayViewModelDurableWriteTest {
             fixture.close()
         }
     }
+
+    @Test
+    fun roomChangeAndUndoAfterReopeningOnlyTouchOneClassAndOneDate() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "today_room_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val term = "2026-2027-1"
+            val date = LocalDate.of(2026, 8, 31)
+            val timetable = fixture.repository.timetableRepository
+            fixture.repository.termRepository.ensureTermExistsAndUpdateCalendar(term, date, setCurrent = true)
+            for (room in listOf("甲班", "乙班")) {
+                timetable.addManualCourseWithRule(
+                    term, "同名课", room, room, DayOfWeek.MONDAY, 1, 2, setOf(1, 3), 0xFF0072BC
+                )
+            }
+            val rules = timetable.rulesFlow.first()
+            val rule = rules.single { it.rawRoom == "乙班" }
+            val occ = ClassOccurrence(
+                occurrenceId = "group-b", courseId = rule.courseId, ruleId = rule.id,
+                courseName = "同名课", colorArgb = 0xFF0072BC, date = date, teachingWeek = 1,
+                weekday = date.dayOfWeek, startPeriod = 1, endPeriod = 2,
+                startTime = LocalTime.of(8, 0), endTime = LocalTime.of(9, 40), rawRoom = rule.rawRoom
+            )
+            val executor = TodayWriteExecutor(writeScope, object : TodaySessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String, sessionGeneration: Long, write: suspend () -> T
+                ): T? = write()
+            })
+            val first = fixture.startViewModel(createReminderCoordinator(fixture), executor)
+            val detail = TimelineOccurrenceState(
+                occurrence = occ, status = ClassStatus.UPCOMING, topPx = 0f, heightPx = 1f, statusText = "未开始"
+            )
+            first.onAction(TodayUiAction.ChangeRoomOnce(detail, term, "东楼", "save"))
+            withTimeout(10_000L) { first.uiState.first { it.writeCompletions["save"]?.isSuccess == true } }
+            val row = timetable.occurrenceOverridesFlow.first().single()
+            assertEquals(rule.id, row.courseRuleId)
+            assertEquals(date, row.date)
+            assertEquals("东楼", row.room)
+            assertEquals(rules, timetable.rulesFlow.first())
+            val reopened = fixture.startViewModel(createReminderCoordinator(fixture), executor)
+            val snapshot = withTimeout(10_000L) { reopened.uiState.first { it.occurrenceOverrides.isNotEmpty() } }
+            reopened.onAction(TodayUiAction.RestoreCanceledOccurrence(
+                term, date, occ.courseName, row.id, occ.mergedRuleIds, snapshot.occurrenceOverrides, "undo", true
+            ))
+            withTimeout(10_000L) { reopened.uiState.first { it.writeCompletions["undo"]?.isSuccess == true } }
+            assertTrue(timetable.occurrenceOverridesFlow.first().isEmpty())
+            assertEquals(rules, timetable.rulesFlow.first())
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
 }

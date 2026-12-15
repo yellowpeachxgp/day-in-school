@@ -84,6 +84,7 @@ import cn.edu.haut.campus.core.domain.ScheduleEngine
 import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
 import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.model.ClassOccurrence
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.feature.timetable.R
 import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
@@ -202,41 +203,29 @@ private fun TimetableLegacyContent(
         }
     }
 
-    // 已取消分组语义（与恢复一致）：
-    // - 新版跨日调课（moveId != null）按 moveId 折叠为一个原子恢复动作；
-    // - 普通停课（无 moveId、非「已调至」reason）按 日期+真实课程 折叠；
-    // - 旧版模糊调课（无 moveId、reason 为「已调至 …」）逐项单列并标注「待核对」，
-    //   避免同日同课程的独立调课被错误合并，也避免误删可能不相关的调入目标。
-    val termCanceledGroups = remember(occurrenceOverrides, term?.id, rules) {
-        val ruleMap = rules.associateBy { it.id }
-        val canceledRows = occurrenceOverrides
-            .filter {
-                it.termId == term?.id &&
-                    it.canceled &&
-                    it.reason?.startsWith("MERGED_INTO:") != true
+    val termCanceledGroups = remember(occurrenceOverrides, term, timelineEvents) {
+        val rows = occurrenceOverrides.filter { it.termId == term?.id }
+        val canceled = timelineEvents.filter { it.status == cn.edu.haut.campus.core.timeline.EventStatus.CANCELLED_TODAY }
+            .map { cn.edu.haut.campus.core.timeline.CourseOccurrenceTimelineMetadata.decode(it) }
+        // 连堂只按投影的成员恢复，同一门课在同一天的独立时段不能一起删除。
+        val stops = rows.filter {
+            it.canceled && it.moveId.isNullOrBlank() && it.reason?.startsWith("MERGED_INTO:") != true
+        }.groupBy { row ->
+            val occurrence = canceled.firstOrNull {
+                it.date == row.date && row.courseRuleId?.let { id -> id in it.mergedRuleIds } == true
             }
-        val movedGroups = canceledRows
-            .filter { !it.moveId.isNullOrBlank() }
-            .groupBy { it.moveId!! }
-            .values
-            .map { rows ->
-                rows.sortedBy { ov ->
-                    ov.courseRuleId?.let { rId -> ruleMap[rId]?.startPeriod } ?: ov.startPeriod ?: 99
-                }
+            if (row.reason?.startsWith("已调至 ") == true) row.id else occurrence?.occurrenceId ?: row.id
+        }.values
+        val moves = rows.filter {
+            !it.moveId.isNullOrBlank() && it.moveRole == OccurrenceOverride.MOVE_ROLE_SOURCE
+        }.groupBy { it.moveId }.values
+        val edits = rows.filter { !it.canceled && it.moveId.isNullOrBlank() && it.courseRuleId != null }.map { main ->
+            listOf(main) + rows.filter {
+                it.date == main.date && it.canceled && it.courseRuleId != null &&
+                    it.reason == "MERGED_INTO:${main.courseRuleId}"
             }
-        val legacyMoveRows = canceledRows
-            .filter { it.moveId.isNullOrBlank() && it.reason?.startsWith("已调至 ") == true }
-            .map { listOf(it) }
-        val plainGroups = canceledRows
-            .filter { it.moveId.isNullOrBlank() && it.reason?.startsWith("已调至 ") != true }
-            .groupBy { ov ->
-                val resolvedCourseId = ov.courseId ?: ov.courseRuleId?.let { ruleMap[it]?.courseId } ?: ov.id
-                ov.date to resolvedCourseId
-            }
-            .values
-            .map { it.sortedBy { ov -> ov.courseRuleId?.let { rId -> ruleMap[rId]?.startPeriod } ?: ov.startPeriod ?: 99 } }
-        (movedGroups + legacyMoveRows + plainGroups)
-            .sortedByDescending { it.first().date }
+        }
+        (stops + moves + edits).sortedByDescending { it.first().date }
     }
     val termCanceledOverrides = remember(termCanceledGroups) {
         termCanceledGroups.map { it.first() }
@@ -486,17 +475,33 @@ private fun TimetableLegacyContent(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
-                    text = "本学期有 ${termCanceledOverrides.size} 节课已设为单日停课",
+                    text = "停课与单次调整 · ${termCanceledOverrides.size} 条",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = "恢复上课 ▸",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = XPeachTheme.readablePrimary
-                )
+                val only = termCanceledGroups.singleOrNull()
+                if (only != null) {
+                    val quickUndo = rememberTimetableWriteLifecycle(
+                        key = "quick-undo",
+                        writeCompletions = state.writeCompletions,
+                        onConsumeCompletion = { onAction(TimetableUiAction.ConsumeWriteCompletion(it)) }
+                    )
+                    CampusTextButton(
+                        label = if (only.first().canceled && only.first().moveId.isNullOrBlank()) "恢复上课" else "撤销本次调整",
+                        enabled = !quickUndo.pending && !restoreWritePending,
+                        onClick = {
+                            val token = quickUndo.begin(TimetableWriteKind.RestoreCanceledGroup)
+                            onAction(TimetableUiAction.RestoreCanceledGroup(term?.id, only, occurrenceOverrides, token))
+                        }
+                    )
+                    quickUndo.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                } else {
+                    Text("查看与撤销 ▸", style = MaterialTheme.typography.labelMedium, color = XPeachTheme.readablePrimary)
+                }
             }
+        }
+        if (!showCanceledCoursesDialog && restoreNotice != null) {
+            Text(restoreNotice, color = MaterialTheme.colorScheme.error)
         }
         if (showUnscheduled) {
             XPeachAlertDialog(
@@ -584,7 +589,7 @@ private fun TimetableLegacyContent(
                 onDismissRequest = { if (!restoreWritePending) showCanceledCoursesDialog = false },
                 title = {
                     Text(
-                        text = "单日停课记录 (${termCanceledOverrides.size})",
+                        text = "停课与单次调整 (${termCanceledOverrides.size})",
                         style = MaterialTheme.typography.titleLarge
                     )
                 },
@@ -595,13 +600,13 @@ private fun TimetableLegacyContent(
                     ) {
                         if (termCanceledOverrides.isEmpty()) {
                             Text(
-                                text = "当前没有已设单日停课的记录",
+                                text = "暂无停课和调整记录",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Text(
-                                text = "点击「恢复上课」可立即恢复该日排课、桌面小组件与课前提醒",
+                                text = "以下为恢复后的时间和教室，其他周保持不变。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -627,6 +632,12 @@ private fun TimetableLegacyContent(
                                 val maxEp = groupRules.maxOfOrNull { it.endPeriod } ?: ov.endPeriod
                                 val c = (ov.courseId ?: r?.courseId)?.let { courseById[it] }
                                 val isMoveGroup = !ov.moveId.isNullOrBlank()
+                                val originalTime = if (term != null && minSp != null && maxEp != null) {
+                                    val map = ScheduleEngine.periodMapForDate(ov.date, term, periodTimes)
+                                    val start = groupRules.minByOrNull { it.startPeriod }?.customStartTime ?: map[minSp]?.startLocalTime
+                                    val end = groupRules.maxByOrNull { it.endPeriod }?.customEndTime ?: map[maxEp]?.endLocalTime
+                                    if (start != null && end != null) "${start.format(PERIOD_TIME_FMT)}–${end.format(PERIOD_TIME_FMT)}" else null
+                                } else null
                                 val isLegacyMove = ov.moveId.isNullOrBlank() &&
                                     ov.reason?.startsWith("已调至 ") == true
                                 XPeachWell(modifier = Modifier.fillMaxWidth()) {
@@ -650,6 +661,7 @@ private fun TimetableLegacyContent(
                                                     if (minSp != null && maxEp != null) {
                                                         append(" · 第${minSp}-${maxEp}节")
                                                     }
+                                                    originalTime?.let { append(" · $it") }
                                                     val roomLabel = r?.rawRoom ?: ov.room
                                                     if (!roomLabel.isNullOrBlank()) {
                                                         append(" · $roomLabel")
@@ -669,7 +681,12 @@ private fun TimetableLegacyContent(
                                             )
                                         }
                                         XPeachFilterPill(
-                                            label = if (restoreWriteLifecycle.pending) "恢复中…" else "恢复上课",
+                                            label = when {
+                                                restoreWriteLifecycle.pending -> "恢复中…"
+                                                isMoveGroup -> "撤销本次调课"
+                                                !ov.canceled -> "撤销本次调整"
+                                                else -> "恢复上课"
+                                            },
                                             selected = true,
                                             compact = true,
                                             modifier = Modifier.alpha(if (restoreWriteLifecycle.pending) 0.58f else 1f),
@@ -1248,7 +1265,7 @@ private fun TimetableLegacyContent(
     }
 
     TimetableEditingDialogs(
-        editingOccurrence = editingOccurrence,
+        editingOccurrence = editingOccurrence?.takeIf { it.ownerTermId == term?.id },
         onEditingOccurrenceDismiss = { editingOccurrence = null },
         editingMasterRule = editingMasterRule,
         onEditingMasterRuleDismiss = { editingMasterRule = null },
@@ -1266,6 +1283,7 @@ private fun TimetableLegacyContent(
         term = term,
         terms = terms,
         examsByTerm = state.examsByTerm,
+        schedule = state,
         courses = courses,
         rules = rules,
         today = today,

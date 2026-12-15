@@ -808,7 +808,7 @@ private fun TodayLegacyContent(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = "${canceledOcc.periodRangeText} · ${canceledOcc.startTime.format(TIME_FMT)}–${canceledOcc.endTime.format(TIME_FMT)} · ${canceledOcc.rawRoom}",
+                                                        text = "${canceledOcc.formatTimeOrPeriodRange(TIME_FMT)} · ${canceledOcc.rawRoom}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 2,
@@ -969,6 +969,7 @@ private fun TodayLegacyContent(
         CourseDetailAndSnoozeDialog(
             detailState = detailState,
             termId = detailTermId,
+            occurrenceOverrides = occurrenceOverrides,
             snoozeOptions = state.snoozeOptions.takeIf { state.snoozeOptionsEventKey == detailEventKey }.orEmpty(),
             actionFeedback = state.courseReminderFeedback.takeIf { state.courseReminderFeedbackEventKey == detailEventKey },
             globalConfig = prefs.reminderConfig,

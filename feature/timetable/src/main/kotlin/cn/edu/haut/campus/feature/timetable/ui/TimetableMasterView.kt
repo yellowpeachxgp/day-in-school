@@ -330,7 +330,7 @@ internal fun RawMasterTimetableView(
                 ) {
                     if (canceledOverridesCount > 0) {
                         XPeachFilterPill(
-                            label = "已停课($canceledOverridesCount)",
+                            label = "单次调整 ($canceledOverridesCount)",
                             selected = false,
                             compact = true,
                             onClick = onOpenCanceledCourses
