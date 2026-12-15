@@ -20,6 +20,7 @@ function checkFlow(source, first, second) {
   const jobs = lines.slice(lines.indexOf('jobs:') + 1);
   assert.deepEqual(jobs.filter(line => /^  \S/.test(line)), ['  ' + first + ':', '  ' + second + ':']);
   assert.match(source, /\npermissions:\n  contents: read\n/);
+  assert.match(source, /archive_branch:\n        description: .*\n        type: string\n        required: true/);
   assert.match(source, /group: android-official-release\n  cancel-in-progress: false/);
   assert.match(source, /github\.ref == 'refs\/heads\/main' && github\.sha == inputs\.android_sha/);
   assert.doesNotMatch(source, /continue-on-error|self-hosted|--clobber|\|\| true|softprops\/action-gh-release/);
@@ -39,6 +40,7 @@ function checkFlow(source, first, second) {
 
 function checkSigning(source) {
   const signing = checkFlow(source, 'build', 'sign-and-stage');
+  assert.match(source, /review_sha256:\n        description: .*\n        type: string\n        required: true/);
   assert.match(source, /cross_reviewed:\n        description: .*D9.*\n        type: boolean\n        required: true\n        default: false/);
   for (const gate of [
     'printVersion', ':core:model:test', ':core:domain:test', ':core:academic-protocols:test',
@@ -74,7 +76,10 @@ test('受控候选与独立放行均只接受手动主线请求', () => {
   checkPublishing(publish);
   const stage = read('tools/android-release/candidate.mjs');
   assert.match(stage, /draft: true, prerelease: false/);
-  assert.match(stage, /requireCrossReview\(JSON\.parse\(process\.env\.RELEASE_INPUTS\)\)/);
+  assert.match(stage, /requireCrossReview\(input\)/);
+  assert.match(stage, /case 'preflight':[\s\S]*?await verifySigningReviews\(meta, meta.reviewSha256, api\)/);
+  assert.match(stage, /async function stage\(\)[\s\S]*?await verifySigningReviews[\s\S]*?await api\('\x2freleases'/);
+  assert.match(read('tools/android-release/release.mjs'), /await verifyAcceptance\(meta, ticket, api\)/);
   assert.doesNotMatch(read('tools/android-release/github.mjs'), /\/approvals|\/environments/);
   assert.doesNotMatch(stage, /draft: false|PATCH|\/git\/refs/);
 });
@@ -85,6 +90,8 @@ test('恢复标签触发、签名包上传、移除旧门禁或引入环境依�
     assert.throws(() => check(flow.replace('on:\n', 'on:\n  push:\n    tags: ["v*"]\n')));
     assert.throws(() => check(flow.replace('    permissions:', '    environment: blocked\n    permissions:')));
   }
+  assert.throws(() => checkSigning(candidate.replace('review_sha256:', 'other_hash:')));
+  assert.throws(() => checkPublishing(publish.replace('archive_branch:', 'other_branch:')));
   assert.throws(() => checkSigning(candidate.replace('lintDebug lintRelease', 'lintDebug')));
   assert.throws(() => checkSigning(candidate.replace('app-release-unsigned.apk', 'app-release.apk')));
   assert.throws(() => checkSigning(candidate.replace('candidate.mjs stage', 'release.mjs publish')));

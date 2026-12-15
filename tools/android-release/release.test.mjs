@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evidenceFiles, verifyManifest } from './assets.mjs';
-import { checkGate } from './github.mjs';
+import { archiveFixture } from './test-archive.mjs';
 import {
   apkName, candidatePath, frozen, packageId, repository, requireCrossReview, requireDigest, requireUpgrade,
   sha256, signingCertificate,
@@ -10,14 +10,14 @@ import { acceptance, promote } from './promotion.mjs';
 
 // 全部使用合成数据与内存中的发行接口，不接触开发机配置、网络、签名文件或真实工作流。
 const android = 'a'.repeat(40);
-const input = { tag_name: 'v1.2.3', android_sha: android, cloud_sha: 'b'.repeat(40) };
+const input = { archive_branch: 'acc/synthetic', tag_name: 'v1.2.3', android_sha: android, cloud_sha: 'b'.repeat(40) };
 const env = {
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: repository,
   GITHUB_SHA: android, GITHUB_RUN_ATTEMPT: '1', RELEASE_INPUTS: JSON.stringify(input),
 };
 const properties = 'VERSION_MAJOR=1\nVERSION_MINOR=2\nVERSION_PATCH=3\nVERSION_BUILD=123\nMIN_SDK=31\nTARGET_SDK=36\n';
 const notes = '## v1.2.3 更新说明\n\n合成用例';
-const meta = frozen(env, android, properties, notes);
+const meta = { ...frozen(env, android, properties, notes), reviewSha256: sha256('合成双审') };
 const name = apkName(meta.tag);
 const files = new Map([
   [name, Buffer.from('模拟已签名文件')], ['LICENSE', Buffer.from('合成许可')],
@@ -77,6 +77,9 @@ test('正式清单覆盖同一 APK、双仓来源、权限、签名、说明、�
   assert.deepEqual(bundle, generate(meta));
   assert.equal(bundle.get('SOURCE_COMMIT.txt').toString(), android + '\n');
   assert.equal(JSON.parse(bundle.get('CANDIDATE.json')).cloud, input.cloud_sha);
+  assert.equal(JSON.parse(bundle.get('CANDIDATE.json')).reviewSha256, meta.reviewSha256);
+  assert.throws(() => generate({ ...meta, reviewSha256: undefined }));
+  assert.notDeepEqual(generate({ ...meta, reviewSha256: sha256('另一份审阅') }).get('SHA256SUMS.txt'), checksums);
   assert.equal(JSON.parse(bundle.get('CANDIDATE.json')).apkSha256, accepted.apk_sha256);
   assert.equal(bundle.get('RELEASE_NOTES.txt').toString(), notes);
   const lines = checksums.toString().trimEnd().split('\n');
@@ -103,21 +106,7 @@ test('签名前必须明确确认两人已交叉审阅，不把缺省值或字�
   requireCrossReview({ cross_reviewed: true });
 });
 
-test('无部署环境也可校验主线，旧标签、提交漂移和失败的持续集成不得放行', async () => {
-  const gate = async ({ head = android, tag = null, result = 'success' }) =>
-    checkGate(meta, async path => {
-      if (path === '/git/ref/heads/main') return { object: { sha: head } };
-      if (path === '/git/ref/tags/' + meta.tag) return tag;
-      assert.ok(path.endsWith('head_sha=' + android));
-      return { workflow_runs: [{ head_sha: android, status: 'completed', conclusion: result }] };
-    }, { GITHUB_RUN_ID: '51' });
-  assert.equal(await gate({}), 51);
-  for (const change of [
-    { head: input.cloud_sha }, { tag: { object: { sha: android } } }, { result: 'cancelled' },
-  ]) await assert.rejects(gate(change));
-});
-
-function fixture() {
+function fixture(assemble) {
   const bot = { login: 'github-actions[bot]' };
   const repo = { full_name: repository };
   const run = {
@@ -125,10 +114,15 @@ function fixture() {
     head_sha: android, head_branch: 'main', repository: repo, head_repository: repo,
     status: 'completed', conclusion: 'success', created_at: new Date().toISOString(),
   };
+  const archive = archiveFixture(meta, { run: 51, draft: 23, apk: accepted.apk_sha256, sums: accepted.sums_sha256 });
+  const candidateFiles = assemble ? assemble(archive.reviewHash()) : files;
+  const sums = sha256(candidateFiles.get('SHA256SUMS.txt'));
+  archive.report.final.sumsSha256 = sums;
+  archive.report.second.sumsSha256 = sums;
   const draft = {
     id: 23, draft: true, prerelease: false, tag_name: meta.tag, target_commitish: android,
     name: meta.title, body: notes, author: bot,
-    assets: [...files].map(([filename, bytes], i) => ({
+    assets: [...candidateFiles].map(([filename, bytes], i) => ({
       id: i + 1, uploader: bot, name: filename, digest: 'sha256:' + sha256(bytes), size: bytes.length, state: 'uploaded',
     })),
   };
@@ -146,22 +140,24 @@ function fixture() {
       if (path === '/actions/runs/51') return structuredClone(run);
       if (path === '/releases/23') return structuredClone(draft);
       if (path === '/git/ref/tags/' + meta.tag) return structuredClone(ref);
-      assert.fail('意外的读操作');
+      return archive.read(path);
     },
     async checkGate(snapshot) {
       assert.equal(snapshot, meta);
     },
     async downloadAsset(asset, anonymous = false) {
       reads.push([asset.name, anonymous]);
-      return files.get(asset.name);
+      return candidateFiles.get(asset.name);
     },
-    async verifyApk(bytes) {
+    async verifyApk(bytes, reviewSha256) {
+      assert.equal(reviewSha256, archive.reviewHash());
       assert.deepEqual(bytes, files.get(name));
-      return files;
+      return assemble ? assemble(reviewSha256) : files;
     },
   };
-  const execute = (overrides = {}) => promote(meta, acceptance({ ...accepted, ...overrides }), handlers);
-  return { run, draft, ref, handlers, writes, reads, execute };
+  const evidence_sha256 = archive.reportHash();
+  const execute = (overrides = {}) => promote(meta, acceptance({ ...accepted, sums_sha256: sums, evidence_sha256, ...overrides }), handlers);
+  return { run, draft, ref, handlers, writes, reads, execute, archive };
 }
 
 test('只新建冻结标签和公开原草稿，逐件读回并匿名重下原 APK', async () => {
@@ -200,7 +196,7 @@ test('候选来源伪造、重跑、失败、附件漂移或签收不符均保�
     await assert.rejects(f.execute());
     assert.deepEqual(f.writes, []);
   }
-  for (const field of ['apk_sha256', 'sums_sha256']) {
+  for (const field of ['apk_sha256', 'sums_sha256', 'evidence_sha256']) {
     const f = fixture();
     await assert.rejects(f.execute({ [field]: sha256('其他版本') }));
     assert.deepEqual(f.writes, []);
@@ -232,4 +228,63 @@ test('公开回读不一致须报告失败，不重复写入、不尝试覆盖',
   f.handlers.downloadAsset = (asset, anonymous) => anonymous ? Buffer.from('公开内容不符') : read(asset);
   await assert.rejects(f.execute(), /摘要/);
   assert.equal(f.writes.length, 2);
+});
+
+test('放行前重读归档，双审、部署或同包证据有误不得写标签', async () => {
+  for (const edit of [
+    a => { a.report.deployment.releaseCommit = android; },
+    a => { a.report.second.apkSha256 = sha256('另一份安装包'); },
+    a => { a.reviews.reviews[0].executor = a.reviews.implementers[0]; },
+  ]) {
+    const f = fixture();
+    edit(f.archive);
+    await assert.rejects(f.execute({ evidence_sha256: f.archive.reportHash() }));
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+test('制品核对期间或建标后签收记录改变即停止，不公开也不覆盖', async () => {
+  for (const afterTag of [false, true]) {
+    const f = fixture();
+    const original = f.handlers.api;
+    let checked = 0;
+    f.handlers.api = async (path, options) => {
+      if (path.includes('/acceptance.json?') && ++checked === (afterTag ? 3 : 2)) {
+        f.archive.report.second.notes = '归档已换版';
+      }
+      return original(path, options);
+    };
+    await assert.rejects(f.execute(), /摘要不匹配/);
+    assert.equal(f.draft.draft, true);
+    assert.equal(f.writes.length, afterTag ? 1 : 0);
+  }
+});
+
+test('归档改成另一份合格双审后，即使重算签收摘要也不能沿用旧包清单', async () => {
+  const previous = { tag: 'v1.2.2', cert: sha256('合成上版证书') };
+  const assemble = reviewSha256 => evidenceFiles({ ...meta, reviewSha256 }, files.get(name), 51,
+    previous, 'Signer #1 certificate SHA-256 digest: ' + previous.cert + '\n', 'android.permission.INTERNET');
+  const valid = fixture(assemble);
+  await valid.execute();
+  assert.equal(valid.writes.length, 2);
+
+  const f = fixture(assemble);
+  f.archive.reviews.reviews[0].notes = '换成另一次复核结论';
+  const { report } = f.archive;
+  report.reviewSha256 = report.final.reviewSha256 = report.second.reviewSha256 = f.archive.reviewHash();
+  await assert.rejects(f.execute({ evidence_sha256: f.archive.reportHash() }), /摘要不匹配/);
+  assert.deepEqual(f.writes, []);
+});
+
+test('建标后最后一次复核发现主线或 Cloud 变化则草稿保持私有', async () => {
+  const f = fixture();
+  const phases = [];
+  f.handlers.checkGate = async (_, { tagged }) => {
+    phases.push(tagged);
+    if (tagged) throw new Error('冻结主线已改变');
+  };
+  await assert.rejects(f.execute(), /冻结主线已改变/);
+  assert.deepEqual(phases, [false, false, true]);
+  assert.deepEqual(f.writes.map(([method]) => method), ['POST']);
+  assert.equal(f.draft.draft, true);
 });

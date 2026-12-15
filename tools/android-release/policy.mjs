@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export const repository = 'yellowpeachxgp/day-in-school';
+export const cloudRepository = repository.split('/')[0] + '/cloud-in-school';
 export const candidatePath = '.github/workflows/android-release-candidate.yml';
 export const packageId = 'cn.edu.haut.campus';
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
@@ -22,8 +23,9 @@ export function frozen(env, head, properties, notes) {
   const input = JSON.parse(env.RELEASE_INPUTS);
   requireThat(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' &&
     env.GITHUB_REPOSITORY === repository && env.GITHUB_RUN_ATTEMPT === '1', '仅接受本仓主线新发起的手动运行');
-  requireThat(commitPattern.test(input.android_sha) && input.android_sha === env.GITHUB_SHA &&
-    input.android_sha === head && commitPattern.test(input.cloud_sha), '成对冻结提交无效或与检出不符');
+  requireThat(typeof input.android_sha === 'string' && commitPattern.test(input.android_sha) &&
+    input.android_sha === env.GITHUB_SHA && input.android_sha === head &&
+    typeof input.cloud_sha === 'string' && commitPattern.test(input.cloud_sha), '成对冻结提交无效或与检出不符');
   const value = key => {
     const lines = properties.split(/\r?\n/).filter(line => line.startsWith(key + '='));
     const number = lines[0]?.slice(key.length + 1);
@@ -35,7 +37,7 @@ export function frozen(env, head, properties, notes) {
   requireThat(versionPattern.test(input.tag_name) && input.tag_name === 'v' + version &&
     notes.startsWith('## ' + input.tag_name + ' ') && notes.trim().includes('\n'), '版本、标签或更新说明不一致');
   return {
-    tag: input.tag_name, android: head, cloud: input.cloud_sha, version, code,
+    archiveBranch: input.archive_branch, tag: input.tag_name, android: head, cloud: input.cloud_sha, version, code,
     min: value('MIN_SDK'), target: value('TARGET_SDK'), notes,
     title: '日在校园 ' + input.tag_name + '（Android 12–16）',
   };
@@ -62,8 +64,12 @@ export function signingCertificate(report) {
   return matches[0][1].toLowerCase();
 }
 
+export function isDigest(value) {
+  return typeof value === 'string' && hashPattern.test(value);
+}
+
 export function requireDigest(actual, expected) {
-  requireThat(hashPattern.test(expected) && actual === expected, '制品或签收摘要不匹配');
+  requireThat(isDigest(expected) && actual === expected, '制品或签收摘要不匹配');
 }
 
 export function requireAssets(release, meta, expected, draft) {

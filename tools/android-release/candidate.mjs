@@ -1,15 +1,18 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assetsFor, checkout, previousRelease, verifyManifest, versionText } from './assets.mjs';
+import { verifySigningReviews } from './evidence.mjs';
 import { api, checkGate } from './github.mjs';
 import { apkName, positiveId, requireAssets, requireCrossReview, requireDigest, requireThat, sha256 } from './policy.mjs';
 
-const meta = checkout();
-requireCrossReview(JSON.parse(process.env.RELEASE_INPUTS));
+const input = JSON.parse(process.env.RELEASE_INPUTS);
+requireCrossReview(input);
+const meta = { ...checkout(), reviewSha256: input.review_sha256 };
 const temp = process.env.RUNNER_TEMP;
 
 async function stage() {
   const runId = await checkGate(meta);
+  const archive = await verifySigningReviews(meta, meta.reviewSha256, api);
   const previous = await previousRelease(meta, temp);
   const files = assetsFor(meta, join(temp, 'signed.apk'), runId, previous);
   // 只建未公开草稿。失败保留现场，不改写、不补传其他草稿或已发布版本。
@@ -34,7 +37,8 @@ async function stage() {
     'Android 提交 ' + meta.android, 'Cloud 提交 ' + meta.cloud,
     'APK SHA-256 ' + sha256(files.get(apkName(meta.tag))),
     '校验清单 SHA-256 ' + sha256(files.get('SHA256SUMS.txt')),
-    '已确认 D9 双人交叉审阅归档。请下载私有草稿并独立核对以上摘要、证书、资源、权限、隐私、新装和覆盖升级。',
+    '双审归档提交 ' + archive + '，归档 SHA-256 ' + meta.reviewSha256,
+    '请下载私有草稿并独立核对以上摘要、证书、资源、权限、隐私、新装和覆盖升级。',
     '待回归、独立复核和国内服务生产核验签收后，方可手动放行同包。提交变化或重建须重新验收。',
   ].join('\n\n') + '\n');
 }
@@ -49,6 +53,7 @@ switch (process.argv[2]) {
     requireDigest(sha256(readFileSync(unsigned)), process.env.UNSIGNED_SHA256);
     verifyManifest(meta, unsigned);
     const previous = await previousRelease(meta, temp);
+    await verifySigningReviews(meta, meta.reviewSha256, api);
     writeFileSync(join(temp, 'previous-cert.sha256'), previous.cert, { flag: 'wx' });
     break;
   }

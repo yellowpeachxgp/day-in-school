@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, downloadAsset } from './github.mjs';
 import {
-  apkName, frozen, packageId, repository, requireDigest, requireThat, requireUpgrade,
+  apkName, frozen, isDigest, packageId, repository, requireDigest, requireThat, requireUpgrade,
   sha256, signingCertificate,
 } from './policy.mjs';
 
@@ -81,7 +81,9 @@ export function evidenceFiles(meta, apk, runId, previous, report, permissions) {
   }
   const licenses = command('tar', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner',
     '--mode=u+rwX,go+rX,go-w', '-czf', '-', 'licenses');
+  requireThat(isDigest(meta.reviewSha256), '缺少双审归档摘要');
   const evidence = {
+    reviewSha256: meta.reviewSha256,
     repository, runId, android: meta.android, cloud: meta.cloud, tag: meta.tag, previous: previous.tag,
     packageId, versionCode: meta.code, minSdk: meta.min, targetSdk: meta.target,
     certificateSha256: cert, apkSha256: sha256(apk),

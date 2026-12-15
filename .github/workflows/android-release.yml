@@ -4,6 +4,10 @@ run-name: 放行正式草稿 ${{ inputs.draft_id }} · ${{ github.sha }}
 on:
   workflow_dispatch:
     inputs:
+      archive_branch:
+        description: '本仓已归档脱敏记录的分支名，按实际提交回读，禁止填写地址'
+        type: string
+        required: true
       tag_name:
         description: '候选对应的新版本标签'
         required: true
@@ -33,7 +37,7 @@ on:
         required: true
         type: string
       evidence_sha256:
-        description: '含 D9 双审、成对提交及同包验收的签收记录 SHA-256，禁止粘贴原文'
+        description: '签收归档 acceptance.json 原始文件的 SHA-256，禁止粘贴原文'
         required: true
         type: string
       cloud_verified:

@@ -1,12 +1,12 @@
+import { verifyAcceptance } from './evidence.mjs';
 import {
-  apkName, candidatePath, positiveId, repository, requireAssets, requireDigest, requireThat, sha256,
+  apkName, candidatePath, isDigest, positiveId, repository, requireAssets, requireDigest, requireThat, sha256,
 } from './policy.mjs';
 
 export function acceptance(input) {
   requireThat(input.accepted === true && input.cloud_verified === true, '缺少同包验收或国内服务生产核验确认');
   const hashes = [input.apk_sha256, input.sums_sha256, input.evidence_sha256];
-  requireThat(new Set(hashes).size === 3 && hashes.every(h => typeof h === 'string' &&
-    /^[a-f0-9]{64}$/.test(h) && !/^([a-f0-9])\1+$/.test(h)), '请输入独立核验的三个有效摘要');
+  requireThat(new Set(hashes).size === 3 && hashes.every(h => isDigest(h) && !/^([a-f0-9])\1+$/.test(h)), '请输入独立核验的三个有效摘要');
   return {
     run: positiveId(input.candidate_run_id), draft: positiveId(input.draft_id),
     apk: input.apk_sha256, sums: input.sums_sha256, evidence: input.evidence_sha256,
@@ -32,11 +32,12 @@ export async function promote(meta, ticket, { api, downloadAsset, checkGate, ver
   const releasePath = '/releases/' + ticket.draft;
   const tagPath = '/git/ref/tags/' + meta.tag;
   const name = apkName(meta.tag);
-  const gate = async () => {
-    await checkGate(meta);
+  const gate = async (tagged = false) => {
+    await checkGate(meta, { tagged });
     requireCandidate(await api('/actions/runs/' + ticket.run), ticket, meta);
+    return verifyAcceptance(meta, ticket, api);
   };
-  await gate();
+  const receipt = await gate();
   const draft = await api(releasePath);
   requireThat(draft.id === ticket.draft && draft.draft === true && draft.tag_name === meta.tag &&
     draft.target_commitish === meta.android, '目标不是指定的未发布草稿');
@@ -44,7 +45,7 @@ export async function promote(meta, ticket, { api, downloadAsset, checkGate, ver
   requireThat(apkAsset && apkAsset.digest === 'sha256:' + ticket.apk, '草稿缺少已验安装包');
   const apk = await downloadAsset(apkAsset);
   requireDigest(sha256(apk), ticket.apk);
-  const files = await verifyApk(apk);
+  const files = await verifyApk(apk, receipt.reviewSha256);
   requireDigest(sha256(files.get('SHA256SUMS.txt')), ticket.sums);
   const assets = requireAssets(draft, meta, files, true);
   for (const [filename, asset] of assets) {
@@ -68,6 +69,7 @@ export async function promote(meta, ticket, { api, downloadAsset, checkGate, ver
     method: 'POST', json: { ref: 'refs/tags/' + meta.tag, sha: meta.android },
   });
   requireTag(ref, meta);
+  await gate(true);
   await recheck(true);
   requireTag(await api(tagPath), meta);
   await api(releasePath, { method: 'PATCH', json: { draft: false, make_latest: 'true' } });
