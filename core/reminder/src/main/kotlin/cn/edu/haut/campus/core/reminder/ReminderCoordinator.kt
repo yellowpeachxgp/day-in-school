@@ -963,13 +963,13 @@ class ReminderCoordinator internal constructor(
 
     suspend fun cancelAllActiveAlarmsAndNotifications() {
         val reminderDao = repository.campusServicesRepository.reminderDao()
-        val activeTasks = reminderDao.getAllActiveTasksSnapshot().map { it.toDomain() }
-        for (task in activeTasks) {
-            alarmScheduler.cancel(task.id, task.generation)
-            ReminderNotificationFactory.cancelNotificationForTask(appContext, task.id)
-        }
-        cancelLiveCourseAlarms()
-        ReminderNotificationFactory.cancelAllNotifications(appContext)
+        requireActive()
+        val activeTasks = reminderDao.getAllActiveTasksSnapshot()
+        for (task in activeTasks) alarmScheduler.cancelForWipe(task.id, task.generation)
+        alarmScheduler.cancelForWipe(LIVE_COURSE_BOUNDARY_TASK_ID, 1)
+        alarmScheduler.cancelForWipe(LiveCourseTicker.TASK_ID, LiveCourseTicker.GENERATION)
+        alarmScheduler.cancelForWipe(MEAL_RECOMMEND_BOUNDARY_TASK_ID, 1)
+        ReminderNotificationFactory.cancelProfileNotifications(appContext, activeTasks.map { it.id })
         reminderDao.cancelAllActiveTasks(
             reason = "WIPED_OR_CANCELLED_ALL",
             nowMs = System.currentTimeMillis()
@@ -1017,11 +1017,11 @@ class ReminderCoordinator internal constructor(
         coordinatorScope.cancel()
         ReminderReconcileWorker.cancelPeriodicAndImmediate(appContext, accountScope)
         reconcileMutex.withLock {
-            repository.campusServicesRepository.reminderDao().getAllActiveTasksSnapshot().forEach { task ->
-                alarmScheduler.cancel(task.id, task.generation)
-            }
+            val tasks = repository.campusServicesRepository.reminderDao().getAllActiveTasksSnapshot()
+            tasks.forEach { task -> alarmScheduler.cancel(task.id, task.generation) }
             cancelLiveCourseAlarms()
-            ReminderNotificationFactory.cancelAllNotifications(appContext)
+            alarmScheduler.cancel(MEAL_RECOMMEND_BOUNDARY_TASK_ID, 1)
+            ReminderNotificationFactory.cancelProfileNotifications(appContext, tasks.map { it.id })
         }
     }
 

@@ -7,6 +7,7 @@ import android.content.Context
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
@@ -293,6 +294,36 @@ class LiveCourseCoordinatorRobolectricTest {
             "live-progress-frequency-10",
             savedIntent(ticks.single()).getStringExtra(AndroidAlarmScheduler.EXTRA_POLICY_REVISION)
         )
+    }
+
+    @Test
+    fun wipeRetriesRejectedAlarmCancellationAndKeepsUnrelatedNotifications() = runBlocking {
+        val fixture = createFixture(LocalTime.of(10, 0), LocalTime.of(11, 30), LocalTime.of(10, 20))
+        fixture.coordinator.reconcileNow("TEST_WIPE", forceRescheduleAlarms = true, now = fixture.now)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val live = checkNotNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
+        manager.notify("other-profile", LIVE_NOTIFICATION_ID, live)
+        val scheduler = AndroidAlarmScheduler(context, AccountBackgroundScope.from(fixture.session))
+        var reject = true
+        val coordinator = createCoordinator(fixture.session, fixture.repository, object : AlarmScheduler by scheduler {
+            override fun cancelForWipe(taskId: String, generation: Int) {
+                if (reject && taskId == LiveCourseTicker.TASK_ID) throw java.io.IOException("合成闹钟撤销失败")
+                scheduler.cancelForWipe(taskId, generation)
+            }
+        })
+        val wiper = fixture.repository.profileDataWiper
+        wiper.onBeforeWipePersonalDataHook = { coordinator.cancelAllActiveAlarmsAndNotifications() }
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertTrue(liveAlarms(ShadowLiveTask.TICK).isNotEmpty())
+        assertNotNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
+
+        reject = false
+        assertTrue(wiper.resumePendingWipe())
+        assertTrue(liveAlarms(ShadowLiveTask.TICK).isEmpty())
+        assertTrue(liveAlarms(ShadowLiveTask.BOUNDARY).isEmpty())
+        assertNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
+        assertTrue(manager.activeNotifications.any { it.tag == "other-profile" && it.id == LIVE_NOTIFICATION_ID })
     }
 
     private suspend fun createFixture(
