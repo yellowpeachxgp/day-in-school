@@ -21,6 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
+import cn.edu.haut.campus.core.campusservices.XiaomiAccountSecureVault
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -321,7 +323,7 @@ class ParcelHubW005c2CharacterizationTest {
     }
 
     @Test
-    fun w005c2_xiaomi_web_login_persists_account_and_source_connection_locally() = runBlocking {
+    fun w005c2_unlicensed_login_cannot_replace_or_reactivate_legacy_connections() = runBlocking {
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         val blankToken = repo.parcelHubRepository.saveXiaomiAccountFromWebLogin(
             token = " ",
@@ -337,14 +339,34 @@ class ParcelHubW005c2CharacterizationTest {
             accountId = " 123456789 ",
             detectedPhones = listOf("13800000000", "not-a-phone", "13800000000")
         )
-        val saved = savedResult.getOrThrow()
-        assertEquals("xiaomi_123456789", saved.id)
-        assertEquals("123456789", saved.cUserId)
-        assertEquals("123456789", saved.accountId)
-        assertEquals(listOf("13800000000"), saved.phones)
-        assertTrue(saved.enabled)
-        assertEquals(saved.id, repo.parcelHubRepository.getXiaomiAccounts().single().id)
-        assertEquals(listOf("13800000000"), repo.parcelHubRepository.getXiaomiAccounts().single().phones)
+        assertTrue(savedResult.exceptionOrNull() is SecurityException)
+        assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
+        assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
+
+        // 直接预置旧版隔离数据。生产登录不能为测试放开，历史账号只允许在本机移除。
+        val saved = XiaomiAccountCredential(
+            id = "xiaomi_legacy", label = "历史账号", token = "dummy",
+            cUserId = "legacy", accountId = "legacy", phones = listOf("13800000000")
+        )
+        val vault = XiaomiAccountSecureVault(RuntimeEnvironment.getApplication(), scopeId = repo.profileId)
+        vault.saveAccounts(listOf(saved))
+        parcelDao.upsertParcelSourceConnection(
+            ParcelSourceConnectionEntity(saved.id, "parcel.xiaomi.personal-assistant",
+                "${saved.label} · ${saved.maskedPhonesSummary}", "PRODUCTION_ENABLED", "ACTIVE", 1L)
+        )
+        val local = repo.parcelHubRepository.getXiaomiAccounts().single()
+        assertFalse(local.enabled)
+        assertTrue(local.token.isEmpty())
+        val source = repo.parcelHubRepository.parcelSourceConnectionsFlow.first().single()
+        assertEquals("RESEARCH_SANDBOX_ONLY", source.authorityStatus)
+        assertEquals("DISABLED", source.status)
+        val parcels = repo.parcelHubRepository
+        assertTrue(parcels.syncXiaomiExpressPackages().exceptionOrNull() is SecurityException)
+        assertTrue(parcels.addXiaomiPhoneDirectly(saved.id, "13900000000").exceptionOrNull() is SecurityException)
+        assertTrue(parcels.unbindXiaomiPhone(saved.id, saved.phones.single()).exceptionOrNull() is SecurityException)
+        assertTrue(parcels.sendXiaomiPhoneVerificationCode(saved.id, saved.phones.single()).exceptionOrNull() is SecurityException)
+        assertEquals(saved.phones, vault.readAccounts().single().phones)
+        assertTrue(parcelDao.getParcelItemsSnapshot().isEmpty())
 
         val connection = parcelDao.observeParcelSourceConnections().first().single()
         assertEquals(saved.id, connection.id)

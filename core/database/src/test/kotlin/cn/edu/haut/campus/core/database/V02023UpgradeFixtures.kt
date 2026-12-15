@@ -824,6 +824,15 @@ internal fun seedV02023FullFidelityDatabase(
         put("updatedAtEpochMillis", 1_763_200_000_000L)
     }
 
+    insertRow("parcel_source_connections") {
+        put("id", "parcel_conn_legacy")
+        put("providerId", "parcel.xiaomi.personal-assistant")
+        put("accountAlias", "合成旧连接")
+        put("authorityStatus", "PRODUCTION_ENABLED")
+        put("status", "ACTIVE")
+        put("updatedAtEpochMillis", 1_763_200_000_000L)
+    }
+
     // 28. 已安装扩展插件（避开启动清理的旧示例插件 ID）
     insertRow("installed_extension_plugins") {
         put("pluginId", "cn.edu.haut.plugin.schedule_helper")
@@ -990,8 +999,19 @@ internal suspend fun assertV02023DomainDataPreserved(database: HautDatabase) {
     assertEquals(2, plans.size)
     assertEquals(3, plans.single { it.id == "plan_cloud_armed" }.remainingDays)
     assertEquals("booking_ext_20261116", plans.single { it.id == "plan_local_confirmed" }.externalBookingId)
-    assertEquals(2, cloudDao.getParcelItemsSnapshot().size)
-    assertEquals(1, cloudDao.observeParcelSourceConnections().first().size)
+    val parcels = cloudDao.getParcelItemsSnapshot().associateBy { it.id }
+    assertEquals(2, parcels.size)
+    val ready = parcels.getValue("parcel_ready_01")
+    assertEquals("12-3-4501", ready.pickupCode)
+    assertTrue(ready.isPendingPickup())
+    assertTrue(parcels.getValue("parcel_transit_02").isInTransitUi())
+    val sources = cloudDao.observeParcelSourceConnections()
+    val effective = sources.withCurrentParcelPermissions().first().associateBy { it.id }
+    assertEquals(2, effective.size)
+    assertEquals("parcel.notification-parser", effective.getValue("parcel_conn_manual").providerId)
+    assertEquals("MANUAL_IMPORT_ONLY", effective.getValue("parcel_conn_manual").authorityStatus)
+    assertEquals("DISABLED", effective.getValue("parcel_conn_legacy").status)
+    assertEquals("ACTIVE", sources.first().single { it.id == "parcel_conn_legacy" }.status)
     assertEquals(1, cloudDao.getInstalledExtensionPluginsSnapshot().size)
 }
 
