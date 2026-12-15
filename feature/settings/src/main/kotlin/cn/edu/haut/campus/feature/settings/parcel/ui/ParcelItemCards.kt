@@ -30,6 +30,7 @@ import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
+import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
@@ -273,7 +274,7 @@ internal fun ParcelItemCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     pickupInfo(Modifier.fillMaxWidth())
-                    if (statusEnum != ParcelLifecycleStatus.PICKED_UP) {
+                    if (item.isPendingPickup()) {
                         pickedBtn(Modifier.fillMaxWidth())
                     }
                 }
@@ -288,7 +289,7 @@ internal fun ParcelItemCard(
                             .weight(1f)
                             .padding(end = SpacingTokens.Md)
                     )
-                    if (statusEnum != ParcelLifecycleStatus.PICKED_UP) {
+                    if (item.isPendingPickup()) {
                         pickedBtn(Modifier)
                     }
                 }
