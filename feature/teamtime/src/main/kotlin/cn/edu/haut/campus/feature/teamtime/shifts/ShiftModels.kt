@@ -156,4 +156,19 @@ internal data class ShiftBoard(
     }
 }
 
+// 云端读取开放周时会按读取时刻重新计算过期与交接事件。只在比较时忽略这些系统事件的时刻。
+private val reconciledActions = setOf("VOID", "VACATE", "RESET_REVIEW", "DEPART", "PROMOTE")
+
+internal fun ShiftBoard.sameForAction(other: ShiftBoard): Boolean {
+    val shown = week ?: return this == other
+    val live = other.week ?: return false
+    if (shown.status != "OPEN" || shown.history.size != live.history.size) return this == other
+    if (copy(week = shown.copy(history = live.history)) != other) return false
+    return shown.history.indices.all { index ->
+        val a = shown.history[index]
+        val b = live.history[index]
+        if (a.actor == null && a.action in reconciledActions) a.copy(at = b.at) == b else a == b
+    }
+}
+
 internal data class ShiftOption(val action: ShiftAction, val resource: String = "", val reviewSlot: String? = null)

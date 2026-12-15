@@ -79,6 +79,57 @@ class ShiftControllerTest {
     }
 
     @Test
+    fun 过期申请重复读取只改变系统时间仍可按所见版本周结() = runTest {
+        val api = Fake()
+        val admin = f.board(f.manager)
+        val expired = Audit(f.after, null, "VOID", f.leave.id, "待核对", "已失效", null)
+        val week = checkNotNull(admin.week).copy(
+            requests = listOf(f.leave.copy(status = "VOID")), history = listOf(expired),
+        )
+        val shown = admin.copy(week = week)
+        api.board = shown
+        val controller = ShiftController(this, { api }, Clock.fixed(f.after, beijing))
+        controller.refresh()
+        advanceUntilIdle()
+        val draft = ShiftDraft.open(shown, ShiftOption(ShiftAction.CLOSE)).copy(reason = "已核实")
+        api.board = shown.copy(week = week.copy(history = listOf(expired.copy(at = f.after.plusSeconds(1)))))
+        controller.recheck()
+        advanceUntilIdle()
+        assertEquals(shown, controller.state.value.board)
+        controller.submit(draft, shown)
+        advanceUntilIdle()
+        assertEquals(ShiftAction.CLOSE, api.calls.single().option.action)
+        assertEquals(week.version, api.calls.single().version)
+    }
+
+    @Test
+    fun 周结仍拒绝同版本业务变化和人工审计变化() = runTest {
+        val admin = f.board(f.manager)
+        val expired = Audit(f.after, null, "VOID", f.leave.id, "待核对", "已失效", null)
+        val manual = expired.copy(action = "ATTENDANCE", actor = f.leader)
+        val week = checkNotNull(admin.week).copy(history = listOf(expired, manual))
+        val shown = admin.copy(week = week)
+        val draft = ShiftDraft.open(shown, ShiftOption(ShiftAction.CLOSE)).copy(reason = "已核实")
+        for (changed in listOf(
+            week.copy(version = week.version + 1),
+            week.copy(totals = listOf(f.totals.copy(pending = 0))),
+            week.copy(records = listOf(f.record.copy(mark = "EXEMPT"))),
+            week.copy(history = listOf(expired.copy(after = "已通过"), manual)),
+            week.copy(history = listOf(expired, manual.copy(at = f.after.plusSeconds(1)))),
+        )) {
+            val api = Fake().apply { board = shown }
+            val controller = ShiftController(this, { api }, Clock.fixed(f.after, beijing))
+            controller.refresh()
+            advanceUntilIdle()
+            api.board = shown.copy(week = changed)
+            controller.submit(draft, shown)
+            advanceUntilIdle()
+            assertTrue(api.calls.isEmpty())
+            assertEquals(changed, controller.state.value.board?.week)
+        }
+    }
+
+    @Test
     fun 发生版本冲突后先回读且不自动再写() = runTest {
         val api = Fake()
         val controller = ShiftController(this, { api }, clock)
