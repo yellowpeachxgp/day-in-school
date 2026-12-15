@@ -37,7 +37,10 @@ object BackupCenterPreviewFixtures {
             }
             add(RestoreRowPreview(BackupRowKey("courses", "新课程"), RestoreRowDifference.NEW))
             repeat(36) {
-                add(RestoreRowPreview(BackupRowKey("personal_events", "日程-$it"), RestoreRowDifference.SAME))
+                add(RestoreRowPreview(
+                    BackupRowKey("personal_events", "日程-$it"), RestoreRowDifference.SAME,
+                    generatedColumns = setOf("provenanceJson")
+                ))
             }
         },
         formatVersion = 1,

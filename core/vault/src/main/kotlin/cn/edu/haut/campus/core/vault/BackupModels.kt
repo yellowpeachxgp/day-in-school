@@ -166,7 +166,9 @@ data class RestoreReport(
     val keptExistingRows: Int,
     val removedRows: Int,
     val journaledEntities: Int,
-    val searchIndexedDocuments: Int
+    val searchIndexedDocuments: Int,
+    /** 可移植字段相同、仅重置本机生成列的行，和 unchangedRows 互斥。 */
+    val resetOnlyRows: Int = 0
 )
 
 /** MASTER_PLAN §6.2 的备份服务边界；实现必须保证错误路径不发生任何部分写入。 */
