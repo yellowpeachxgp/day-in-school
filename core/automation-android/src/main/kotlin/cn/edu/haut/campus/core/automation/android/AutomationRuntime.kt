@@ -8,7 +8,6 @@ import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.BuiltinActionExecutors
 import cn.edu.haut.campus.core.automation.BuiltinConditionEvaluators
 import cn.edu.haut.campus.core.automation.BuiltinTriggerPlanner
-import cn.edu.haut.campus.core.automation.CommuteDurationPort
 import cn.edu.haut.campus.core.automation.DataFreshnessPort
 import cn.edu.haut.campus.core.automation.DefaultAutomationEngine
 import cn.edu.haut.campus.core.automation.FocusStatePort
@@ -56,7 +55,7 @@ data class AutomationWakeSummary(
 )
 
 /** 当前账号的自动化运行时组合根：Room store、纯 JVM 引擎、内置 SPI、批量调度与 outbox 消费。 */
-class AutomationRuntime private constructor(
+class AutomationRuntime internal constructor(
     private val appContext: Context,
     private val session: ActiveSession,
     private val homeRefreshPort: HomeRefreshActionPort?,
@@ -66,7 +65,7 @@ class AutomationRuntime private constructor(
     private val database: HautDatabase = repository.automationDatabase
     val scope: SchoolAccountScope = repository.automationScope
 
-    private val ruleStore = RoomAutomationRuleStore(database, scope)
+    private val ruleStore = RoomAutomationRuleStore(database, scope, clock::instant)
     private val runStore = RoomAutomationRunStore(database)
     private val dedupeStore = RoomAutomationDedupeStore(database)
     private val checkpointStore = RoomAutomationActionCheckpointStore(database)
@@ -113,7 +112,10 @@ class AutomationRuntime private constructor(
             zoneProvider = zoneProvider,
             campusPresencePort = geofenceMonitor,
             focusStatePort = RepositoryFocusStatePort(repository),
-            commuteDurationPort = InsufficientEvidenceCommuteDurationPort,
+            commuteDurationPort = null,
+            courseCampusPort = RepositoryCourseCampusPort(scope, repository.timetableRepository.buildingsFlow) {
+                repository.campusServicesRepository.preferencesFlow.first().selectedCampusId
+            },
             dataFreshnessPort = RepositoryDataFreshnessPort(repository),
             weatherProvider = weatherProvider,
             weatherLocationPort = weatherLocationPort,
@@ -248,6 +250,8 @@ class AutomationRuntime private constructor(
             .sortedBy { it.second.fireAt }
     }
 
+    internal fun close() = outbox.close()
+
     private fun accountScope(): AccountBackgroundScope = AccountBackgroundScope.from(session)
 
     companion object {
@@ -280,7 +284,7 @@ class AutomationRuntime private constructor(
             AutomationRuntimeCoordinator.cancelAll(context.applicationContext, AccountBackgroundScope.from(old.session))
             AutomationAlarmScheduler.cancel(context.applicationContext, AccountBackgroundScope.from(old.session))
             // Runtime 独占一个 outbox 门面；账号切换时必须摘除强引用 observer，避免被长寿命数据库 tracker 钉住。
-            old.outbox.close()
+            old.close()
         }
     }
 }
@@ -290,15 +294,6 @@ private class RepositoryFocusStatePort(
 ) : FocusStatePort {
     override suspend fun isFocusActive(scope: SchoolAccountScope, now: Instant): Boolean =
         repository.campusServicesRepository.activeFocusSessionFlow.first() != null
-}
-
-private object InsufficientEvidenceCommuteDurationPort : CommuteDurationPort {
-    override suspend fun estimateMinutes(
-        scope: SchoolAccountScope,
-        fromCampus: cn.edu.haut.campus.core.model.CampusId?,
-        toCampus: cn.edu.haut.campus.core.model.CampusId?,
-        at: Instant
-    ): Int? = if (fromCampus != null && fromCampus == toCampus) 0 else null
 }
 
 private class RepositoryDataFreshnessPort(

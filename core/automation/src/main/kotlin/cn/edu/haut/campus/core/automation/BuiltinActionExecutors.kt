@@ -45,7 +45,15 @@ class LocalNotificationActionExecutor(
     override suspend fun execute(spec: ActionSpec, ctx: RunContext): ActionOutcome {
         val actionKey = requireNotNull(ctx.actionExecutionKey) { "通知动作缺少稳定 actionExecutionKey" }
         val title = spec.config.str("title").orEmpty()
-        val body = spec.config.str("body").orEmpty()
+        val body = if (ctx.rule.templateId == BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE) {
+            val minutes = ctx.rule.conditions.firstOrNull { it.type == BuiltinAutomationTypes.CONDITION_COMMUTE_TIME }
+                ?.config?.obj("travelMinutes")?.intOrNull()
+            val remaining = ctx.validUntil?.let { java.time.Duration.between(ctx.now, it).toMinutes() }
+            if (minutes != null && remaining != null) {
+                "距上课约 $remaining 分钟，跨校单程约 $minutes 分钟。" +
+                    if (remaining <= minutes) "时间较紧，请尽快确认路线。" else "建议在 ${remaining - minutes} 分钟内出发。"
+            } else spec.config.str("body").orEmpty()
+        } else spec.config.str("body").orEmpty()
         val posted = port?.post(
             scope = ctx.scope,
             actionExecutionKey = actionKey,
@@ -144,7 +152,9 @@ class RefreshHomeActionExecutor(
 ) : ActionExecutor {
     override val type: String = BuiltinAutomationTypes.ACTION_REFRESH_HOME
     override val risk: ActionRisk = ActionRisk.LOCAL_SILENT
-    override val configSchema: JsonSchema = JsonSchema.EMPTY_OBJECT
+    override val configSchema: JsonSchema = JsonSchema.parse(
+        """{"type":"object","additionalProperties":false,"properties":{"requested":{"type":"boolean"}}}"""
+    )
 
     override suspend fun execute(spec: ActionSpec, ctx: RunContext): ActionOutcome {
         val refreshed = port?.refresh(ctx.scope, "automation:" + ctx.rule.id) == true

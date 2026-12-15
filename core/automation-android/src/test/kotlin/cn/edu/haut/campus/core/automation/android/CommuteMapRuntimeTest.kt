@@ -1,0 +1,99 @@
+package cn.edu.haut.campus.core.automation.android
+
+import android.app.Application
+import android.app.NotificationManager
+import cn.edu.haut.campus.core.automation.ActionOutcomeStatus
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
+import cn.edu.haut.campus.core.automation.RunStatus
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.CourseEntity
+import cn.edu.haut.campus.core.database.CourseScheduleRuleEntity
+import cn.edu.haut.campus.core.database.ImportAuditEntity
+import cn.edu.haut.campus.core.database.TermEntity
+import cn.edu.haut.campus.core.database.automationDatabase
+import cn.edu.haut.campus.core.database.automationScope
+import cn.edu.haut.campus.core.model.json.JsonValue
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** 实际课表、楼宇目录、闹钟唤醒入口和系统通知贯通。仅替换时钟，不提供路线或通勤时长桩。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class CommuteMapRuntimeTest {
+    private class WakeClock(var value: Instant) : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId): Clock = Clock.fixed(value, zone)
+        override fun instant(): Instant = value
+    }
+
+    @Test
+    fun realBuildingAndConfiguredDurationTriggerExactlyOnceAcrossRepeatedWakes() = runBlocking(Dispatchers.IO) {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val database = session.repository.automationDatabase
+        val scope = session.repository.automationScope
+        val dao = database.campusDao()
+        val clock = WakeClock(Instant.parse("2026-03-01T22:55:00Z"))
+        val term = "map-commute-term"
+        dao.upsertTerms(listOf(TermEntity(term, "2025-2026", 2, "2026-03-02", 1, 16, "automation-times", true)))
+        dao.setCurrentTerm(term)
+        dao.insertImportAudit(ImportAuditEntity("audit", term, "MANUAL", clock.millis(), 1, 0, "导入成功"))
+        dao.upsertCourse(CourseEntity("course-1", null, "通勤回归课", null, 0xFF053968, null, "MANUAL", true, null))
+        val course = CourseScheduleRuleEntity(
+            "schedule-1", "course-1", term, 1, 1, 2, "1,2", "教学楼", "b_ss_gate_east", "08:00", "09:30", true
+        )
+        val runtime = AutomationRuntime(context, session, null, clock)
+        val template = requireNotNull(BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE))
+        val initial = template.instantiate(scope).copy(enabled = true)
+        val rule = initial.copy(conditions = initial.conditions.map { spec ->
+            if (spec.type != BuiltinAutomationTypes.CONDITION_COMMUTE_TIME) spec
+            else spec.copy(config = JsonValue.Obj(spec.config.fields + ("travelMinutes" to JsonValue.Num("35"))))
+        })
+        try {
+            val catalog = session.repository.timetableRepository.buildingsFlow.first()
+            val same = catalog.first { it.campusId == "lianhuajie" || it.campusId == "haut-lianhuajie" }
+            for (id in listOf(null, "unknown-building", same.id)) {
+                dao.upsertRules(listOf(course.copy(buildingId = id)))
+                assertEquals(RunStatus.CONDITIONS_NOT_MET, runtime.dryRun(rule).status)
+            }
+            dao.upsertRules(listOf(course))
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, runtime.dryRun(initial).status)
+            assertEquals(RunStatus.WOULD_EXECUTE, runtime.dryRun(rule).status)
+
+            runtime.upsertRule(rule)
+            assertTrue(runtime.engine.runs(rule.id).first().isEmpty())
+            clock.value = Instant.parse("2026-03-01T23:01:00Z")
+            runtime.processWake("alarm")
+            runtime.processWake("repeat")
+            val result = runtime.engine.runs(rule.id).first().single()
+            assertEquals(result.statusReason, RunStatus.EXECUTED, result.status)
+            assertTrue(result.evaluations.flatMap { it.evidence }.any {
+                it.source == "commute-estimate" && "35 分钟" in it.detail
+            })
+            assertEquals(BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION, result.outcomes.single().actionType)
+            assertEquals(ActionOutcomeStatus.SUCCESS, result.outcomes.single().status)
+            val manager = checkNotNull(context.getSystemService(NotificationManager::class.java))
+            val notice = manager.activeNotifications.single {
+                it.notification.extras.getCharSequence("android.title")?.toString() == "跨校区通勤提醒"
+            }
+            val text = notice.notification.extras.getCharSequence("android.text").toString()
+            assertTrue("跨校单程约 35 分钟" in text)
+            assertTrue("24 分钟内出发" in text)
+        } finally {
+            runtime.close()
+        }
+    }
+}
