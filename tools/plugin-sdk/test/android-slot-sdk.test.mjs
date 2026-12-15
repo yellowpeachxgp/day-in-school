@@ -5,6 +5,17 @@ import { androidSlots, buildAndroidTemplate, simulateAndroidAction } from "../an
 
 const bindings = JSON.parse(readFileSync(new URL("host-bindings.json", import.meta.url), "utf8"));
 
+test("默认模板和可见路由均按次复制", () => {
+  const example = buildAndroidTemplate("org.example.other");
+  example.manifestDraft.permissions.push("network.request");
+  example.artifacts["assets/service.txt"] = "";
+  androidSlots()[0].routes.push("home.today");
+  assert.equal(buildAndroidTemplate().manifestDraft.plugin_id, "org.example.campus-help");
+  assert.deepEqual(buildAndroidTemplate().manifestDraft.permissions, ["ui.slot.render"]);
+  assert.ok(buildAndroidTemplate().artifacts["assets/service.txt"]);
+  assert.ok(!androidSlots()[0].routes.includes("home.today"));
+});
+
 test("六个槽位和正式页面提供的回调完全一致", () => {
   assert.deepEqual(Object.fromEntries(androidSlots().map(row => [row.id, row.routes])), bindings);
   assert.deepEqual(androidSlots().filter(row => row.requires_binding).map(row => row.id), ["library.actions"]);

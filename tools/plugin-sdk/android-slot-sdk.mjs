@@ -1,15 +1,11 @@
 // 开发工具适配层。只消费已经验签和授权的快照，不安装、不执行、不返回文件内容。
-import { readFileSync } from "node:fs";
+import { matrix, template } from "./android-assets.mjs";
 
-const read = relative => readFileSync(new URL(relative, import.meta.url), "utf8");
-const matrix = JSON.parse(read("../../core/ui-runtime/src/main/resources/cis-plugin-sdk/android-slot-matrix.json"));
-
-// 供 init 使用，与签名安装回归直接读取同一组示例文件。
+// 供 init 使用。每次创建独立草稿，避免开发工具修改下一次生成结果。
 export function buildAndroidTemplate(pluginId = "org.example.campus-help") {
-  const { entry_artifacts, ...manifestDraft } = JSON.parse(read("./campus-service/manifest.json"));
-  manifestDraft.plugin_id = pluginId;
-  const artifacts = Object.fromEntries(entry_artifacts.map(({ path }) => [path, read("./campus-service/" + path)]));
-  return { manifestDraft, artifacts };
+  const copy = structuredClone(template);
+  copy.manifestDraft.plugin_id = pluginId;
+  return copy;
 }
 
 export function androidSlots() {
