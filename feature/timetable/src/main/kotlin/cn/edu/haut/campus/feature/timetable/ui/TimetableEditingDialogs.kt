@@ -45,6 +45,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCoursePalette
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
@@ -66,6 +68,7 @@ import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
+import cn.edu.haut.campus.feature.timetable.LocalTimetableCourseSpace
 import cn.edu.haut.campus.feature.timetable.R
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiState
@@ -299,6 +302,7 @@ internal fun TimetableEditingDialogs(
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall
                     )
+                    CourseSpaceAction(occToEdit.courseId, ownerTermId, enabled = !writePending)
                     singleDateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     writeLifecycle.errorMessage?.let { message ->
                         Text(
@@ -686,6 +690,7 @@ internal fun TimetableEditingDialogs(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                 ) {
+                    CourseSpaceAction(masterRuleToEdit.courseId, masterRuleToEdit.termId, enabled = !writePending)
                     OutlinedTextField(
                         value = editedName,
                         onValueChange = { editedName = it },
@@ -1314,5 +1319,26 @@ internal fun TimetableEditingDialogs(
                 )
             }
         )
+    }
+}
+
+/** 在详情上层打开，保留本次查看的周次、原始课次和未提交的编辑内容。 */
+@Composable
+private fun CourseSpaceAction(courseId: String, termId: String, enabled: Boolean) {
+    val content = LocalTimetableCourseSpace.current ?: return
+    var open by remember(courseId, termId) { mutableStateOf(false) }
+    CampusOutlinedButton(
+        label = "课程空间",
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("timetable-course-space"),
+        onClick = { open = true }
+    )
+    if (open) {
+        Dialog(
+            onDismissRequest = { open = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        ) {
+            content(courseId, termId) { open = false }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.search
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +101,8 @@ fun GlobalSearchRoute(
         }
     }
 
+    // 搜索结果切到课程页时暂时离开组合，返回后恢复原来的滚动位置。
+    val listState = rememberLazyListState()
     val target = material
     val selected = course
     if (selected != null && courseSpace != null) {
@@ -124,7 +127,12 @@ fun GlobalSearchRoute(
             notice = null,
             errorMessage = null,
         )
-        GlobalSearchScreen(state = visible, onAction = viewModel::dispatch)
+        GlobalSearchScreen(
+            state = visible,
+            onAction = viewModel::dispatch,
+            courseSpaceAvailable = courseSpace != null,
+            listState = listState
+        )
         if (target != null && original != null) {
             original(target, state.query) { material = null }
         }

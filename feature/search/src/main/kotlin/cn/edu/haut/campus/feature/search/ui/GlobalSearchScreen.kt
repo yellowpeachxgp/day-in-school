@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -68,6 +70,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.feature.search.R
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
@@ -82,6 +85,17 @@ import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
 fun GlobalSearchScreen(
     state: GlobalSearchUiState,
     onAction: (GlobalSearchUiAction) -> Unit,
+) {
+    GlobalSearchScreen(state, onAction, courseSpaceAvailable = false, listState = rememberLazyListState())
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GlobalSearchScreen(
+    state: GlobalSearchUiState,
+    onAction: (GlobalSearchUiAction) -> Unit,
+    courseSpaceAvailable: Boolean,
+    listState: LazyListState,
 ) {
     Column(
         modifier = Modifier
@@ -123,6 +137,7 @@ fun GlobalSearchScreen(
             },
         )
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -140,7 +155,7 @@ fun GlobalSearchScreen(
                     onValueChange = { onAction(GlobalSearchUiAction.QueryChanged(it)) },
                     placeholder = stringResource(R.string.search_query_placeholder),
                     onSearch = { onAction(GlobalSearchUiAction.SearchSubmitted) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("search-query-input"),
                 )
             }
             item(key = "filters") { FilterSection(state = state, onAction = onAction) }
@@ -212,7 +227,7 @@ fun GlobalSearchScreen(
                         ),
                     )
                 }
-                else -> resultsSection(state = state, onAction = onAction)
+                else -> resultsSection(state, onAction, courseSpaceAvailable)
             }
             item(key = "privacy-footer") {
                 Text(
@@ -269,6 +284,7 @@ private fun FilterSection(
                         label = filter.label,
                         selected = state.typeFilter == filter,
                         onClick = { onAction(GlobalSearchUiAction.TypeFilterSelected(filter)) },
+                        modifier = Modifier.testTag("search-type-" + filter.name),
                         compact = false,
                     )
                 }
@@ -278,7 +294,7 @@ private fun FilterSection(
                 onValueChange = { onAction(GlobalSearchUiAction.TermInputChanged(it)) },
                 label = { Text(stringResource(R.string.search_filter_term_label)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("search-term-input"),
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -305,6 +321,7 @@ private fun FilterSection(
 private fun LazyListScope.resultsSection(
     state: GlobalSearchUiState,
     onAction: (GlobalSearchUiAction) -> Unit,
+    courseSpaceAvailable: Boolean,
 ) {
     when (state.status) {
         GlobalSearchStatus.PARTIAL -> item(key = "state-banner-partial") {
@@ -357,7 +374,8 @@ private fun LazyListScope.resultsSection(
     }
 
     items(state.results, key = { it.key }) { hit ->
-        SearchHitCard(hit = hit, onAction = onAction)
+        val label = if (courseSpaceAvailable && hit.ref.type == EntityType.COURSE) "打开课程空间" else hit.destination.label
+        SearchHitCard(hit = hit, onAction = onAction, locateLabel = label)
     }
 
     if (state.nextOffset != null) {
@@ -439,9 +457,10 @@ private fun ResultCountHeader(
 private fun SearchHitCard(
     hit: GlobalSearchHitUi,
     onAction: (GlobalSearchUiAction) -> Unit,
+    locateLabel: String,
 ) {
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
-    val locateCd = stringResource(R.string.search_hit_locate_action_cd, hit.destination.label, hit.title)
+    val locateCd = stringResource(R.string.search_hit_locate_action_cd, locateLabel, hit.title)
     val historyLabel = stringResource(R.string.search_hit_history_action)
     val historyCd = stringResource(R.string.search_hit_history_action_cd, hit.title)
 
@@ -545,7 +564,7 @@ private fun SearchHitCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     CampusTonalButton(
-                        label = hit.destination.label,
+                        label = locateLabel,
                         onClick = { onAction(GlobalSearchUiAction.ResultLocateClicked(hit)) },
                         enabled = hit.canNavigate,
                         leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -567,7 +586,7 @@ private fun SearchHitCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CampusTonalButton(
-                        label = hit.destination.label,
+                        label = locateLabel,
                         onClick = { onAction(GlobalSearchUiAction.ResultLocateClicked(hit)) },
                         enabled = hit.canNavigate,
                         contentDescription = locateCd,

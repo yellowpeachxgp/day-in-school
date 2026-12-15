@@ -68,6 +68,8 @@ import cn.edu.haut.campus.feature.inbox.InboxRoute
 import cn.edu.haut.campus.feature.map.CampusMapScreen
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
+import cn.edu.haut.campus.feature.knowledge.CourseOriginalRoute
+import cn.edu.haut.campus.feature.knowledge.CourseSpaceRoute
 import cn.edu.haut.campus.feature.search.GlobalSearchRoute
 import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
 import cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxRoute
@@ -686,8 +688,22 @@ fun HautCampusRootApp(
                     initialInputs = searchReturn?.second ?: GlobalSearchInputs(),
                     hideGradeScores = prefs.gpaPrivacyShieldEnabled,
                     onLeaveForHost = { inputs -> searchReturn = (searchReturn?.first ?: currentTab) to inputs },
+                    courseSpace = { courseId, termId, back ->
+                        CourseSpaceRoute(activeSession, courseId, termId, onBack = back)
+                    },
+                    original = { hit, query, back ->
+                        CourseOriginalRoute(
+                            activeSession = activeSession,
+                            materialId = hit.materialId,
+                            pageIndex = hit.pageIndex,
+                            courseId = hit.courseId,
+                            termId = hit.termId,
+                            searchText = query,
+                            onBack = back
+                        )
+                    },
                     onNavigateToTimetable = { _ ->
-                        // 课表尚无公开行级高亮接缝；先做宿主级定位，不把稳定 courseId 假装成已高亮。
+                        // 单次课的标识不能当作课程标识，仍由课表承接。
                         overlayScreen = null
                         currentTab = PrimaryBottomTab.TIMETABLE
                     },
@@ -808,15 +824,20 @@ fun HautCampusRootApp(
                                 resetTrigger = if (currentTab == PrimaryBottomTab.TODAY) tabResetCounter else 0
                             )
                             PrimaryBottomTab.TIMETABLE -> Box(modifier = Modifier.fillMaxSize()) {
-                                TimetableScreen(
-                                    repository = repository,
-                                    onNavigateToImporter = { overlayScreen = "importer" },
-                                    onNavigateToMapWithRoom = { room ->
-                                        mapRoomQuery = room
-                                        currentTab = PrimaryBottomTab.CAMPUS
-                                    },
-                                    resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
-                                )
+                                key(readySession) {
+                                    TimetableScreen(
+                                        repository = repository,
+                                        onNavigateToImporter = { overlayScreen = "importer" },
+                                        onNavigateToMapWithRoom = { room ->
+                                            mapRoomQuery = room
+                                            currentTab = PrimaryBottomTab.CAMPUS
+                                        },
+                                        resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0,
+                                        courseSpace = { courseId, termId, back ->
+                                            CourseSpaceRoute(activeSession, courseId, termId, onBack = back)
+                                        }
+                                    )
+                                }
                                 TimetableCourseSandboxChip(
                                     onClick = { overlayScreen = "course_sandbox" },
                                     modifier = Modifier
