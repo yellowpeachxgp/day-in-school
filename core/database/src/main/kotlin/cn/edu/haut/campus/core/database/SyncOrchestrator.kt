@@ -963,16 +963,30 @@ class SyncOrchestrator internal constructor(
                 null
             }
         }
-        snapshot.studentProfile?.let { saveStudentProfile(it) }
-        ensureTermExistsAndUpdateCalendar(
-            termId = termId,
-            semesterStart = snapshot.calendar?.first,
-            totalWeeks = snapshot.calendar?.second,
-            setCurrent = false
-        )
-        if (pending != null) replacePracticalCourses(termId, pending, overwriteUserConflicts = false)
-        val diff = environment.previewWebTimetable(termId, candidates)
-        commitCourseImportDiff(preview = diff, overwriteUserConflicts = false, setAsCurrentTerm = false)
+        val preview = environment.previewWebTimetable(termId, candidates)
+        try {
+            timetableRepository.commitCourseImportSnapshot(
+                preview = preview.diff,
+                overwriteUserConflicts = false,
+                setAsCurrentTerm = false,
+                actor = Actor.SYNC
+            ) {
+                dao.requireCurrentWebTimetable(preview)
+                snapshot.studentProfile?.let { saveStudentProfile(it) }
+                ensureTermExistsAndUpdateCalendar(
+                    termId = termId,
+                    semesterStart = snapshot.calendar?.first,
+                    totalWeeks = snapshot.calendar?.second,
+                    setCurrent = false
+                )
+                if (pending != null) replacePracticalCourses(termId, pending, overwriteUserConflicts = false)
+            }
+        } catch (_: CourseImportConflictException) {
+            return result.copy(
+                timetable = WebAcademicRows.Partial,
+                practices = if (pending == null) result.practices else WebAcademicRows.Partial
+            )
+        }
         val viewing = finishAcademicImport(
             targetTermId = termId,
             preferredTermId = termId,

@@ -1,7 +1,11 @@
 package cn.edu.haut.campus.core.database
 
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
+import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.CourseSource
+import cn.edu.haut.campus.core.model.EntityRef
+import cn.edu.haut.campus.core.model.SourceRef
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -119,6 +123,115 @@ class SyncOrchestratorWebTest {
         sync.applyWebAcademicSync(missing.copy(timetable = empty, practices = empty))
         assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
         assertEquals(kept.toSet(), dao.getRulesSnapshot().toSet())
+    }
+
+    /** 使用真实的写端口边界，在课程预览完成后、进入 Room 提交事务前提交另一次本地操作。 */
+    private fun beforeCourseImport(change: suspend () -> Unit) {
+        val environment = fixture.repository.repositoryEnvironment
+        val delegate = environment.academicEntityWritePort
+        environment.academicEntityWritePort = object : AcademicEntityWritePort by delegate {
+            override suspend fun <T> writeMany(
+                refsProvider: suspend () -> List<EntityRef>,
+                actor: Actor,
+                actorDetail: String?,
+                source: SourceRef?,
+                writeGroupId: String?,
+                block: suspend () -> T
+            ): T {
+                if (actorDetail == "course-import-commit") {
+                    environment.academicEntityWritePort = delegate
+                    change()
+                }
+                return delegate.writeMany(refsProvider, actor, actorDetail, source, writeGroupId, block)
+            }
+        }
+    }
+
+    @Test
+    fun manualEditBetweenPreviewAndRemoteRemovalProtectsTheEntireTimetable() = runBlocking {
+        seedTimetable()
+        val pending = dao.getUnscheduledCoursesSnapshot()
+        val audits = dao.observeImportAudits().first()
+        val calendar = dao.getCurrentTerm()
+        val notifications = mutableListOf<String>()
+        fixture.repository.onScheduleOrPolicyChangedListener = { notifications.add(it) }
+        beforeCourseImport {
+            fixture.repository.timetableRepository.saveUserCourseEdit(
+                dao.getCoursesSnapshot().single().toDomain().copy(name = "手改名称"),
+                dao.getRulesSnapshot().single().toDomain().copy(rawRoom = "手调教室")
+            )
+        }
+        val result = sync.applyWebAcademicSync(
+            missing.copy(timetable = empty, practices = empty, calendar = LocalDate.of(2026, 9, 28) to 12)
+        )
+        assertEquals(WebAcademicRows.Partial, result.timetable)
+        assertEquals(WebAcademicRows.Partial, result.practices)
+        assertEquals("手改名称", dao.getCoursesSnapshot().single().name)
+        assertEquals("手调教室", dao.getRulesSnapshot().single().rawRoom)
+        assertEquals(pending, dao.getUnscheduledCoursesSnapshot())
+        assertEquals(audits, dao.observeImportAudits().first())
+        assertEquals(calendar, dao.getCurrentTerm())
+        assertEquals(listOf("USER_COURSE_EDIT"), notifications)
+    }
+
+    @Test
+    fun lateCourseOrRuleChangeRejectsRemoteUpdateEvenWithoutModifiedFlag() = runBlocking {
+        seedTimetable()
+        val incoming = HautZfsoftParser.parseTimetableJson(
+            """{"kbList":[{"kcmc":"高数","xqj":"1","jcs":"1-2","zcd":"1-8周","cdmc":"远端教室"}]}"""
+        )
+        val audits = dao.observeImportAudits().first()
+        for (changeCourse in listOf(true, false)) {
+            beforeCourseImport {
+                if (changeCourse) dao.upsertCourse(dao.getCoursesSnapshot().single().copy(teacher = "本地教师"))
+                else dao.upsertRule(dao.getRulesSnapshot().single().copy(rawRoom = "本地教室"))
+            }
+            val result = sync.applyWebAcademicSync(missing.copy(timetable = WebAcademicRows.Complete(incoming)))
+            assertEquals(WebAcademicRows.Partial, result.timetable)
+            assertEquals("本地教师", dao.getCoursesSnapshot().single().teacher)
+            assertEquals(audits, dao.observeImportAudits().first())
+        }
+        assertEquals("本地教室", dao.getRulesSnapshot().single().rawRoom)
+    }
+
+    @Test
+    fun practiceScheduledAfterPreviewIsNotReintroducedOrRemoved() = runBlocking {
+        seedTimetable()
+        val pending = dao.getUnscheduledCoursesSnapshot().single()
+        val original = dao.getRulesSnapshot().single()
+        beforeCourseImport {
+            fixture.repository.timetableRepository.scheduleUnscheduledPracticalCourse(
+                unscheduled = pending, rawRoom = "实践场地", weekday = java.time.DayOfWeek.WEDNESDAY,
+                startPeriod = 7, endPeriod = 8, weeks = setOf(9)
+            )
+        }
+        val result = sync.applyWebAcademicSync(
+            missing.copy(timetable = empty, practices = WebAcademicRows.Complete(listOf(pending.toDomain())))
+        )
+        assertEquals(WebAcademicRows.Partial, result.timetable)
+        assertEquals(WebAcademicRows.Partial, result.practices)
+        assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
+        assertTrue(original in dao.getRulesSnapshot())
+        assertEquals(1, dao.getRulesSnapshot().count { it.userModified && it.rawRoom == "实践场地" })
+    }
+
+    @Test
+    fun anExplicitOverwriteCannotResurrectADeletedRuleFromAnOldPreview() = runBlocking {
+        seedTimetable()
+        val repository = fixture.repository.timetableRepository
+        val rule = dao.getRulesSnapshot().single()
+        val incoming = HautZfsoftParser.parseTimetableJson(
+            """{"kbList":[{"kcmc":"高数","xqj":"1","jcs":"1-2","zcd":"1-8周","cdmc":"新教室"}]}"""
+        )
+        val preview = repository.previewCourseImportDiff(term, CourseSource.OFFICIAL_JW, incoming)
+        repository.deleteCourseScheduleRule(rule.id)
+        val audits = dao.observeImportAudits().first()
+        val error = runCatching {
+            repository.commitCourseImportDiffWithActor(preview, overwriteUserConflicts = true, actor = Actor.USER)
+        }.exceptionOrNull()
+        assertTrue(error is CourseImportConflictException)
+        assertTrue(dao.getRulesSnapshot().isEmpty())
+        assertEquals(audits, dao.observeImportAudits().first())
     }
 
     @Test
