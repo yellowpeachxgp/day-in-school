@@ -196,4 +196,61 @@ class AcademicReadSafetyTest {
         rejected("PAGE_CHANGED") { HautZfsoftParser.parseTimetableJson("{}") }
     }
 
+    @Test fun `直连成功响应中的业务拒绝截断与缺表不能成为清空授权`() {
+        val term = "2026-2027-1"
+        val empty = """{"kbList":[],"sjkList":[]}"""
+        val missing = listOf("""{}""", """{"sjkList":[]}""", """{"kbList":null}""", """{"kbList":"[]"}""")
+        for (body in missing) {
+            rejected("PAGE_CHANGED") { HautZfsoftParser.parseTimetableWithBreakdown(body, term) }
+        }
+        for (nested in listOf(false, true)) {
+            for ((field, value) in listOf(
+                "success" to false, "success" to "false", "code" to 403, "status" to "error", "result" to false,
+                "error" to "合成业务失败", "partial" to true, "hasMore" to true, "complete" to false,
+                "totalCount" to 2, "totalResult" to 1, "records" to 3, "total" to 1,
+                "currentPage" to 2, "totalPages" to 2, "sjkCount" to 2,
+                "xnm" to "2025", "xqm" to "12", "xnmc" to "2025-2026", "xqmmc" to "2"
+            )) {
+                val root = JSONObject(empty).put("totalResult", 0)
+                val meta = if (nested) JSONObject().also { root.put("queryModel", it) } else root
+                meta.put(field, value)
+                val error = runCatching { HautZfsoftParser.parseTimetableWithBreakdown(root.toString(), term) }.exceptionOrNull()
+                assertTrue("未拒绝字段 $field，嵌套 $nested", error is AcademicReadException)
+            }
+        }
+        val valid = """{"success":true,"code":200,"kbList":[],"sjkList":[],"total":0,
+            "queryModel":{"totalResult":0,"currentPage":1,"xnm":"2026","xqm":"3"}}"""
+        val confirmed = HautZfsoftParser.parseTimetableWithBreakdown(valid, term)
+        assertTrue(confirmed.allCandidates.isEmpty())
+        assertTrue(confirmed.practicesComplete)
+    }
+
+    @Test fun `直连两类课程逐行核对发起学期并区分缺项与空数组`() {
+        val term = "2026-2027-1"
+        val regular = """{"kcmc":"示例","xqj":"2","jcs":"1-2","zcd":"1-6周","xnm":"2026","xqm":"3"}"""
+        val partial = HautZfsoftParser.parseTimetableWithBreakdown("""{"kbList":[$regular]}""", term)
+        assertEquals(1, partial.regularCount)
+        assertFalse(partial.practicesComplete)
+        for (body in listOf(
+            """{"kbList":[${regular.replace("2026", "2025")}],"sjkList":[]}""",
+            """{"kbList":[$regular],"sjkList":[{"kcmc":"实践","xqm":"12"}]}"""
+        )) {
+            rejected("SOURCE_DATA_INVALID") { HautZfsoftParser.parseTimetableWithBreakdown(body, term) }
+        }
+    }
+
+    @Test fun `直连分页不得接受业务失败与相互矛盾的总数`() = kotlinx.coroutines.runBlocking {
+        for (body in listOf(
+            """{"items":[],"totalResult":0,"status":500}""",
+            """{"items":[],"totalResult":0,"queryModel":{"success":false}}""",
+            """{"items":[],"totalResult":0,"queryModel":{"total":1}}""",
+            """{"items":[],"totalResult":0,"hasNext":true}""",
+            """{"items":[]}"""
+        )) {
+            val error = runCatching { AcademicPageReader.readCountedPages(200) { _, _ -> body } }.exceptionOrNull()
+            assertTrue(error is AcademicReadException)
+        }
+        val complete = AcademicPageReader.readCountedPages(200) { _, _ -> """{"items":[],"totalResult":0}""" }
+        assertEquals(0, JSONObject(complete).getJSONArray("items").length())
+    }
 }

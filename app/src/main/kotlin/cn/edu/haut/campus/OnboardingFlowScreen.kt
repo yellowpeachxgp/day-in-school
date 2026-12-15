@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.edu.haut.campus.core.academic.HautLiveAcademicClient
 import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.database.AppPreferencesState
@@ -111,19 +110,28 @@ fun OnboardingFlowScreen(
 ) {
     val context = LocalContext.current
     val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
-    val syncGateway = remember(repository, context) {
+    val wipe by repository.profileDataWiper.wipeState.collectAsState()
+    val syncGateway = remember(repository, context, wipe) {
+        // 旧协程持有旧网关，即使擦除完成后仍是同一会话，也不能借用新世代提交。
+        val start = wipe
         OnboardingAcademicSyncGateway(
             fetchLiveAcademicData = { studentId, plainPwd, xnm, xqm ->
-                HautLiveAcademicClient.fetchLiveAcademicData(studentId, plainPwd, xnm, xqm)
+                repository.syncOrchestrator.fetchAcademicData(studentId, plainPwd, xnm, xqm, start)
             },
             applyLiveSyncData = { syncData ->
-                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false, start = start)
             },
             saveAuthorizedSyncCredentials = { studentId, plainPwd, xnm, xqm ->
-                repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm)
+                repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm, start)
             },
-            setAutoSyncEnabled = { repository.syncOrchestrator.setAutoSyncEnabled(it) },
-            completeOnboarding = { repository.campusServicesRepository.completeOnboarding() },
+            setAutoSyncEnabled = { repository.syncOrchestrator.setAutoSyncEnabled(it, start) },
+            completeOnboarding = {
+                if (start.allowsAccess) {
+                    repository.profileDataWiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+                        repository.campusServicesRepository.completeOnboarding()
+                    }
+                }
+            },
             requestWidgetRefresh = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) }
         )
     }
@@ -383,6 +391,8 @@ internal fun OnboardingFlowScreenHost(
             if (activeStep != OnboardingWizardStep.ACADEMIC_DATA_SETUP) return@OnboardingFlowContent
             cancelAcademicSync()
             val startedSchoolId = activeSchool.id
+            val start = repository?.profileDataWiper?.wipeState?.value
+            if (start?.allowsAccess == false) return@OnboardingFlowContent
             val generation = syncGeneration + 1L
             syncGeneration = generation
             academicSyncState = OnboardingAcademicSyncUiState(
@@ -392,6 +402,7 @@ internal fun OnboardingFlowScreenHost(
             )
             fun isSyncStillValid(): Boolean =
                 syncGeneration == generation &&
+                    repository?.profileDataWiper?.wipeState?.value == start &&
                     latestActiveStep == OnboardingWizardStep.ACADEMIC_DATA_SETUP &&
                     latestSchoolId == startedSchoolId
 
@@ -462,7 +473,17 @@ internal fun OnboardingFlowScreenHost(
                         isError = false
                     )
                     syncGateway.completeOnboarding()
-                    syncGateway.requestWidgetRefresh()
+                    if (isSyncStillValid()) syncGateway.requestWidgetRefresh()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (isSyncStillValid()) {
+                        academicSyncState = OnboardingAcademicSyncUiState(
+                            isSyncing = false,
+                            statusMessage = context.getString(R.string.cis_onboarding_academic_save_failed),
+                            isError = true
+                        )
+                    }
                 } finally {
                     if (syncGeneration == generation) {
                         syncJob = null

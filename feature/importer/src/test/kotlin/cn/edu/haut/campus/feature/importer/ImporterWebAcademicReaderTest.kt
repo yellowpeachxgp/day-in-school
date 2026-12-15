@@ -104,6 +104,9 @@ class ImporterWebAcademicReaderTest {
     fun malformedTimetableDoesNotBecomeEmptyWhenGradesSucceed() = runBlocking {
         for (bad in listOf(
             null, "{}", """{"success":false,"kbList":[],"sjkList":[]}""",
+            """{"code":403,"kbList":[],"sjkList":[]}""",
+            """{"kbList":[],"sjkList":[],"queryModel":{"total":5}}""",
+            """{"kbList":[],"sjkList":[],"queryModel":{"xqmmc":"2"}}""",
             """{"kbList":[{"kcmc":"缺节次"}],"sjkList":[]}""",
             """{"kbList":[{"kcmc":"高数","xqj":"1","jcs":"1-2","zcd":"1-8周,9-X周"}],"sjkList":[]}""",
             """{"kbList":[],"sjkList":[],"totalResult":3}""",

@@ -3,9 +3,9 @@ package cn.edu.haut.campus.feature.importer
 import cn.edu.haut.campus.core.academic.AcademicPageReader
 import cn.edu.haut.campus.core.academic.HautAcademicEndpoints
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
+import cn.edu.haut.campus.core.academic.targetExamSnapshotsAgree
 import cn.edu.haut.campus.core.database.WebAcademicRows
 import cn.edu.haut.campus.core.database.WebAcademicSnapshot
-import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,7 +38,7 @@ internal suspend fun readWebAcademicSnapshot(
     val calendar = if (timetable.rowsOrNull == null) null else readOrNull {
         val body = fetch(WebAcademicQuery.CALENDAR, 1).orEmpty()
         val days = JSONArray(body)
-        for (index in 0 until days.length()) days.getJSONObject(index).checkTerm(termId)
+        for (index in 0 until days.length()) AcademicPageReader.checkTermMetadata(days.getJSONObject(index), termId)
         HautZfsoftParser.parseTermCalendarJson(body)
     }
     val grades = readPages(WebAcademicQuery.GRADES, termId, fetch, HautZfsoftParser::parseGradesJson)
@@ -47,14 +47,10 @@ internal suspend fun readWebAcademicSnapshot(
     }
     val allExams = readPages(WebAcademicQuery.ALL_EXAMS, termId, fetch, HautZfsoftParser::parseExamsJson)
     // 先交叉核对两份目标学期快照，再从历年结果分离其他学期。两个请求的本机读取时间自然不同。
-    val fromAll = allExams.rowsOrNull?.filter { it.termId == termId }
-    val fromTarget = targetPage.rowsOrNull
     val targetExams = when {
-        fromTarget == null -> targetPage
-        fromAll == null -> WebAcademicRows.Partial
-        fromTarget.map { it.copy(syncedAt = Instant.EPOCH) }.toSet() !=
-            fromAll.map { it.copy(syncedAt = Instant.EPOCH) }.toSet() -> WebAcademicRows.Partial
-        else -> targetPage
+        targetPage.rowsOrNull == null -> targetPage
+        targetExamSnapshotsAgree(termId, targetPage.rowsOrNull, allExams.rowsOrNull) -> targetPage
+        else -> WebAcademicRows.Partial
     }
     val otherExams = allExams.rowsOrNull?.let { rows ->
         WebAcademicRows.Complete(rows.filter { it.termId != termId })
@@ -75,41 +71,15 @@ private inline fun <T> readOrNull(block: () -> T): T? = try {
     null
 }
 
-/** 课表通常省略学期字段。若有明确学年或学期，须与查询一致，不用默认学期修正异常响应。 */
-private fun JSONObject.checkTerm(termId: String) {
-    val (year, semester) = HautAcademicEndpoints.fromTermId(termId)
-    if (has("xnm")) require(optString("xnm").trim() in setOf(year, termId.substringBeforeLast('-')))
-    if (has("xqm")) require(optString("xqm").trim() in setOf(semester, termId.substringAfterLast('-')))
-}
-
 private fun <T> readTimetableRows(
     root: JSONObject?,
     key: String,
     termId: String,
     parse: (JSONArray) -> List<T>
 ): WebAcademicRows<T> {
-    val rows = root?.optJSONArray(key) ?: return WebAcademicRows.Failed
+    if (root?.optJSONArray(key) == null) return WebAcademicRows.Failed
     return readOrNull {
-        AcademicPageReader.checkWebCompleteness(root, terminal = true)
-        if (key == "kbList") {
-            for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
-                for (field in listOf("totalResult", "totalCount", "records")) {
-                    if (meta.has(field)) require(meta.optString(field).toIntOrNull() == rows.length())
-                }
-                meta.checkTerm(termId)
-                for (field in listOf("totalPage", "totalPages")) {
-                    if (meta.has(field)) require((meta.optString(field).toIntOrNull() ?: -1) in 0..1)
-                }
-                for (field in listOf("currentPage", "page")) {
-                    if (meta.has(field)) require(meta.optString(field).toIntOrNull() == 1)
-                }
-            }
-        }
-        for (index in 0 until rows.length()) {
-            val item = rows.getJSONObject(index)
-            require(!item.isNull("kcmc"))
-            item.checkTerm(termId)
-        }
+        val rows = AcademicPageReader.checkTimetableRows(root, key, termId)
         WebAcademicRows.Complete(parse(rows))
     } ?: WebAcademicRows.Partial
 }
@@ -132,7 +102,7 @@ private suspend fun <T> readPages(
                     // 查询被服务端收窄到单学期时，不能拿它替换历年成绩或其他学期考试。
                     require(meta.optString("xnm").isBlank() && meta.optString("xqm").isBlank())
                 } else {
-                    meta.checkTerm(termId)
+                    AcademicPageReader.checkTermMetadata(meta, termId)
                 }
             }
             for (index in 0 until rows.length()) {
