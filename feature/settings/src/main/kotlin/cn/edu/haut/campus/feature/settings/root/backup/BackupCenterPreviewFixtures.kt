@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
+import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
@@ -94,7 +95,7 @@ object BackupCenterPreviewFixtures {
         enabled = matrix.status != SettingsUiMatrix.Status.EMPTY,
         deviceIdShort = "a1b2c3d4",
         syncSpaceIdShort = "space01",
-        lastRunSummary = "pulled=1,applied=1,uploaded=1,deleted=0,conflicts=" + conflicts.size + ",oversized=0",
+        lastRunSummary = "拉取 1，应用 1，上传 1，删除 0，冲突 " + conflicts.size + "，超限 0",
         conflicts = conflicts,
         devices = if (matrix.status == SettingsUiMatrix.Status.EMPTY) emptyList() else sampleDevices
     )
@@ -196,7 +197,7 @@ object BackupCenterPreviewFixtures {
 internal object PreviewNoopBackupActions : BackupCenterUiAction {
     override fun openExportWizard() = Unit
     override fun closeExportWizard() = Unit
-    override fun exportBackup(target: Uri, passphrase: CharArray) = Unit
+    override fun exportBackup(target: Uri, passphrase: CharArray, selection: BackupSelection) = passphrase.fill('\u0000')
     override fun openRestoreWizard() = Unit
     override fun closeRestoreWizard() = Unit
     override fun inspectBackup(source: Uri, passphrase: CharArray) = Unit

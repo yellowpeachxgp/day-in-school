@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowKey
+import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import org.junit.Assert.assertEquals
@@ -150,6 +151,27 @@ class BackupCenterSectionTest {
     }
 
     @Test
+    fun fourthRemoteDeletionCanBeReviewedBeforeChoosingIt() {
+        val actions = RecordingActions()
+        val template = BackupCenterPreviewFixtures.syncConflict
+        val sample = template.sync.conflicts.single()
+        val conflicts = (1..4).map { number ->
+            sample.copy(id = "choice-$number", rowKey = "row-$number", remoteDeletion = number == 4)
+        }
+        composeRule.setContent {
+            BackupCenterStageNPreviewHarness(
+                state = template.copy(sync = template.sync.copy(conflicts = conflicts)), actions = actions
+            )
+        }
+        composeRule.onNodeWithTag("sync-conflicts-next").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sync-conflicts-next").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sync-conflict-use-remote").performScrollTo().performClick()
+        assertEquals(listOf("sync-resolve:choice-4:USE_REMOTE"), actions.events)
+        composeRule.onNodeWithTag("sync-conflicts-previous").performScrollTo().performClick()
+        assertEquals(3, composeRule.onAllNodesWithTag("sync-conflict-use-remote").fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun previewFixturesCoverElevenRequiredStates() {
         assertEquals(
             setOf(
@@ -164,7 +186,7 @@ class BackupCenterSectionTest {
         val events = mutableListOf<String>()
         override fun openExportWizard() { events += "open-export" }
         override fun closeExportWizard() { events += "close-export" }
-        override fun exportBackup(target: Uri, passphrase: CharArray) { events += "export" }
+        override fun exportBackup(target: Uri, passphrase: CharArray, selection: BackupSelection) { events += "export" }
         override fun openRestoreWizard() { events += "open-restore" }
         override fun closeRestoreWizard() { events += "close-restore" }
         override fun inspectBackup(source: Uri, passphrase: CharArray) { events += "inspect" }

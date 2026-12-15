@@ -84,6 +84,7 @@ internal fun E2eeSyncConsentDialog(
                     .semantics { isTraversalGroup = true },
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
             ) {
+                Text(SYNC_SCOPE_NOTE, style = MaterialTheme.typography.bodySmall)
                 XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                         E2eeSyncProtocol.CONSENT_DOCUMENT_TEXT.split("\n").forEachIndexed { index, line ->
@@ -321,7 +322,7 @@ internal fun SyncConflictRow(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
-                Text(text = conflict.table + " · " + shortBackupRowKey(conflict.rowKey), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = backupTableLabel(conflict.table) + " · " + shortBackupRowKey(conflict.rowKey), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text(text = conflict.kind + "：" + conflict.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {

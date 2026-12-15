@@ -70,7 +70,6 @@
     <string name="settings_backup_restore_preview_heading">恢复前摘要预览</string>
     <string name="settings_backup_restore_preview_meta">格式 v%1$d · schema v%2$d · %3$d 条目</string>
     <string name="settings_backup_restore_preview_counts">新增 %1$d · 未变化 %2$d · REPLACE 移除 %3$d · 冲突 %4$d</string>
-    <string name="settings_backup_restore_table_chip">%1$s：%2$d 条</string>
     <string name="settings_backup_restore_mode_heading">选择恢复方式</string>
     <string name="settings_backup_restore_mode_merge_title">合并（MERGE）</string>
     <string name="settings_backup_restore_mode_merge_desc">不删除本机多出的数据；冲突逐条选择</string>
@@ -131,9 +130,7 @@
     <string name="settings_backup_sync_device_current_suffix">（本机）</string>
     <string name="settings_backup_sync_device_revoke">撤销</string>
     <string name="settings_backup_sync_device_revoke_cd">撤销同步设备 %1$s</string>
-    <string name="settings_backup_sync_devices_overflow">共 %1$d 台登记设备；其余请在云端账户安全页面核查</string>
     <string name="settings_backup_sync_conflicts_heading">同步冲突（不会静默覆盖）</string>
-    <string name="settings_backup_sync_conflicts_overflow">其余 %1$d 条将在前序冲突解决后显示</string>
     <string name="settings_backup_sync_conflict_local_label">本机版本</string>
     <string name="settings_backup_sync_conflict_local_deleted">（本机选择删除）</string>
     <string name="settings_backup_sync_conflict_local_missing">（本机无该行）</string>
