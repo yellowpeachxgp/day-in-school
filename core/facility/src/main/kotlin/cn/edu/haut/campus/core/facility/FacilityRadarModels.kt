@@ -299,7 +299,27 @@ data class FacilityCatalogEntry(
     val instructions: String?,
     val catalogItemCount: Int,
     val provenance: CampusGraphProvenance,
-)
+    val previousPlaceRefs: Set<String> = emptySet(),
+    val catalogVersion: String? = null,
+    val catalogWarning: String? = null,
+    val buildingRef: String? = null,
+    val bootstrap: Boolean = false,
+) {
+    val placeType: String get() = placeRef.split('/').getOrNull(2).orEmpty()
+
+    fun matches(school: String, campus: String, type: String): Boolean =
+        provenance.provenance.schoolId.value == school && campusId == campus && placeType == type &&
+            placeRef.startsWith("$school/$campus/$type/")
+
+    fun canQuery(school: String): Boolean = catalogWarning == null && matches(school, campusId, placeType) &&
+        placeRef.length <= 256 && wireRef.matches(placeRef)
+
+    companion object {
+        private val wireRef = Regex(
+            "[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}/(campus|building|floor|room|facility|entrance|indoor_node)/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"
+        )
+    }
+}
 
 enum class FacilityTimerKind(val wireName: String, val label: String, val defaultMinutes: Int) {
     WASHING("WASHING", "洗衣", 35),

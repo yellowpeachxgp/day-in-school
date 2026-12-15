@@ -17,6 +17,7 @@ import cn.edu.haut.campus.core.community.listPlaceStatusReports
 import cn.edu.haut.campus.core.community.listPlaceStatusSubscriptions
 import cn.edu.haut.campus.core.community.queryPlaceStatus
 import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
+import cn.edu.haut.campus.core.facility.FacilityDirectory
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
 import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityPlaceReport
@@ -93,14 +94,24 @@ private data class FacilityCollectedPage<T>(
 /** W4-05 contract client + W1-07 Campus Graph 投影 + Profile 私有文件存储的生产适配器。 */
 class CommunityFacilityRadarRepository internal constructor(
     private val client: CommunityClient,
-    private val catalog: List<FacilityCatalogEntry>,
+    catalog: List<FacilityCatalogEntry>,
     private val localStores: FacilityLocalStores,
     override val scope: SchoolAccountScope,
     override val zone: ZoneId,
     private val timerSync: suspend (((List<FacilityTimer>) -> List<FacilityTimer>)?) -> FacilityTimerSnapshot,
+    private val loadCatalog: (suspend () -> List<FacilityCatalogEntry>)? = null,
+    private val identityCurrent: suspend () -> Boolean = { true },
     private val idempotencyKeyFactory: (String) -> String = { fingerprint -> "fr-" + Digests.sha256Hex(fingerprint).take(40) },
 ) : FacilityRadarRepository {
-    override suspend fun catalogEntries(): List<FacilityCatalogEntry> = catalog
+    private var directory = FacilityDirectory(scope.schoolId, catalog)
+    private val catalog get() = directory.entries
+
+    override suspend fun catalogEntries(): List<FacilityCatalogEntry> {
+        val rows = loadCatalog?.invoke() ?: return catalog
+        check(identityCurrent()) { "账号已变化，请重新进入设施雷达" }
+        directory = FacilityDirectory(scope.schoolId, rows)
+        return catalog
+    }
 
     override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult> {
         if (placeRefs.isEmpty()) return emptyQuerySuccess()
@@ -276,10 +287,13 @@ class CommunityFacilityRadarRepository internal constructor(
             idempotencyKey = stableIdempotencyKey("flag", reportId, reason, detail.orEmpty()),
         ).mapEnvelopeData { _ -> Unit }
 
-    override suspend fun favorites(): Set<String> = localStores.favorites.read()
+    override suspend fun favorites(): Set<String> = directory.favorites(localStores.favorites.read())
     override suspend fun writeFavorites(favorites: Set<String>) = localStores.favorites.write(favorites)
     override suspend fun syncTimers(edit: ((List<FacilityTimer>) -> List<FacilityTimer>)?): FacilityTimerSnapshot =
-        timerSync(edit)
+        timerSync { saved ->
+            val migrated = saved.map(directory::timer)
+            edit?.invoke(migrated) ?: migrated
+        }
 
     private suspend fun <T> collectPages(
         fetch: suspend (String?) -> CommunityResult<FacilityContractPage<T>>,
