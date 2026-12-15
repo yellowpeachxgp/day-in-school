@@ -25,6 +25,8 @@ import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private fun AccountBackgroundScope.workTag(): String =
     StudyTextSource.ID + "." + Digests.sha256Hex(profileId, epoch.toString())
@@ -90,9 +92,11 @@ internal class AndroidStudyReminders(
         manager.cancelUniqueWork("$tag.$revision").result.get(5, TimeUnit.SECONDS)
     }
 
-    override fun clear() {
+    override suspend fun clear() = withContext(Dispatchers.IO) {
         notifications.cancel(tag, NOTIFICATION_ID)
-        manager.cancelAllWorkByTag(tag)
+        // 必须等到队列取消落地，初始化、超时和取消失败原样交回擦除或切档流程。
+        manager.cancelAllWorkByTag(tag).result.get(5, TimeUnit.SECONDS)
+        check(pending().isEmpty()) { "学习通提醒仍在队列中，请重试清理" }
     }
 
     override fun post(revision: UUID) {

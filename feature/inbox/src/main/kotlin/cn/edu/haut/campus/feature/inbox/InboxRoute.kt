@@ -4,6 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -37,7 +41,17 @@ fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
 
     val presented = viewModel.stateForDisplay(state, wipe.generation)
     val original = presented.detail?.openOriginal
+    val permitted = viewModel.canUseStudySource(wipe.generation)
+    var studyText by remember(runtime, wipe.generation, permitted) { mutableStateOf<String?>(null) }
+    val text = studyText
+    if (permitted && text != null) {
+        key(runtime, wipe.generation) {
+            StudyRoute(runtime, wipe.generation, text, onBack = { studyText = null })
+        }
+        return
+    }
     InboxScreen(
+        onOpenStudy = if (permitted) ({ source: String -> studyText = source }) else null,
         state = presented,
         onAction = viewModel::dispatch,
         canReadOriginal = { it == original?.ref && viewModel.canReadOriginal(original) }

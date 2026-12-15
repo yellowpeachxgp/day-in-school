@@ -46,7 +46,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], application = InboxWorkTestApplication::class)
 class InboxConfirmationTest {
     private class Fixture(val session: ActiveSession, val runtime: InboxRuntime) {
         val database: HautDatabase = session.repository.inboxDatabase
