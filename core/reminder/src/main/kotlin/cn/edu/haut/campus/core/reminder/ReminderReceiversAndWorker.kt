@@ -263,6 +263,17 @@ class ReminderReconcileWorker(
         }
 
         fun enqueuePeriodic(context: Context, accountScope: AccountBackgroundScope) {
+            runCatching { registerPeriodic(context, accountScope) }
+        }
+
+        /** 注册和擦除顺序由档案屏障保证，收到任务持久化结果再放行下一次清除。 */
+        internal suspend fun ensurePeriodic(context: Context, accountScope: AccountBackgroundScope) {
+            runInterruptible(Dispatchers.IO) {
+                registerPeriodic(context, accountScope).result.get(10, TimeUnit.SECONDS)
+            }
+        }
+
+        private fun registerPeriodic(context: Context, accountScope: AccountBackgroundScope): androidx.work.Operation {
             val request = PeriodicWorkRequestBuilder<ReminderReconcileWorker>(
                 12, TimeUnit.HOURS
             )
@@ -276,16 +287,14 @@ class ReminderReconcileWorker(
                 )
                 .build()
 
-            runCatching {
-                val workManager = WorkManager.getInstance(context)
-                workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
-                workManager.cancelUniqueWork(LEGACY_IMMEDIATE_WORK_NAME)
-                workManager.enqueueUniquePeriodicWork(
-                    periodicWorkName(accountScope),
-                    ExistingPeriodicWorkPolicy.UPDATE,
-                    request
-                )
-            }
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
+            workManager.cancelUniqueWork(LEGACY_IMMEDIATE_WORK_NAME)
+            return workManager.enqueueUniquePeriodicWork(
+                periodicWorkName(accountScope),
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
         }
 
         fun enqueueImmediate(

@@ -12,7 +12,10 @@ import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -324,6 +327,46 @@ class LiveCourseCoordinatorRobolectricTest {
         assertTrue(liveAlarms(ShadowLiveTask.BOUNDARY).isEmpty())
         assertNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
         assertTrue(manager.activeNotifications.any { it.tag == "other-profile" && it.id == LIVE_NOTIFICATION_ID })
+    }
+
+    @Test
+    fun failedWipeRestartsPeriodicRemindersOnlyAfterSuccessfulRetryAndOnboarding() = runBlocking {
+        val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val repo = session.repository
+        val services = repo.campusServicesRepository
+        services.completeOnboarding()
+        val coordinator = createCoordinator(session, repo)
+        val wiper = repo.profileDataWiper
+        val first = CompletableDeferred<Unit>()
+        val resumed = CompletableDeferred<Unit>()
+        val phases = java.util.concurrent.CopyOnWriteArrayList<ProfileDataWipePhase>()
+        var reject = true
+        coordinator.initializeWithWork(
+            enqueue = {
+                phases.add(wiper.wipeState.value.phase)
+                if (phases.size == 1) first.complete(Unit) else resumed.complete(Unit)
+            },
+            cancel = { if (reject) throw java.io.IOException("合成周期任务取消失败") }
+        )
+        try {
+            withTimeout(10_000L) { first.await() }
+            assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
+            assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+            assertEquals(listOf(ProfileDataWipePhase.IDLE), phases)
+            reject = false
+            assertTrue(wiper.resumePendingWipe())
+            assertEquals(false, wiper.isConfiguredForShare(wiper.wipeState.value.generation))
+            assertNull(services.preferencesFlow.first().lastReminderReconcileEpochMillis)
+            assertEquals(1, phases.size)
+            services.completeOnboarding()
+            withTimeout(10_000L) {
+                resumed.await()
+                services.preferencesFlow.first { it.lastReminderReconcileEpochMillis != null }
+            }
+            assertEquals(listOf(ProfileDataWipePhase.IDLE, ProfileDataWipePhase.SUCCEEDED), phases)
+        } finally {
+            coordinator.deactivate()
+        }
     }
 
     private suspend fun createFixture(

@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.DirectScheduleData
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.toDomain
 import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
@@ -24,11 +25,14 @@ import cn.edu.haut.campus.core.model.ReminderTaskStatus
 import cn.edu.haut.campus.core.model.SnoozeChoice
 import cn.edu.haut.campus.core.model.SnoozeOptionEvaluation
 import cn.edu.haut.campus.core.model.SnoozeOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Duration
@@ -69,24 +73,53 @@ class ReminderCoordinator internal constructor(
     private val liveCourseTicker = LiveCourseTicker(alarmScheduler)
     private val timeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
-    fun initialize() {
-        ReminderNotificationFactory.ensureChannels(appContext)
+    fun initialize() = initializeWithWork(
+        enqueue = { ReminderReconcileWorker.ensurePeriodic(appContext, accountScope) },
+        cancel = { ReminderReconcileWorker.cancelForWipe(appContext, accountScope) }
+    )
 
+    internal fun initializeWithWork(enqueue: suspend () -> Unit, cancel: suspend () -> Unit) {
+        ReminderNotificationFactory.ensureChannels(appContext)
+        val wiper = repository.profileDataWiper
         repository.onScheduleOrPolicyChangedListener = { reason ->
-            coordinatorScope.launch {
-                if (active && repository.isSessionActive) reconcileNow(reason = reason, forceRescheduleAlarms = false)
+            val state = wiper.wipeState.value
+            if (state.allowsAccess) coordinatorScope.launch {
+                wiper.withProfileDataAccess<Unit>(state.generation, state.phase == ProfileDataWipePhase.SUCCEEDED) {
+                    if (active && repository.isSessionActive) reconcileNow(reason = reason, forceRescheduleAlarms = false)
+                }
             }
         }
 
-        repository.profileDataWiper.onBeforeWipePersonalDataHook = {
-            ReminderReconcileWorker.cancelForWipe(appContext, accountScope)
+        wiper.onBeforeWipePersonalDataHook = {
+            cancel()
             reconcileMutex.withLock { cancelAllActiveAlarmsAndNotifications() }
         }
 
-        if (!repository.profileDataWiper.wipeState.value.allowsAccess) return
-        ReminderReconcileWorker.enqueuePeriodic(appContext, accountScope)
+        // 冷启动续清、手动重试和原会话内清除都不重新绑定协调器。重新完成引导后只按新档案内容补排。
         coordinatorScope.launch {
-            if (active && repository.isSessionActive) reconcileNow(reason = "APP_STARTUP", forceRescheduleAlarms = true)
+            combine(wiper.wipeState, wiper.configuredAccessChanges) { state, configured ->
+                when (state.phase) {
+                    ProfileDataWipePhase.IDLE -> state
+                    ProfileDataWipePhase.SUCCEEDED -> state.takeIf { configured }
+                    else -> null
+                }
+            }.distinctUntilChanged().collect { state ->
+                if (state == null) return@collect
+                val recovered = state.phase == ProfileDataWipePhase.SUCCEEDED
+                wiper.withProfileDataAccess<Unit>(state.generation, requireConfiguration = recovered) {
+                    if (!active || !repository.isSessionActive) return@withProfileDataAccess
+                    try {
+                        enqueue()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒登记失败，请重新打开应用")
+                    }
+                    if (active && repository.isSessionActive) {
+                        reconcileNow(if (recovered) "重新配置档案" else "APP_STARTUP", forceRescheduleAlarms = true)
+                    }
+                }
+            }
         }
     }
 

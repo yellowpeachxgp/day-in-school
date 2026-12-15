@@ -226,6 +226,22 @@ class VaultWipeTest {
         assertEquals(1, callbacks)
     }
 
+    @Test
+    fun coldStartAfterWipeStillWaitsForReconfiguration() = runBlocking {
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
+        fixture.repository.deactivateSession()
+        val reopened = CampusRepository(
+            RuntimeEnvironment.getApplication(), fixture.database, fixture.dataStore, fixture.profile
+        ).also { it.activateSession(2L) }
+        fixture = fixture.copy(repository = reopened)
+        val wiper = reopened.profileDataWiper
+        wiper.restoreAccessBarrier()
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, wiper.wipeState.value.phase)
+        assertEquals(false, wiper.isConfiguredForShare(wiper.wipeState.value.generation))
+        reopened.campusServicesRepository.completeOnboarding()
+        assertEquals(true, wiper.isConfiguredForShare(wiper.wipeState.value.generation))
+    }
+
     private suspend fun seedVault() {
         val dao = fixture.database.vaultDao()
         dao.upsertPersonalEvent(

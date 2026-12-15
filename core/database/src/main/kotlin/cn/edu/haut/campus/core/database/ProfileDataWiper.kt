@@ -237,7 +237,12 @@ class ProfileDataWiper internal constructor(
         if (current.phase != ProfileDataWipePhase.IDLE) return@withLock
         val prefs = preferences.data.first()
         cloudIdentityRepository.redactLegacyUnlinkOwner()
-        if (!allowsPersistedAccess(prefs)) {
+        if (prefs[WIPE_PHASE] == ProfileDataWipePhase.SUCCEEDED.name &&
+            prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] != true
+        ) {
+            // 清除成功后、重新配置前发生进程重建，周期提醒仍须等待用户完成引导。
+            mutableWipeState.value = current.copy(phase = ProfileDataWipePhase.SUCCEEDED)
+        } else if (!allowsPersistedAccess(prefs)) {
             val phase = if (prefs[WIPE_PHASE] == ProfileDataWipePhase.CANCELLED.name) {
                 ProfileDataWipePhase.CANCELLED
             } else ProfileDataWipePhase.FAILED
