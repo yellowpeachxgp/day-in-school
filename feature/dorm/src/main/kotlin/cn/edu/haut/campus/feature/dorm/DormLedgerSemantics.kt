@@ -31,6 +31,7 @@ fun parseYuanToFen(input: String, requirePositive: Boolean = false): Long {
     return fen
 }
 
+internal const val LEDGER_UNKNOWN_NOTICE = "上次记账可能已入账，请先核对群账本。名单变化后不能按新名单重试。"
 internal const val ROSTER_REVIEW_NOTICE = "宿舍成员已变化，未提交本次账目。请重新预览并核对每人的分摊金额。"
 
 internal class DormLedgerRosterChanged : Exception(ROSTER_REVIEW_NOTICE)

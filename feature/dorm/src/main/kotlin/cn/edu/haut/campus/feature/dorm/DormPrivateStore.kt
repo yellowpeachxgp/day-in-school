@@ -90,7 +90,7 @@ internal class DormPrivateStore(
     private val runtime: DormCollaborationRuntime,
     private val user: String,
     group: String,
-    member: String,
+    member: String?,
 ) {
     private val sessions = AccountSessionCoordinator.getInstance(context)
     private val repo = session.repository
@@ -98,7 +98,9 @@ internal class DormPrivateStore(
     private val scope = repo.currentAccountScope
     private val database = repo.currentAccountDatabase
     private val vault = VaultBlobStore(database)
-    private val ownerId = Digests.sha256Hex("dorm-local-v1", runtime.servicePartition, user, group, member)
+    private val ownerId = if (member == null) {
+        Digests.sha256Hex("dorm-ledger-v1", runtime.servicePartition, user, group)
+    } else Digests.sha256Hex("dorm-local-v1", runtime.servicePartition, user, group, member)
     private val mime = "application/vnd.dayinschool.dorm-private-v1"
 
     private suspend fun <T> access(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -137,6 +139,19 @@ internal class DormPrivateStore(
             if (stored.blobId == previous) return
         }
         if (previous != null) check(vault.delete(previous, scope))
+    }
+
+    /** 只保存随机请求编号。比对和替换在同一事务中，旧页面不能覆盖或撤销另一笔请求。 */
+    fun ledgerJournal() = DormLedgerJournal { expected, next ->
+        access {
+            val (previous, bytes) = read("ledger-review")
+            val current = bytes?.let { UUID.fromString(it.decodeToString()) }
+            if (expected != next) {
+                check(current == expected) { "待核对账目已变化，请刷新群账本" }
+                write("ledger-review", previous, next?.toString()?.encodeToByteArray())
+            }
+            current
+        }
     }
 
     suspend fun list(): List<DormPurchase> = access {

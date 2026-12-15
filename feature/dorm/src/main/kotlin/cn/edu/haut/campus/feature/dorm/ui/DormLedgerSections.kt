@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,8 +31,10 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntry
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntryKind
 import cn.edu.haut.campus.feature.dorm.DormMember
@@ -40,6 +43,7 @@ import cn.edu.haut.campus.feature.dorm.DormSettlementStatus
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
 import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
+import cn.edu.haut.campus.feature.dorm.LEDGER_UNKNOWN_NOTICE
 import cn.edu.haut.campus.feature.dorm.R
 import cn.edu.haut.campus.feature.dorm.ROSTER_REVIEW_NOTICE
 import cn.edu.haut.campus.feature.dorm.activeLedgerIds
@@ -54,13 +58,58 @@ import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 @Composable
 internal fun LedgerTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
     val failed = snapshot?.failedParts.orEmpty()
-    if (snapshot != null && state.zone != null && DormPart.ENTRIES !in failed) {
-        androidx.compose.runtime.key(snapshot.selectedGroupId) { DormPeriodsPanel(snapshot, state, state.zone, onAction) }
+    if (DormPart.ENTRIES !in failed) {
+        when {
+            state.ledgerReviewUnavailable -> Text("无法读取本机核账记录，请刷新后再记账。")
+            state.ledgerReviewId != null -> LedgerReview(state, snapshot, onAction)
+            else -> {
+                if (snapshot != null && state.zone != null) {
+                    androidx.compose.runtime.key(snapshot.selectedGroupId) { DormPeriodsPanel(snapshot, state, state.zone, onAction) }
+                }
+                LedgerEntryEditor(state, snapshot, onAction)
+            }
+        }
     }
-    if (DormPart.ENTRIES !in failed) LedgerEntryEditor(state, snapshot, onAction)
     SettlementSection(state.copy(actionInFlight = state.actionInFlight || DormPart.SETTLEMENTS in failed ||
         DormPart.BALANCES in failed), snapshot, onAction)
     if (DormPart.ENTRIES !in failed) LedgerHistorySection(snapshot, state, onAction)
+}
+
+@Composable
+private fun LedgerReview(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
+    val id = state.ledgerReviewId ?: return
+    val draft = state.ledgerDraft
+    val confirm = remember(id) { mutableStateOf(false) }
+    val enabled = !state.actionInFlight && !state.loading && snapshot?.staleness == Staleness.FRESH
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        if (state.actionInFlight) {
+            Text("正在处理账目，请稍候。")
+            return@XPeachCard
+        }
+        SectionTitle("记账待核对", LEDGER_UNKNOWN_NOTICE)
+        if (draft.occurredAtIso != null) {
+            Text("${draft.title}　${draft.amountYuan} 元")
+            val members = snapshot?.members.orEmpty()
+            if (draft.splitType != DormSplitRuleType.EQUAL || draft.equalMemberIds == members.activeLedgerIds()) {
+                CampusTonalButton("按原请求重试", { onAction(DormUiAction.SubmitLedgerEntry) }, enabled = enabled)
+            }
+        }
+        CampusOutlinedButton("结束核对", { confirm.value = true }, enabled = enabled)
+    }
+    if (confirm.value) {
+        XPeachAlertDialog(
+            onDismissRequest = { confirm.value = false },
+            title = { Text("已核对群账本中的原记账结果？") },
+            text = { Text("确认后清空本次草稿和重试编号，不会新增或撤销账目。结果仍不明确时，请继续保留。") },
+            dismissButton = { CampusTextButton("继续保留", { confirm.value = false }) },
+            confirmButton = {
+                CampusPrimaryButton("已核对，清空草稿", {
+                    confirm.value = false
+                    onAction(DormUiAction.FinishLedgerReview(id))
+                }, enabled = enabled)
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
