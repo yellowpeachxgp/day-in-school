@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
@@ -23,6 +24,7 @@ import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.feature.map.preview.MapPreviewFixtures
+import cn.edu.haut.campus.feature.map.state.MapUiAction
 import cn.edu.haut.campus.feature.map.tiles.CampusTileCache
 import cn.edu.haut.campus.feature.map.ui.CampusMapScreenContent
 import org.junit.AfterClass
@@ -65,6 +67,35 @@ class MapOutdoorAccessibilitySemanticsTest {
         fun restoreTileLoading() {
             CampusTileCache.tileLoadingEnabled = true
         }
+    }
+
+    @Test
+    fun collapsedToolsAllowReenablingReplayWithoutLosingTheComparisonEntry() {
+        var state by mutableStateOf(MapPreviewFixtures.content)
+        var lastAction: MapUiAction? = null
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                CampusMapScreenContent(state, onAction = { action ->
+                    lastAction = action
+                    if (action is MapUiAction.SetDayReplayEnabled) state = state.copy(dayReplayEnabled = action.enabled)
+                })
+            }
+        }
+        fun click(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeRule.onNodeWithTag("map_replay_toggle").assertDoesNotExist()
+        click("map_tools_toggle")
+        composeRule.onNodeWithTag("map_replay_open").assertDoesNotExist()
+        click("map_compare_commutes")
+        assertEquals(MapUiAction.OpenCommuteComparison, lastAction)
+        click("map_replay_toggle")
+        click("map_replay_open")
+        assertEquals(MapUiAction.OpenDayReplay, lastAction)
+        click("map_replay_toggle")
+        composeRule.onNodeWithTag("map_replay_open").assertDoesNotExist()
+        click("map_tools_toggle")
+        click("map_tools_toggle")
+        click("map_replay_toggle")
+        composeRule.onNodeWithTag("map_replay_open").assertExists()
     }
 
     @Test

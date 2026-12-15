@@ -23,6 +23,7 @@ import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.location.CampusMapNavigator
 import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.feature.map.state.MapNavigationDestination
+import cn.edu.haut.campus.feature.map.state.MapTripMode
 import cn.edu.haut.campus.feature.map.state.MapUiAction
 import cn.edu.haut.campus.feature.map.state.MapUiEffect
 import cn.edu.haut.campus.feature.map.state.rememberMapScreenAssembly
@@ -119,9 +120,12 @@ fun CampusMapScreen(
         }
     }
 
-    if (assembly.state.dayReplayActive) {
+    val mode = assembly.state.tripMode
+    if (mode != null) {
         cn.edu.haut.campus.feature.map.replay.DayReplayRoute(
             repository = repository,
+            comparisonOnly = mode == MapTripMode.COMPARE,
+            onDisable = { assembly.onAction(MapUiAction.SetDayReplayEnabled(false)) },
             onClose = { assembly.onAction(MapUiAction.CloseDayReplay) }
         )
     } else {

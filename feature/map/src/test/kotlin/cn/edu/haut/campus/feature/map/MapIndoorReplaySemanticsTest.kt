@@ -171,6 +171,20 @@ class MapIndoorReplaySemanticsTest {
     }
 
     @Test
+    fun comparisonWithoutReplayHasDateAndStatsButNoMapOrPlayer() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DayReplayScreen(state = DayReplayPreviewFixtures.comparisonOnly, onAction = {}, onClose = {})
+            }
+        }
+        composeRule.onNodeWithTag("day_replay_stats_title").assertExists()
+        composeRule.onNodeWithTag("day_replay_next_alt_day_btn").assertExists()
+        composeRule.onNodeWithTag("day_replay_map_canvas").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_replay_play_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_replay_timeline_slider").assertDoesNotExist()
+    }
+
+    @Test
     fun dayReplayExposesTalkBack48dpControlsChineseEventKindsAndTransparentBackdrop() {
         var observedHudAlpha = 0f
         var observedPageBg = Color.Unspecified

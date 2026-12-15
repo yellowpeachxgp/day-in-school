@@ -71,8 +71,12 @@
     <string name="cis_map_bento_competitions_badge">%1$d 赛事</string>
     <string name="cis_map_bento_competitions_sub">学科竞赛日程与报名信息</string>
     <string name="cis_map_entry_day_replay_title">一日回放</string>
-    <string name="cis_map_entry_day_replay_sub">在 2.5D 底图上回放全天路线 · 两套课表通勤对比</string>
-    <string name="cis_map_entry_day_replay_badge">回放 ›</string>
+    <string name="cis_map_tools_expand">地图工具</string>
+    <string name="cis_map_tools_collapse">收起地图工具</string>
+    <string name="cis_map_compare_commutes">比较两套课表通勤</string>
+    <string name="cis_map_enable_replay">启用一日回放</string>
+    <string name="cis_map_disable_replay">关闭一日回放</string>
+    <string name="cis_map_replay_setting_detail">打开回放页面后才计算路线。关闭后仍可比较通勤，课表、日程和方案都会保留。</string>
     <string name="cis_map_entry_hospital_title">校医院药品价格公示与医保说明</string>
     <string name="cis_map_entry_hospital_sub">收录 %1$d 项西药/中成药公示单价 · 致谢 @%2$s</string>
     <string name="cis_map_entry_hospital_badge">检索 ›</string>

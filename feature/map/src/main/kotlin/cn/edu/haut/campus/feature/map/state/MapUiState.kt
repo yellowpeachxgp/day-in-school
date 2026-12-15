@@ -36,7 +36,8 @@ internal data class MapUiState(
     val electricitySubtitle: String,
 
     val isFullScreenMap: Boolean,
-    val dayReplayActive: Boolean,
+    val tripMode: MapTripMode?,
+    val dayReplayEnabled: Boolean,
     val showOfficialWebGisDialog: Boolean,
     val showMapHospitalPharmacyDialog: Boolean,
     val searchQuery: String,

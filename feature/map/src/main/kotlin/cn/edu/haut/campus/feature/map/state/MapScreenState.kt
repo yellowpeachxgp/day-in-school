@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.location.CampusMapNavigator
@@ -81,7 +82,11 @@ internal fun rememberMapScreenAssembly(
     var isFullScreenMap by remember(initialClassroomQuery, activeSchool.id) {
         mutableStateOf(!initialClassroomQuery.isNullOrBlank())
     }
-    var dayReplayActive by remember { mutableStateOf(false) }
+    val trips = remember(repository) { MapTripAccess(context, repository.currentAccountScope) }
+    val tripsAvailable = campusScope.hasBuiltInMap && repository.currentAccountScope.schoolId == activeSchool.id
+    LaunchedEffect(repository) {
+        repository.profileDataWiper.registerBeforeWipeHook("map_day_replay") { trips.clear() }
+    }
     var showOfficialWebGisDialog by remember { mutableStateOf(false) }
     var showMapHospitalPharmacyDialog by remember { mutableStateOf(false) }
 
@@ -231,7 +236,7 @@ internal fun rememberMapScreenAssembly(
             expandRouteSteps = false
             manualOriginBuilding = null
             selectDestination(null)
-            dayReplayActive = false
+            trips.close()
             isFollowingUser = true
             locationRefreshEpoch++
             if (inActiveCampus) {
@@ -444,8 +449,10 @@ internal fun rememberMapScreenAssembly(
     val onAction: (MapUiAction) -> Unit = { action ->
         when (action) {
             is MapUiAction.SetFullScreenMap -> isFullScreenMap = action.enabled
-            MapUiAction.OpenDayReplay -> dayReplayActive = campusScope.hasBuiltInMap
-            MapUiAction.CloseDayReplay -> dayReplayActive = false
+            is MapUiAction.SetDayReplayEnabled -> if (tripsAvailable) trips.changeReplay(action.enabled)
+            MapUiAction.OpenCommuteComparison -> if (tripsAvailable) trips.open(MapTripMode.COMPARE)
+            MapUiAction.OpenDayReplay -> if (tripsAvailable) trips.open(MapTripMode.REPLAY)
+            MapUiAction.CloseDayReplay -> trips.close()
             is MapUiAction.SetOfficialWebGisDialogVisible -> showOfficialWebGisDialog = action.visible
             is MapUiAction.SetHospitalPharmacyDialogVisible -> showMapHospitalPharmacyDialog = action.visible
             is MapUiAction.SetIndoorSecondaryMapVisible -> showIndoorSecondaryMap = action.visible
@@ -790,7 +797,8 @@ internal fun rememberMapScreenAssembly(
         electricityBadge = elecBadge,
         electricitySubtitle = elecSub,
         isFullScreenMap = isFullScreenMap && (campusScope.available || (isDrawingZoneMode && userLocation != null)),
-        dayReplayActive = dayReplayActive,
+        tripMode = trips.mode.takeIf { tripsAvailable },
+        dayReplayEnabled = tripsAvailable && trips.replayEnabled,
         showOfficialWebGisDialog = isLianhuajieActive && showOfficialWebGisDialog,
         showMapHospitalPharmacyDialog = showMapHospitalPharmacyDialog,
         searchQuery = searchQuery,

@@ -18,6 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,7 @@ import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateView
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
@@ -142,16 +147,9 @@ internal fun MapOverviewDirectorySection(
         }
 
         if (state.mapProviderAvailable) {
-            // 一日回放入口卡
-            MapFeatureBannerCard(
-                title = stringResource(R.string.cis_map_entry_day_replay_title),
-                subtitle = stringResource(R.string.cis_map_entry_day_replay_sub),
-                badge = stringResource(R.string.cis_map_entry_day_replay_badge),
-                stackContent = stackSingleColumn,
-                onClick = { onAction(MapUiAction.OpenDayReplay) }
-            )
-
+            MapTripTools(state.dayReplayEnabled, onAction)
         }
+
         // 校医院药品价格公示入口卡
         if (state.activeSchool.id == SchoolDirectory.HAUT_SCHOOL_ID) {
             MapFeatureBannerCard(
@@ -462,5 +460,49 @@ private fun MapFeatureBannerCard(
                 XPeachStatusDotText(text = badge, dotColor = XPeachTheme.readablePrimary)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MapTripTools(replayEnabled: Boolean, onAction: (MapUiAction) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    XPeachFilterPill(
+        label = stringResource(if (expanded) R.string.cis_map_tools_collapse else R.string.cis_map_tools_expand),
+        selected = expanded,
+        onClick = { expanded = !expanded },
+        modifier = Modifier.testTag("map_tools_toggle")
+    )
+    if (!expanded) return
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+        ) {
+            CampusOutlinedButton(
+                label = stringResource(R.string.cis_map_compare_commutes),
+                onClick = { onAction(MapUiAction.OpenCommuteComparison) },
+                modifier = Modifier.testTag("map_compare_commutes")
+            )
+            XPeachFilterPill(
+                label = stringResource(if (replayEnabled) R.string.cis_map_disable_replay else R.string.cis_map_enable_replay),
+                selected = replayEnabled,
+                onClick = { onAction(MapUiAction.SetDayReplayEnabled(!replayEnabled)) },
+                modifier = Modifier.testTag("map_replay_toggle")
+            )
+            if (replayEnabled) {
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_map_entry_day_replay_title),
+                    onClick = { onAction(MapUiAction.OpenDayReplay) },
+                    modifier = Modifier.testTag("map_replay_open")
+                )
+            }
+        }
+        Spacer(Modifier.height(SpacingTokens.Sm))
+        Text(
+            text = stringResource(R.string.cis_map_replay_setting_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

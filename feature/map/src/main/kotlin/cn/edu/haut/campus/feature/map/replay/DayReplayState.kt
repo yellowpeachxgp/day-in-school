@@ -23,7 +23,8 @@ internal data class DayReplayUiState(
     val playback: DayReplayPlaybackPosition,
     val buildingPoolReady: Boolean,
     /** 底图渲染用楼宇池（含未参与的楼宇，保证地图上下文完整）；只读快照。 */
-    val mapBuildings: List<Building> = emptyList()
+    val mapBuildings: List<Building> = emptyList(),
+    val comparisonOnly: Boolean = false
 ) {
     val timelineStartMinute: Int get() = primaryPlan?.timelineStartMinute ?: 8 * 60
     val timelineEndMinute: Int get() = primaryPlan?.timelineEndMinute ?: 18 * 60
