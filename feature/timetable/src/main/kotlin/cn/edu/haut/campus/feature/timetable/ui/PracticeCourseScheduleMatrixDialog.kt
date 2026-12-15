@@ -1,6 +1,14 @@
 package cn.edu.haut.campus.feature.timetable.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,7 +39,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
-import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
@@ -48,6 +55,7 @@ import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.OccurrenceRule
 import cn.edu.haut.campus.feature.timetable.R
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
+import cn.edu.haut.campus.feature.timetable.state.TimetableUiState
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteCompletion
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
@@ -80,6 +88,16 @@ private val PERIOD_PRESETS = listOf(
     "1" to "2", "3" to "4", "5" to "6", "7" to "8",
     "9" to "10", "11" to "12", "1" to "4", "5" to "8", "1" to "8"
 )
+
+/** 限制数字范围后再展开区间，避免无效长区间阻塞输入。 */
+internal fun parseScheduleWeeks(text: String): Set<Int> {
+    if (text.length > 160 || Regex("[0-9]+").findAll(text).any {
+            it.value.toIntOrNull()?.let { number -> number !in 1..PeriodTimeEditor.MAX_WEEK_NO } != false
+        }) return emptySet()
+    val segments = text.split(',', '，', ';', '；')
+    if (segments.any { WeeksSetParser.parse(it).isEmpty() }) return emptySet()
+    return WeeksSetParser.parse(text)
+}
 
 private fun formatWeekSetCompact(weeks: Set<Int>): String {
     val sorted = weeks.sorted()
@@ -124,6 +142,7 @@ fun PracticeCourseScheduleMatrixDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     unscheduled: UnscheduledPracticalCourseUiModel,
@@ -131,7 +150,8 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     onDismiss: () -> Unit,
     onAction: (TimetableUiAction) -> Unit,
     snapshotIsCurrent: Boolean = true,
-    initialSeeds: List<PracticeMatrixGroupSeed> = emptyList()
+    initialSeeds: List<PracticeMatrixGroupSeed> = emptyList(),
+    schedule: TimetableUiState? = null
 ) {
     PracticeCourseScheduleMatrixHost(
         unscheduled = unscheduled,
@@ -139,23 +159,35 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
         onDismiss = onDismiss,
         onAction = onAction,
         snapshotIsCurrent = snapshotIsCurrent,
-        initialSeeds = initialSeeds
+        initialSeeds = initialSeeds,
+        schedule = schedule
     ) { title, body, confirmButton, dismissButton, writePending ->
-        XPeachAlertDialog(
+        Dialog(
             onDismissRequest = { if (!writePending) onDismiss() },
-            modifier = Modifier.testTag("practice_matrix_dialog"),
-            title = title,
-            text = body,
-            confirmButton = confirmButton,
-            dismissButton = dismissButton
-        )
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(Modifier.fillMaxSize().testTag("practice_matrix_dialog")) {
+                Column(
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding()
+                        .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    title()
+                    Box(Modifier.weight(1f).fillMaxWidth()) { body() }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        dismissButton()
+                        confirmButton()
+                    }
+                }
+            }
+        }
     }
 }
 
-/**
- * 供 Preview 与 Roborazzi 截图复用的 `#22` 实践课排课矩阵弹窗卡片壳（与生产 `XPeachAlertDialog`
- * 共享 100% 业务状态与正文 Composable，仅剥离原生 `DialogWindow` 避免 Robolectric SDK 36 焦点空闲挂死）。
- */
+/** 预览与截图共用正式矩阵编辑内容，跳过原生窗口。 */
 @Composable
 internal fun PracticeCourseScheduleMatrixDialogCard(
     unscheduled: UnscheduledPracticalCourseUiModel,
@@ -192,6 +224,7 @@ private fun PracticeCourseScheduleMatrixHost(
     onAction: (TimetableUiAction) -> Unit,
     snapshotIsCurrent: Boolean,
     initialSeeds: List<PracticeMatrixGroupSeed>,
+    schedule: TimetableUiState? = null,
     renderContainer: @Composable (
         title: @Composable () -> Unit,
         body: @Composable () -> Unit,
@@ -229,7 +262,7 @@ private fun PracticeCourseScheduleMatrixHost(
                 listOf(
                     PracticeRuleGroupDraft(
                         id = "group_1",
-                        weeks = unscheduled.rawWeeks.takeIf { it.isNotBlank() && WeeksSetParser.parse(it).isNotEmpty() } ?: defaultWeeks,
+                        weeks = unscheduled.rawWeeks.takeIf { it.isNotBlank() && parseScheduleWeeks(it).isNotEmpty() } ?: defaultWeeks,
                         room = defaultRoom
                     )
                 )
@@ -250,8 +283,17 @@ private fun PracticeCourseScheduleMatrixHost(
     val batchPeriodFmt = stringResource(R.string.cis_timetable_n03_practice_batch_feedback_period_fmt)
     val batchWeekFmt = stringResource(R.string.cis_timetable_n03_practice_batch_feedback_week_fmt)
 
+    val maxWeek = schedule?.currentTerm?.weekCount ?: PeriodTimeEditor.MAX_WEEK_NO
+    var previous by remember(unscheduled) { mutableStateOf<List<PracticeRuleGroupDraft>?>(null) }
+    fun change(next: List<PracticeRuleGroupDraft>) {
+        if (writePending || staleSnapshot || next == groups) return
+        previous = groups
+        groups = next
+        error = null
+        batchFeedback = null
+    }
     fun updateGroup(id: String, transform: (PracticeRuleGroupDraft) -> PracticeRuleGroupDraft) {
-        groups = groups.map { if (it.id == id) transform(it) else it }
+        change(groups.map { if (it.id == id) transform(it) else it })
     }
 
     fun shiftAllWeekdays(delta: Int) {
@@ -259,9 +301,9 @@ private fun PracticeCourseScheduleMatrixHost(
             batchFeedback = batchDayEmptyMsg
             return
         }
-        groups = groups.map { g ->
+        change(groups.map { g ->
             g.copy(weekdays = g.weekdays.map { day -> ((day - 1 + delta).mod(7)) + 1 }.toSet())
-        }
+        })
         error = null
         batchFeedback = batchDayFmt.format(delta)
     }
@@ -279,32 +321,34 @@ private fun PracticeCourseScheduleMatrixHost(
             }
             g.copy(startPeriod = (sp + delta).toString(), endPeriod = (ep + delta).toString())
         }
-        groups = shifted
+        change(shifted)
         error = null
         batchFeedback = batchPeriodFmt.format(delta)
     }
 
     fun shiftAllWeeks(delta: Int) {
         val shifted = groups.map { g ->
-            val parsed = WeeksSetParser.parse(g.weeks)
+            val parsed = parseScheduleWeeks(g.weeks)
             val next = parsed.map { it + delta }.toSet()
-            if (parsed.isEmpty() || next.any { it !in 1..PeriodTimeEditor.MAX_WEEK_NO }) {
+            if (parsed.isEmpty() || next.any { it !in 1..maxWeek }) {
                 batchFeedback = batchOverflowMsg
                 return
             }
             g.copy(weeks = formatWeekSetCompact(next))
         }
-        groups = shifted
+        change(shifted)
         error = null
         batchFeedback = batchWeekFmt.format(delta)
     }
 
     fun buildOccurrencesStrict(): List<OccurrenceRule> {
         val occurrences = mutableListOf<OccurrenceRule>()
-        for (group in groups) {
+        for ((index, group) in groups.withIndex()) {
+            require(group.weekdays.isNotEmpty()) { "请选择第 ${index + 1} 组的上课日，或删除该组" }
             val start = group.startPeriod.trim().toIntOrNull() ?: -1
             val end = group.endPeriod.trim().toIntOrNull() ?: -1
-            val weeks = WeeksSetParser.parse(group.weeks)
+            val weeks = parseScheduleWeeks(group.weeks)
+            require(weeks.isNotEmpty() && weeks.all { it in 1..maxWeek }) { "请输入第 1 至 $maxWeek 周内的有效周次" }
             val customStart = group.customStart.trim().takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { LocalTime.parse(raw) }.getOrNull() ?: throw IllegalArgumentException(customStartErr)
             }
@@ -334,7 +378,7 @@ private fun PracticeCourseScheduleMatrixHost(
             val rules = groups.flatMap { group ->
                 val start = group.startPeriod.trim().toIntOrNull() ?: -1
                 val end = group.endPeriod.trim().toIntOrNull() ?: -1
-                val weeks = WeeksSetParser.parse(group.weeks)
+                val weeks = parseScheduleWeeks(group.weeks)
                 val cStart = group.customStart.trim().takeIf { it.isNotBlank() }?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 val cEnd = group.customEnd.trim().takeIf { it.isNotBlank() }?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 group.weekdays.sorted().map { day ->
@@ -345,6 +389,22 @@ private fun PracticeCourseScheduleMatrixHost(
         }
     }
     val hasOverlapOrConflict = liveIssues.isNotEmpty()
+    val parsedDraft = remember(groups, maxWeek) { runCatching { buildOccurrencesStrict() } }
+    val preview = remember(schedule) { schedule?.let { SchedulePreview(it) } }
+    val slots = remember(preview, parsedDraft) { preview?.practice(parsedDraft.getOrNull().orEmpty()).orEmpty() }
+    val missing = remember(unscheduled, slots) {
+        parseScheduleWeeks(unscheduled.rawWeeks) - slots.mapNotNull { it.week }.toSet()
+    }
+    val conflicts = slots.filter { it.conflicts.isNotEmpty() }
+    val internalConflict = remember(slots) {
+        slots.zipWithNext().firstOrNull { (left, right) ->
+            left.date == right.date && left.end != null && right.start != null && right.start < left.end
+        }
+    }
+    val needsReview = schedule != null && (missing.isNotEmpty() || conflicts.isNotEmpty() ||
+        slots.any { it.start == null || it.end == null })
+    var reviewed by remember(groups, slots, missing) { mutableStateOf(false) }
+    var expanded by remember(groups) { mutableStateOf(false) }
     val fieldShape = RoundedCornerShape(RadiusTokens.Control)
 
     renderContainer(
@@ -393,6 +453,49 @@ private fun PracticeCourseScheduleMatrixHost(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (schedule != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(
+                            "共 ${slots.size} 次 · ${slots.distinctBy { it.date }.size} 天 · ${conflicts.size} 次可能冲突",
+                            modifier = Modifier.testTag("practice_schedule_summary")
+                        )
+                        if (previous != null) {
+                            CampusTextButton(
+                                label = "撤销上一步",
+                                enabled = !writePending && !staleSnapshot,
+                                onClick = {
+                                    previous?.let { groups = it }
+                                    previous = null
+                                    batchFeedback = null
+                                    error = null
+                                },
+                                modifier = Modifier.testTag("practice_undo_draft")
+                            )
+                        }
+                    }
+                    if (slots.isNotEmpty()) {
+                        val visible = if (expanded) slots else slots.sortedByDescending { it.conflicts.isNotEmpty() }.take(3)
+                        for (slot in visible) {
+                            Text(
+                                slot.summary, style = MaterialTheme.typography.bodySmall,
+                                color = if (slot.conflicts.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (slots.size > 3) {
+                            CampusTextButton(
+                                label = if (expanded) "收起日期" else "查看全部日期",
+                                onClick = { expanded = !expanded }
+                            )
+                        }
+                    }
+                    if (missing.isNotEmpty()) {
+                        Text(
+                            "原周次中尚未安排 ${WeeksSetParser.format(missing)}。保存后本门课会移出待排名单。",
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("practice_missing_weeks")
+                        )
+                    }
+                }
                 // 全局批量平移工具条（星期 / 节次 / 周次语义按钮，不依赖手势拖拽）
                 PracticeBatchShiftPanel(
                     enabled = !writePending && !staleSnapshot,
@@ -402,6 +505,13 @@ private fun PracticeCourseScheduleMatrixHost(
                     onShiftWeek = ::shiftAllWeeks
                 )
 
+                if (internalConflict != null) {
+                    PeriodConflictBanner(
+                        title = "同一天的两个时段重叠",
+                        detail = "${internalConflict.first.summary} 与 ${internalConflict.second.time}",
+                        testTag = "practice_date_conflict"
+                    )
+                }
                 if (staleSnapshot) {
                     PeriodConflictBanner(
                         title = stringResource(R.string.cis_timetable_n03_practice_snapshot_conflict_title),
@@ -424,7 +534,7 @@ private fun PracticeCourseScheduleMatrixHost(
                         highlightedConflict = hasOverlapOrConflict,
                         stackFields = stackFields,
                         fieldShape = fieldShape,
-                        onDelete = { groups = groups.filterNot { it.id == group.id } },
+                        onDelete = { change(groups.filterNot { it.id == group.id }) },
                         onUpdate = { transform -> updateGroup(group.id, transform) }
                     )
                 }
@@ -434,16 +544,16 @@ private fun PracticeCourseScheduleMatrixHost(
                     enabled = !writePending && !staleSnapshot,
                     onClick = {
                         val next = groups.size + 1
-                        groups = groups + PracticeRuleGroupDraft(
+                        change(groups + PracticeRuleGroupDraft(
                             id = "group_${next}_${System.nanoTime()}",
                             weeks = groups.lastOrNull()?.weeks ?: defaultWeeks,
                             room = groups.lastOrNull()?.room ?: defaultRoom
-                        )
+                        ))
                     },
                     modifier = Modifier.fillMaxWidth().testTag("practice_add_group_button")
                 )
 
-                val extraError = if (staleSnapshot) null else error ?: writeError
+                val extraError = if (staleSnapshot || schedule != null) null else error ?: writeError
                 extraError?.let { msg ->
                     Text(
                         text = msg,
@@ -456,13 +566,37 @@ private fun PracticeCourseScheduleMatrixHost(
         },
         {
             val invalidMsg = stringResource(R.string.cis_timetable_n03_practice_error_invalid)
+            if (schedule != null && !staleSnapshot) {
+                val message = error ?: writeError ?: if (reviewed) {
+                    "可能冲突 ${conflicts.size} 次 · 未安排 ${missing.size} 周 · 作息待确认 ${slots.count { it.start == null || it.end == null }} 次"
+                } else null
+                message?.let {
+                    Text(it, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error)
+                }
+            }
             CampusPrimaryButton(
-                label = stringResource(if (writePending) R.string.cis_timetable_n03_action_saving else R.string.cis_timetable_n03_practice_action_confirm),
+                label = when {
+                    writePending -> stringResource(R.string.cis_timetable_n03_action_saving)
+                    reviewed -> "确认排入"
+                    else -> stringResource(R.string.cis_timetable_n03_practice_action_confirm)
+                },
                 enabled = !writePending && !staleSnapshot,
                 onClick = {
                     error = null
-                    val parsed = runCatching { buildOccurrencesStrict() }.getOrElse {
+                    val parsed = parsedDraft.getOrElse {
                         error = it.message ?: invalidMsg
+                        return@CampusPrimaryButton
+                    }
+                    if (internalConflict != null) {
+                        error = "请先调整同一天重叠的时段"
+                        return@CampusPrimaryButton
+                    }
+                    if (schedule != null && slots.isEmpty()) {
+                        error = "校历中没有可上课的日期，请检查周次和休假安排"
+                        return@CampusPrimaryButton
+                    }
+                    if (needsReview && !reviewed) {
+                        reviewed = true
                         return@CampusPrimaryButton
                     }
                     val token = writeLifecycle.begin(TimetableWriteKind.SchedulePracticalCourseMatrix)

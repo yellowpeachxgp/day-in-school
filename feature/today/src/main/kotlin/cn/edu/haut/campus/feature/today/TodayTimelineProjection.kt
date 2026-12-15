@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -42,8 +43,11 @@ import kotlinx.coroutines.flow.shareIn
 
 /** Today 的统一 Timeline 读取路径；UI 只消费投影结果，不再自行展开课程规则。 */
 internal fun interface TodayTimelineProjection {
-    fun observeEvents(): Flow<List<TimelineEvent>>
+    fun observeSnapshots(): Flow<TodayTimelineSnapshot>
+    fun observeEvents(): Flow<List<TimelineEvent>> = observeSnapshots().map { it.events }
 }
+
+internal data class TodayTimelineSnapshot(val term: Term?, val events: List<TimelineEvent>)
 
 private data class CourseTimelineInputs(
     val term: Term?,
@@ -86,9 +90,10 @@ private fun localTimelineProvenance(scope: SchoolAccountScope, sourceRecordId: S
 private fun courseTimelineSnapshots(
     repository: CampusRepository,
     scope: SchoolAccountScope,
-    zone: ZoneId
+    zone: ZoneId,
+    viewedTerm: Flow<Term?>
 ): Flow<CourseScheduleTimelineSnapshot> = combine(
-    repository.termRepository.currentTermFlow,
+    viewedTerm,
     repository.timetableRepository.coursesFlow,
     repository.timetableRepository.rulesFlow,
     repository.termRepository.periodTimesFlow,
@@ -153,23 +158,24 @@ internal class RepositoryTodayTimelineProjection(
 ) : TodayTimelineProjection {
     private val currentTermFlow = currentTermFlow.distinctUntilChanged()
 
-    private val courseInputProvider = CourseScheduleTimelineInputProvider { requestScope, _ ->
+    private fun courseInputProvider(term: Term?) = CourseScheduleTimelineInputProvider { requestScope, _ ->
         require(requestScope == accountScope) { "课程 Timeline 输入 scope 不一致" }
-        courseSnapshots
+        courseSnapshots.filter { it.terms.singleOrNull() == term }
     }
-    private val examInputProvider = ExamTimelineInputProvider { requestScope, _ ->
+    private fun examInputProvider(term: Term?) = ExamTimelineInputProvider { requestScope, _ ->
         require(requestScope == accountScope) { "考试 Timeline 输入 scope 不一致" }
-        examSnapshots
+        examSnapshots.map { snapshot -> snapshot.copy(exams = snapshot.exams.filter { it.termId == term?.id }) }
     }
     private val personalSource = PersonalTimelineSource(personalInputProvider)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun observeEvents(): Flow<List<TimelineEvent>> = currentTermFlow.flatMapLatest { term ->
+    override fun observeSnapshots(): Flow<TodayTimelineSnapshot> = currentTermFlow.flatMapLatest { term ->
+        val courseInputProvider = courseInputProvider(term)
         val timelineService = DefaultTimelineService(
             listOf(
                 CourseTimelineSource(courseInputProvider),
                 PracticeTimelineSource(courseInputProvider),
-                ExamTimelineSource(examInputProvider),
+                ExamTimelineSource(examInputProvider(term)),
                 personalSource
             ) + additionalSources
         )
@@ -177,7 +183,7 @@ internal class RepositoryTodayTimelineProjection(
             scope = accountScope,
             window = windowFor(term),
             filter = TimelineFilter.ALL
-        )
+        ).map { TodayTimelineSnapshot(term, it) }
     }
 
     private fun windowFor(term: Term?): TimeWindow {
@@ -201,18 +207,19 @@ internal class RepositoryTodayTimelineProjection(
 internal fun repositoryTodayTimelineProjection(
     repository: CampusRepository,
     sharingScope: CoroutineScope,
+    viewedTerm: Flow<Term?> = repository.termRepository.currentTermFlow,
     additionalSources: List<TimelineSource> = emptyList()
 ): TodayTimelineProjection {
     val accountScope = repository.currentAccountScope
     val zone = repository.timeZone
-    val courseSnapshots = courseTimelineSnapshots(repository, accountScope, zone)
+    val courseSnapshots = courseTimelineSnapshots(repository, accountScope, zone, viewedTerm)
         .shareIn(sharingScope, SharingStarted.Lazily, replay = 1)
     val examSnapshots = examTimelineSnapshots(repository, accountScope, zone)
         .shareIn(sharingScope, SharingStarted.Lazily, replay = 1)
     return RepositoryTodayTimelineProjection(
         accountScope = accountScope,
         zone = zone,
-        currentTermFlow = repository.termRepository.currentTermFlow,
+        currentTermFlow = viewedTerm,
         courseSnapshots = courseSnapshots,
         examSnapshots = examSnapshots,
         personalInputProvider = RoomPersonalEventTimelineInputProvider(

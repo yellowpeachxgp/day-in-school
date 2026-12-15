@@ -1,6 +1,12 @@
 package cn.edu.haut.campus.feature.timetable
 
 import androidx.lifecycle.ViewModel
+import cn.edu.haut.campus.core.model.Term
+import cn.edu.haut.campus.feature.timetable.state.withTerms
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
@@ -29,8 +35,8 @@ import kotlinx.coroutines.launch
 class TimetableViewModel internal constructor(
     private val repository: CampusRepository,
     private val writeExecutor: TimetableWriteExecutor,
-    timelineProjectionFactory: (CoroutineScope) -> TimetableTimelineProjection = { projectionScope ->
-        repositoryTimetableTimelineProjection(repository, projectionScope)
+    timelineProjectionFactory: (CoroutineScope, Flow<Term?>) -> TimetableTimelineProjection = { projectionScope, viewedTerm ->
+        repositoryTimetableTimelineProjection(repository, projectionScope, viewedTerm)
     }
 ) : ViewModel() {
     private class SessionMismatchCancellationException :
@@ -48,7 +54,8 @@ class TimetableViewModel internal constructor(
     val effects = _effects.asSharedFlow()
 
     init {
-        collect(timelineProjectionFactory(scope).observeEvents()) { value ->
+        val viewedTerm = uiState.map { it.currentTerm }.distinctUntilChanged()
+        collect(timelineProjectionFactory(scope, viewedTerm).observeEvents()) { value ->
             _uiState.update {
                 it.copy(
                     timelineEvents = value.events,
@@ -56,8 +63,11 @@ class TimetableViewModel internal constructor(
                 )
             }
         }
-        collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.copy(terms = value) } }
-        collect(repository.termRepository.currentTermFlow) { value -> _uiState.update { it.copy(currentTerm = value) } }
+        collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.withTerms(value) } }
+        collect(repository.examRepository.examSchedulesFlow) { exams ->
+            val counts = exams.groupingBy { it.termId }.eachCount()
+            _uiState.update { it.copy(examsByTerm = counts) }
+        }
         collect(repository.timetableRepository.coursesFlow) { value -> _uiState.update { it.copy(courses = value) } }
         collect(repository.timetableRepository.rulesFlow) { value -> _uiState.update { it.copy(scheduleRules = value) } }
         collect(repository.termRepository.periodTimesFlow) { value -> _uiState.update { it.copy(periodTimes = value) } }
@@ -107,11 +117,20 @@ class TimetableViewModel internal constructor(
             is TimetableUiAction.ConsumeWriteCompletion -> _uiState.update { state ->
                 state.copy(writeCompletions = state.writeCompletions - action.token)
             }
-            is TimetableUiAction.SelectCurrentTerm -> launchDurableOperation(
-                kind = TimetableWriteKind.SelectCurrentTerm,
-                operationToken = action.writeToken,
-                write = { repository.termRepository.selectCurrentTerm(action.termId) }
-            )
+            is TimetableUiAction.SelectCurrentTerm -> {
+                // 沿用对话框的完成令牌，但不进入写入队列，不改全局学期、提醒或组件。
+                val id = writeSequence.incrementAndGet()
+                _uiState.update { state ->
+                    val exists = state.terms.any { it.id == action.termId }
+                    val next = if (exists) state.withTerms(state.terms, action.termId) else state
+                    val token = action.writeToken ?: return@update next
+                    val completion = TimetableWriteCompletion(
+                        id, TimetableWriteKind.SelectCurrentTerm, token,
+                        if (exists) null else "学期已变化，请重新选择"
+                    )
+                    next.copy(writeCompletions = next.writeCompletions + (token to completion))
+                }
+            }
             is TimetableUiAction.UpdateTermStartDate -> launchDurableOperation(
                 kind = TimetableWriteKind.UpdateTermStartDate,
                 operationToken = action.writeToken,
@@ -121,6 +140,48 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.ResetSingleDayOccurrenceEdit,
                 operationToken = action.writeToken,
                 write = { repository.timetableRepository.resetSingleDayOccurrenceEdit(action.occurrence) }
+            )
+            is TimetableUiAction.AddMakeup -> launchDurableOperation(
+                kind = TimetableWriteKind.AddMakeup,
+                operationToken = action.writeToken,
+                write = {
+                    val timetable = repository.timetableRepository
+                    require(action.source in timetable.rulesFlow.first()) { "原排课已变更，请重新选择" }
+                    val owner = repository.termRepository.termsFlow.first().firstOrNull { it.id == action.source.termId }
+                    require(owner != null &&
+                        cn.edu.haut.campus.core.domain.TeachingWeekCalculator.calculateRawTeachingWeek(action.date, owner) != null &&
+                        action.first in 1..30 && action.last in action.first..30
+                    ) { "请核对补课日期和节次" }
+                    val matches = timetable.occurrenceOverridesFlow.first().any {
+                        it.termId == owner.id && it.courseId == action.source.courseId && it.date == action.date &&
+                            it.startPeriod == action.first && it.endPeriod == action.last && !it.canceled
+                    }
+                    require(!matches) { "该时段已有此课程的调整，请先核对" }
+                    timetable.saveOccurrenceOverride(
+                        OccurrenceOverride(
+                            id = "ov_makeup_" + UUID.randomUUID(),
+                            termId = owner.id,
+                            courseId = action.source.courseId,
+                            date = action.date,
+                            startPeriod = action.first,
+                            endPeriod = action.last,
+                            room = action.room,
+                            reason = "单次补课"
+                        )
+                    )
+                }
+            )
+            is TimetableUiAction.DeleteMakeup -> launchDurableOperation(
+                kind = TimetableWriteKind.DeleteMakeup,
+                operationToken = action.writeToken,
+                write = {
+                    val row = action.row
+                    val timetable = repository.timetableRepository
+                    require(row.id.startsWith("ov_makeup_") && row.courseRuleId == null && row.moveId == null &&
+                        row.mutationToken.isNotBlank() && row in timetable.occurrenceOverridesFlow.first()
+                    ) { "补课已变化，请重新选择" }
+                    timetable.deleteOccurrenceOverride(row.id)
+                }
             )
             is TimetableUiAction.CancelClassOccurrence -> launchDurableOperation(
                 kind = TimetableWriteKind.CancelClassOccurrence,

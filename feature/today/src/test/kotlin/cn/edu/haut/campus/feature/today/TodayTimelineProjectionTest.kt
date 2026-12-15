@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.ExamScheduleItem
 import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
@@ -246,5 +247,29 @@ class TodayTimelineProjectionTest {
         assertEquals(TimelineTimeSemantics.DEADLINE, opportunity.timeSemantics)
         assertNull(opportunity.end)
         assertEquals("guide", opportunity.id.sourceId)
+    }
+
+    @Test
+    fun emptyAndExamOnlyTermsDoNotBorrowSixteenHistoricalExamsEvenOnOverlappingDates() = runTest {
+        val exam = ExamScheduleItem(
+            id = "current", termId = term.id, courseCode = "A", courseName = "期末考试",
+            examBatchName = "期末", examStageLabel = "第一场", examFormat = "笔试",
+            rawTimeText = "09:00–11:00", rawRoom = "教学楼", examDate = fixedNowDate,
+            startTime = LocalTime.of(9, 0), endTime = LocalTime.of(11, 0)
+        )
+        val history = List(16) { exam.copy(id = "old-$it", termId = "2025-2026-2") }
+        val exams = MutableStateFlow(examSnapshot().copy(exams = history))
+        val projection = RepositoryTodayTimelineProjection(
+            accountScope = scope,
+            zone = zone,
+            currentTermFlow = MutableStateFlow(term),
+            courseSnapshots = MutableStateFlow(courseSnapshot(1L).copy(courses = emptyList(), rules = emptyList())),
+            examSnapshots = exams,
+            personalInputProvider = PersonalEventTimelineInputProvider { _, _ -> flowOf(emptyList()) },
+            nowDate = { fixedNowDate }
+        )
+        assertTrue(projection.observeEvents().first().isEmpty())
+        exams.value = examSnapshot().copy(revision = 2L, exams = history + exam)
+        assertEquals(TimelineKind.EXAM, projection.observeEvents().first().single().kind)
     }
 }

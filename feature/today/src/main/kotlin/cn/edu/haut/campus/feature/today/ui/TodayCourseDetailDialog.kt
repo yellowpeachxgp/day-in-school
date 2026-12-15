@@ -27,6 +27,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.testTag
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,9 +82,12 @@ internal fun CourseDetailAndSnoozeDialog(
     onAction: (TodayUiAction) -> Unit,
     onNavigateToMapWithRoom: (String) -> Unit,
     onNavigateToTimetable: () -> Unit = {},
+    occurrenceOverrides: List<OccurrenceOverride> = emptyList(),
     onDismiss: () -> Unit
 ) {
     val occ = detailState.occurrence
+    var room by remember(occ) { mutableStateOf(occ.rawRoom) }
+    val adjustment = occurrenceOverrides.firstOrNull { it.id == occ.overrideId && it.termId == termId && it.date == occ.date }
     val event = remember(termId, occ) {
         ReminderPlanner.projectClassOccurrenceToEvent(termId, occ)
     }
@@ -156,6 +162,87 @@ internal fun CourseDetailAndSnoozeDialog(
                 }
 
                 XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
+
+                if (occ.ruleId != null && occ.startPeriod in 1..12 && occ.endPeriod in occ.startPeriod..12) {
+                    OutlinedTextField(
+                        value = room,
+                        onValueChange = { room = it },
+                        label = { Text("只改这次的教室") },
+                        enabled = !cancelWritePending,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("today_once_room")
+                    )
+                    if (room.trim() != occ.rawRoom && room.isNotBlank()) {
+                        CampusTextButton(
+                            label = "保存本次",
+                            enabled = !cancelWritePending,
+                            onClick = {
+                                val token = cancelWriteLifecycle.begin(TodayWriteKind.ChangeRoomOnce)
+                                onAction(TodayUiAction.ChangeRoomOnce(detailState, termId, room.trim(), token))
+                            }
+                        )
+                    }
+                }
+                if (adjustment != null && (adjustment.courseRuleId != null || adjustment.moveId != null)) {
+                    CampusTextButton(
+                        label = if (adjustment.moveId == null) "撤销本次调整" else "撤销本次调课",
+                        enabled = !cancelWritePending,
+                        onClick = {
+                            val token = cancelWriteLifecycle.begin(TodayWriteKind.RestoreCanceledOccurrence)
+                            onAction(TodayUiAction.RestoreCanceledOccurrence(
+                                termId, occ.date, occ.courseName, occ.overrideId, occ.mergedRuleIds,
+                                occurrenceOverrides, token, undoAdjustment = true
+                            ))
+                        }
+                    )
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    FilledTonalButton(
+                        onClick = { onNavigateToMapWithRoom(occ.rawRoom) },
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
+                    ) {
+                        Icon(
+                            Icons.Default.Navigation,
+                            contentDescription = null,
+                            modifier = Modifier.size(TouchTargetTokens.IconSm)
+                        )
+                        Spacer(modifier = Modifier.width(SpacingTokens.Xs))
+                        Text("路线导航", maxLines = 2)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val writeToken = cancelWriteLifecycle.begin(TodayWriteKind.CancelClassOccurrence)
+                            onAction(TodayUiAction.CancelClassOccurrence(detailState, termId, writeToken = writeToken))
+                        },
+                        enabled = !cancelWritePending,
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
+                    ) {
+                        val isTodayOcc = occ.date == LocalTodayClock.current.now().toLocalDate()
+                        Text(
+                            text = if (cancelWritePending) {
+                                "处理中…"
+                            } else if (isTodayOcc) {
+                                "今日停课"
+                            } else {
+                                "本节停课"
+                            },
+                            maxLines = 2
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onNavigateToTimetable,
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
+                    ) {
+                        Text("更多调课", maxLines = 2)
+                    }
+                }
 
                 // 智能提醒与「稍后提醒」控制区
                 XPeachWell(
@@ -370,53 +457,6 @@ internal fun CourseDetailAndSnoozeDialog(
                     }
                 }
 
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-                ) {
-                    FilledTonalButton(
-                        onClick = { onNavigateToMapWithRoom(occ.rawRoom) },
-                        shape = RoundedCornerShape(RadiusTokens.Control),
-                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
-                    ) {
-                        Icon(
-                            Icons.Default.Navigation,
-                            contentDescription = null,
-                            modifier = Modifier.size(TouchTargetTokens.IconSm)
-                        )
-                        Spacer(modifier = Modifier.width(SpacingTokens.Xs))
-                        Text("路线导航", maxLines = 2)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val writeToken = cancelWriteLifecycle.begin(TodayWriteKind.CancelClassOccurrence)
-                            onAction(TodayUiAction.CancelClassOccurrence(detailState, termId, writeToken = writeToken))
-                        },
-                        enabled = !cancelWritePending,
-                        shape = RoundedCornerShape(RadiusTokens.Control),
-                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
-                    ) {
-                        val isTodayOcc = occ.date == LocalTodayClock.current.now().toLocalDate()
-                        Text(
-                            text = if (cancelWritePending) {
-                                "停课写入中…"
-                            } else if (isTodayOcc) {
-                                "今日停课"
-                            } else {
-                                "本节停课"
-                            },
-                            maxLines = 2
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onNavigateToTimetable,
-                        shape = RoundedCornerShape(RadiusTokens.Control),
-                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
-                    ) {
-                        Text("调课/管理", maxLines = 2)
-                    }
-                }
             }
         },
         confirmButton = {

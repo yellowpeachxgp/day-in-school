@@ -377,4 +377,154 @@ class TimetableViewModelDurableWriteTest {
             fixture.close()
         }
     }
+
+    @Test
+    fun viewingAnotherTermNeverWritesTheSyncTarget() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "view_term_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val repo = fixture.repository.termRepository
+            val current = "2026-2027-1"
+            val history = "2025-2026-2"
+            repo.ensureTermExistsAndUpdateCalendar(history)
+            repo.ensureTermExistsAndUpdateCalendar(current, setCurrent = true)
+            val before = repo.currentTermContext()
+            val executor = TimetableWriteExecutor(writeScope, object : TimetableSessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String,
+                    sessionGeneration: Long,
+                    write: suspend () -> T
+                ): T? = error("查看学期不应进入持久写入")
+            })
+            val vm = fixture.startViewModel(executor)
+            withTimeout(10_000L) { vm.uiState.first { it.currentTerm?.id == current && it.terms.size == 2 } }
+            vm.onAction(TimetableUiAction.SelectCurrentTerm(history, "history"))
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            assertTrue(vm.uiState.value.writeCompletions.getValue("history").isSuccess)
+            assertEquals(before, repo.currentTermContext())
+            vm.onAction(TimetableUiAction.SelectCurrentTerm("missing", "stale"))
+            assertFalse(vm.uiState.value.writeCompletions.getValue("stale").isSuccess)
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            vm.onAction(TimetableUiAction.SelectCurrentTerm(current))
+            assertEquals(current, vm.uiState.value.currentTerm?.id)
+            assertEquals(before, repo.currentTermContext())
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
+    @Test
+    fun removeOneOfThreeDaysKeepsOtherTimesAndLastRemovalReturnsToPending() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(),
+            "prof_tt_matrix_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val executor = TimetableWriteExecutor(
+                writeScope = writeScope,
+                runner = object : TimetableSessionWriteRunner {
+                    override suspend fun <T : Any> withActiveSessionWrite(
+                        profileId: String,
+                        sessionGeneration: Long,
+                        write: suspend () -> T
+                    ): T? = write()
+                }
+            )
+            val viewModel = fixture.startViewModel(executor)
+            val matrixOperationKey = "matrix-operation"
+            val entity = UnscheduledAcademicCourseEntity(
+                termId = "2026-2027-1",
+                sourceKey = "matrix-source-key",
+                sourceId = "matrix-source",
+                name = "矩阵实践课",
+                teacher = "合成教师",
+                creditPlain = "2.0",
+                rawWeeks = "14-16周",
+                category = "集中实践",
+                syncedAtEpochMilli = 1L
+            )
+            fixture.dao.upsertUnscheduledCourses(listOf(entity))
+            val uiModel = UnscheduledPracticalCourseUiModel(
+                termId = entity.termId,
+                sourceKey = entity.sourceKey,
+                sourceId = entity.sourceId,
+                name = entity.name,
+                teacher = entity.teacher,
+                creditPlain = entity.creditPlain,
+                rawWeeks = entity.rawWeeks,
+                category = entity.category,
+                syncedAtEpochMilli = entity.syncedAtEpochMilli
+            )
+
+            val threeDays = listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
+            viewModel.onAction(TimetableUiAction.SchedulePracticalCourseMatrix(
+                uiModel, threeDays.map { day ->
+                    OccurrenceRule(day, 4, 6, setOf(14, 15, 16), "实训楼", LocalTime.of(11, 25), LocalTime.of(15, 10))
+                }, matrixOperationKey
+            ))
+            withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[matrixOperationKey]?.isSuccess == true } }
+            val before = fixture.dao.getRulesSnapshot()
+            assertEquals(3, before.size)
+            val middle = before.single { it.weekdayIso == 3 }
+            suspend fun remove(id: String) {
+                val token = "remove-$id"
+                viewModel.onAction(TimetableUiAction.DeleteCourseScheduleRule(id, token))
+                withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[token]?.isSuccess == true } }
+            }
+            remove(middle.id)
+            val remaining = fixture.dao.getRulesSnapshot()
+            assertEquals(before.toSet() - middle, remaining.toSet())
+            assertTrue(fixture.dao.getUnscheduledCoursesSnapshot().isEmpty())
+            for (rule in remaining) remove(rule.id)
+            assertTrue(fixture.dao.getRulesSnapshot().isEmpty())
+            assertEquals(entity.sourceKey, fixture.dao.getUnscheduledCoursesSnapshot().single().sourceKey)
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun standaloneMakeupAndUndoLeaveOriginalRulesUntouched() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "makeup_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val executor = TimetableWriteExecutor(writeScope, object : TimetableSessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String, sessionGeneration: Long, write: suspend () -> T
+                ): T? = write()
+            })
+            val vm = fixture.startViewModel(executor)
+            val termId = "2026-2027-1"
+            val date = java.time.LocalDate.of(2026, 8, 31)
+            fixture.repository.termRepository.ensureTermExistsAndUpdateCalendar(termId, date, setCurrent = true)
+            val timetable = fixture.repository.timetableRepository
+            timetable.addManualCourseWithRule(
+                termId, "合成课程", null, "原教室", DayOfWeek.MONDAY, 1, 2, setOf(1, 2), 0xFF0072BC
+            )
+            val rule = timetable.rulesFlow.first().single()
+            vm.onAction(TimetableUiAction.AddMakeup(rule, date.plusDays(1), 3, 4, "临时教室", "makeup"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["makeup"]?.isSuccess == true } }
+            val row = timetable.occurrenceOverridesFlow.first().single()
+            assertEquals(rule.courseId, row.courseId)
+            assertEquals(null, row.courseRuleId)
+            assertEquals(date.plusDays(1), row.date)
+            assertFalse(row.canceled)
+            vm.onAction(TimetableUiAction.DeleteMakeup(row.copy(mutationToken = "old"), "stale"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["stale"]?.isSuccess == false } }
+            assertEquals(row, timetable.occurrenceOverridesFlow.first().single())
+            vm.onAction(TimetableUiAction.DeleteMakeup(row, "undo"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["undo"]?.isSuccess == true } }
+            assertTrue(timetable.occurrenceOverridesFlow.first().isEmpty())
+            assertEquals(listOf(rule), timetable.rulesFlow.first())
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
 }

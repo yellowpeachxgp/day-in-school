@@ -16,13 +16,15 @@ import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.feature.today.state.TodayUiEffect
 import cn.edu.haut.campus.feature.today.ui.TodayScreen as TodayUiScreen
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import cn.edu.haut.campus.core.model.Term
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 
 private class TodayViewModelFactory(
     private val repository: CampusRepository,
     private val reminderCoordinator: ReminderCoordinator,
     private val writeExecutor: TodayWriteExecutor,
-    private val timelineProjectionFactory: (CoroutineScope) -> TodayTimelineProjection
+    private val timelineProjectionFactory: (CoroutineScope, Flow<Term?>) -> TodayTimelineProjection
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -70,10 +72,11 @@ fun TodayRoute(
         }
     }
     val timelineProjectionFactory = remember(repository, guideRuntime) {
-        val projectionFactory: (CoroutineScope) -> TodayTimelineProjection = { projectionScope ->
+        val projectionFactory: (CoroutineScope, Flow<Term?>) -> TodayTimelineProjection = { projectionScope, viewedTerm ->
             repositoryTodayTimelineProjection(
                 repository = repository,
                 sharingScope = projectionScope,
+                viewedTerm = viewedTerm,
                 additionalSources = listOfNotNull(guideRuntime?.timelineSource)
             )
         }
