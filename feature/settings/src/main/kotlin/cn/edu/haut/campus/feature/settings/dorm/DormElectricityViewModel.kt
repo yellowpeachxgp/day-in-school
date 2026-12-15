@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.campusservices.WanxiaoUtilityClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiAction
 import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiState
@@ -23,7 +24,7 @@ class DormElectricityViewModel(
     private val repository: CampusRepository,
     sessionStates: StateFlow<AccountSessionState>
 ) : ProfileSessionScopedViewModel(repository, sessionStates), DormElectricityUiAction {
-    private val mutableUiState = MutableStateFlow(DormElectricityUiState())
+    private val mutableUiState = MutableStateFlow(DormElectricityUiState(prefs = AppPreferencesState(utilitiesEnabled = false)))
     val uiState: StateFlow<DormElectricityUiState> = mutableUiState.asStateFlow()
 
     init {
@@ -76,7 +77,7 @@ class DormElectricityViewModel(
         repository.campusServicesRepository.addUtilityReading(meterId, value, topUpValue, note)
 
     override fun resetStateForInvalidSession() {
-        mutableUiState.value = DormElectricityUiState()
+        mutableUiState.value = DormElectricityUiState(prefs = AppPreferencesState(utilitiesEnabled = false))
     }
 
     companion object {

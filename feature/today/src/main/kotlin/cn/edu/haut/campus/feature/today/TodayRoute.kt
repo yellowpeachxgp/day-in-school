@@ -118,6 +118,7 @@ fun TodayRoute(
         state = state,
         onAction = viewModel::onAction,
         resetTrigger = resetTrigger,
+        supportsHautServices = repository.supportsHautServices,
         extensionSlot = {
             TodayHostExtensionSlot(
                 profileId = repository.profileId,

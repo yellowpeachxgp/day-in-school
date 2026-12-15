@@ -19,6 +19,24 @@ import java.time.ZonedDateTime
 class FocusSessionEngineTest {
 
     @Test
+    fun restartPreservesDeadlineAndSettlesTheSameGenerationOnlyOnce() {
+        val running = FocusSessionEngine.startSession(
+            currentRunningSession = null, durationMinutes = 25, nowEpochMs = 1_760_000_000_000L,
+            newSessionId = "restart"
+        ).updatedSession
+        val end = running.expectedEndAtEpochMs
+        val active = FocusSessionEngine.evaluateRestoreAction(running, end - 1)
+            as FocusSessionEngine.RestoreDecision.RescheduleActive
+        assertEquals(running, active.session)
+        val completion = FocusSessionEngine.evaluateRestoreAction(active.session, end)
+            as FocusSessionEngine.RestoreDecision.CompleteExpired
+        assertEquals(running.id to running.generation, completion.alarmToCancel)
+        assertEquals(end, completion.completedSession.completedAtEpochMs)
+        assertEquals(FocusSessionEngine.RestoreDecision.NoOp,
+            FocusSessionEngine.evaluateRestoreAction(completion.completedSession, end + 1))
+    }
+
+    @Test
     fun startCompleteAndIdempotency_preventDuplicateCompletion() {
         val t0 = 1_760_000_000_000L
         val started = FocusSessionEngine.startSession(

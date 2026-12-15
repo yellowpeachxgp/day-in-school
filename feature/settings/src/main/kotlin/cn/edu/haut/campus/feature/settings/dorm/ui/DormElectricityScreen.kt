@@ -116,7 +116,7 @@ internal fun DormElectricityScreenContent(
     val readings = state.readings
 
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
-    var accountReadState by remember { mutableStateOf(actions.readUtilityAccountResult()) }
+    var accountReadState by remember(actions) { mutableStateOf<UtilityAccountReadResult>(UtilityAccountReadResult.Empty) }
     var accountInput by remember { mutableStateOf("") }
     var isQuerying by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -158,8 +158,8 @@ internal fun DormElectricityScreenContent(
         }
     }
 
-    LaunchedEffect(actions, prefs.allowUnverifiedUtilityTransport, state.onlineRooms.isEmpty()) {
-        accountReadState = actions.readUtilityAccountResult()
+    LaunchedEffect(actions, prefs.utilitiesEnabled, prefs.allowUnverifiedUtilityTransport, state.onlineRooms.isEmpty()) {
+        accountReadState = if (prefs.utilitiesEnabled) actions.readUtilityAccountResult() else UtilityAccountReadResult.Empty
         if (accountReadState is UtilityAccountReadResult.InvalidatedAndReset) {
             statusBanner = "安全密钥已重置，请重新输入本人校园卡账号。"
         }

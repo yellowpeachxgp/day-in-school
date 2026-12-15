@@ -208,13 +208,17 @@ internal fun SettingsDataSectionContent(
                 )
             }
 
-            SettingsToggleLine(
-                title = stringResource(R.string.settings_sec_data_library_catalog_toggle),
-                checked = prefs.libraryNativeEnabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { actions.setCampusServiceFeatureFlag(libraryNativeEnabled = enabled) }
-                }
-            )
+            if (isHautCampus) {
+                SettingsToggleLine(
+                    title = stringResource(R.string.settings_sec_data_library_catalog_toggle),
+                    checked = prefs.libraryNativeEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { actions.setCampusServiceFeatureFlag(libraryNativeEnabled = enabled) }
+                    }
+                )
+            } else {
+                Text("本校暂未接入在线水电、馆藏和选座，可使用手工台账与专注计时。")
+            }
 
             if (isHautCampus) {
                 SettingsToggleLine(
@@ -226,15 +230,13 @@ internal fun SettingsDataSectionContent(
                 )
             }
 
-            if (isHautCampus) {
-                SettingsToggleLine(
-                    title = stringResource(R.string.settings_sec_data_focus_toggle),
-                    checked = prefs.focusEnabled,
-                    onCheckedChange = { enabled ->
-                        scope.launch { actions.setCampusServiceFeatureFlag(focusEnabled = enabled) }
-                    }
-                )
-            }
+            SettingsToggleLine(
+                title = stringResource(R.string.settings_sec_data_focus_toggle),
+                checked = prefs.focusEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { actions.setCampusServiceFeatureFlag(focusEnabled = enabled) }
+                }
+            )
 
             SettingsToggleLine(
                 title = stringResource(R.string.settings_sec_data_today_focus_pill_toggle),
