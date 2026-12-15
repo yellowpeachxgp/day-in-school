@@ -7,15 +7,15 @@
 
     <!-- 隐私边界卡片 -->
     <string name="settings_ai_privacy_title">隐私边界</string>
-    <string name="settings_ai_privacy_subtitle">BYOK 端侧隔离 · 云端零代理零留存</string>
-    <string name="settings_ai_privacy_body">Key 只在本机 Android Keystore AES-GCM 加密保存，按当前 Profile 隔离；不进入备份、日志、诊断或云端。每次发送前必须预览脱敏后的完整内容。</string>
-    <string name="settings_ai_privacy_tag_keystore">仅本机 Keystore</string>
-    <string name="settings_ai_privacy_tag_profile">按 Profile 隔离</string>
+    <string name="settings_ai_privacy_subtitle">使用你自己的密钥，直接连接所选 AI 服务</string>
+    <string name="settings_ai_privacy_body">密钥按档案加密保存在本机，不写入备份、日志或诊断，也不交给校园云。每次发送前请核对脱敏后的完整内容。</string>
+    <string name="settings_ai_privacy_tag_keystore">本机加密保存</string>
+    <string name="settings_ai_privacy_tag_profile">各档案独立</string>
     <string name="settings_ai_privacy_tag_no_backup">不进备份与日志</string>
     <string name="settings_ai_privacy_tag_preview_first">外发前必预览</string>
 
     <!-- BYOK 配置卡片 -->
-    <string name="settings_ai_byok_title">BYOK AI</string>
+    <string name="settings_ai_byok_title">使用自己的 AI 密钥</string>
     <string name="settings_ai_switch_on_desc">已开启，每次发送前仍需预览确认</string>
     <string name="settings_ai_switch_off_desc">默认关闭，打开后才可发起发送前预览</string>
     <string name="settings_ai_status_enabled_suffix"> · 已开启</string>
@@ -24,20 +24,20 @@
     <string name="settings_ai_key_status_configured">已配置</string>
     <string name="settings_ai_key_status_invalid">配置损坏，请重新保存</string>
     <string name="settings_ai_provenance_byok_detail">外部自配模型输出仅供参考，非校方官方数据</string>
-    <string name="settings_ai_unconfigured_hint">尚未配置 AI Provider。你可以使用任意 OpenAI 兼容 HTTPS endpoint；云端不会代理或保存请求。</string>
-    <string name="settings_ai_meta_endpoint">endpoint：%1$s</string>
+    <string name="settings_ai_unconfigured_hint">尚未设置 AI 服务。请填写兼容 OpenAI 的 HTTPS 服务地址。请求将直接发送给所选服务，校园云不代理或保存请求。</string>
+    <string name="settings_ai_meta_endpoint">服务地址 %1$s</string>
     <string name="settings_ai_meta_base_url">baseUrl：%1$s</string>
     <string name="settings_ai_meta_model_vision">model：%1$s · vision：%2$s</string>
     <string name="settings_ai_vision_supported">支持</string>
     <string name="settings_ai_vision_undeclared">未声明</string>
-    <string name="settings_ai_action_configure_provider">配置 Provider</string>
+    <string name="settings_ai_action_configure_provider">设置 AI 服务</string>
     <string name="settings_ai_action_update_config">更新配置</string>
     <string name="settings_ai_action_clear_key">清除 Key</string>
 
     <!-- 连通性测试卡片 -->
     <string name="settings_ai_connectivity_title">连通性测试</string>
-    <string name="settings_ai_connectivity_subtitle">仅在确认脱敏预览后签发单次同意</string>
-    <string name="settings_ai_connectivity_desc">先本地生成固定测试请求的预览；只有你确认发送后，才会生成单次 consent 并访问 Provider。</string>
+    <string name="settings_ai_connectivity_subtitle">预览脱敏后的内容，确认后只发送一次</string>
+    <string name="settings_ai_connectivity_desc">先在本机预览固定的测试内容。你确认后，才会向所选 AI 服务发送这次请求。</string>
     <string name="settings_ai_connectivity_preparing">生成预览中…</string>
     <string name="settings_ai_connectivity_sending">发送中…</string>
     <string name="settings_ai_connectivity_start">生成发送预览</string>
@@ -46,23 +46,23 @@
 
     <!-- 10 态矩阵文案 -->
     <string name="settings_ai_state_loading_title">正在读取或保存 AI 配置…</string>
-    <string name="settings_ai_state_loading_desc">仅访问本机 Keystore 与当前 Profile 配置，不连接云端。</string>
+    <string name="settings_ai_state_loading_desc">正在本机处理当前档案的 AI 设置，不会连接校园云。</string>
     <string name="settings_ai_state_empty_title">AI 服务未配置，默认关闭</string>
-    <string name="settings_ai_state_empty_desc">可使用任意 OpenAI 兼容 HTTPS endpoint；Key 只在本机 Android Keystore AES-GCM 加密保存，不进入备份、日志或云端。</string>
+    <string name="settings_ai_state_empty_desc">请填写兼容 OpenAI 的 HTTPS 服务地址。密钥加密保存在本机，不进入备份、日志或校园云。</string>
     <string name="settings_ai_state_invalid_key_title">配置损坏，无法解密本地 Key</string>
-    <string name="settings_ai_state_invalid_key_desc">当前 Profile 的本机 Android Keystore 密钥材料已失效或密文损坏，AI 服务已强制关闭。请重新配置并保存新 Key，或直接清除损坏配置。</string>
+    <string name="settings_ai_state_invalid_key_desc">当前档案的密钥无法读取，AI 服务已关闭。请重新输入并保存新密钥，或清除这份配置。</string>
     <string name="settings_ai_state_partial_title">AI 配置部分可用</string>
     <string name="settings_ai_state_partial_desc">当前保留本机已保存配置，但部分状态尚未核对完成，建议检查配置。</string>
     <string name="settings_ai_state_stale_title">AI 配置状态可能已过期</string>
-    <string name="settings_ai_state_stale_desc">当前展示为本机保存快照，建议核对 Provider 配置或重新生成发送预览。</string>
+    <string name="settings_ai_state_stale_desc">显示的是上次保存的设置。请核对服务地址并重新生成发送预览。</string>
     <string name="settings_ai_state_error_title">AI 配置操作失败</string>
     <string name="settings_ai_state_error_terminal_title">AI 配置当前不可用</string>
-    <string name="settings_ai_state_error_default_desc">AI 配置操作失败，请核对 HTTPS endpoint 与本机密钥状态。</string>
+    <string name="settings_ai_state_error_default_desc">未能完成设置。请核对 HTTPS 服务地址和本机密钥。</string>
     <string name="settings_ai_state_needs_permission_title">需要本机安全存储能力</string>
-    <string name="settings_ai_state_needs_permission_desc">BYOK Key 仅允许经由本机 Android Keystore 加密保存，不允许明文降级存储。</string>
-    <string name="settings_ai_state_needs_permission_summary">仅按当前 Profile 本机隔离，不进入备份与云端</string>
-    <string name="settings_ai_state_needs_login_title">需要先确认当前 Profile</string>
-    <string name="settings_ai_state_needs_login_desc">AI 配置与密钥按当前账号 Profile 严格隔离，请先确认有效档案后再管理。</string>
+    <string name="settings_ai_state_needs_permission_desc">如果本机无法加密保存密钥，应用不会以明文保存。</string>
+    <string name="settings_ai_state_needs_permission_summary">密钥仅保存在本机当前档案中，不进入备份或校园云。</string>
+    <string name="settings_ai_state_needs_login_title">请先确认当前档案</string>
+    <string name="settings_ai_state_needs_login_desc">不同账号和档案的设置与密钥分开保存。请先确认要管理的档案。</string>
     <string name="settings_ai_state_offline_title">当前处于离线状态</string>
     <string name="settings_ai_state_offline_desc">离线时可管理本机 AI 配置与清除密钥，但无法执行连通性测试。</string>
     <string name="settings_ai_state_unsupported_title">当前环境不支持 AI 服务</string>
@@ -72,8 +72,8 @@
     <string name="settings_ai_state_action_back">返回</string>
 
     <!-- Provider 配置弹窗 -->
-    <string name="settings_ai_editor_title">配置 OpenAI 兼容 Provider</string>
-    <string name="settings_ai_editor_desc">baseUrl 必须是 HTTPS，例如 https://provider.example/v1。更新配置时需重新输入 Key；Key 只写入本机安全存储，不回显、不可中途编辑。</string>
+    <string name="settings_ai_editor_title">设置兼容 OpenAI 的服务</string>
+    <string name="settings_ai_editor_desc">请输入 HTTPS 服务地址，例如 https://provider.example/v1。已保存的密钥不会显示，修改设置时请清空并重新输入。密钥在本机加密保存。</string>
     <string name="settings_ai_editor_baseurl_label">baseUrl（仅 HTTPS）</string>
     <string name="settings_ai_editor_model_label">model</string>
     <string name="settings_ai_editor_model_blank">AI model 不能为空或仅包含空白字符</string>
@@ -82,7 +82,7 @@
     <string name="settings_ai_editor_supports_vision">该模型支持图片理解（vision）</string>
     <string name="settings_ai_editor_http_blocked_title">已拦截非 HTTPS 地址</string>
     <string name="settings_ai_editor_http_blocked_fallback">只允许 HTTPS baseUrl</string>
-    <string name="settings_ai_editor_http_blocked_hint">出于隐私与密钥保护边界，必须使用标准 HTTPS endpoint，当前已禁止保存。</string>
+    <string name="settings_ai_editor_http_blocked_hint">请按上方提示修正地址。只能保存有效的 HTTPS 服务地址。</string>
     <string name="settings_ai_editor_save">安全保存</string>
     <string name="settings_ai_editor_cancel">取消</string>
 
@@ -100,7 +100,7 @@
 
     <!-- 清除确认弹窗 -->
     <string name="settings_ai_clear_title">清除 AI Key 与配置？</string>
-    <string name="settings_ai_clear_body">将删除当前 Profile 的 endpoint、Key、enabled 标记和 Keystore 密钥材料；此操作不会影响其它 Profile。备份中本来就不包含 AI Key。</string>
+    <string name="settings_ai_clear_body">将删除当前档案的服务地址、密钥、开关设置和本机加密密钥。其他档案不受影响。备份不含 AI 密钥，无法从中恢复。</string>
     <string name="settings_ai_clear_confirm">确认清除</string>
     <string name="settings_ai_clear_cancel">取消</string>
 
@@ -108,8 +108,8 @@
     <string name="settings_ai_preview_title">发送前预览</string>
     <string name="settings_ai_preview_target_model">目标：%1$s · 模型：%2$s</string>
     <string name="settings_ai_preview_purpose_line">用途：%1$s · 传输：HTTPS 直连（无云端代理）</string>
-    <string name="settings_ai_preview_metrics">文本 %1$d 字 · 附件 %2$d · maxTokens %3$d · 约 %4$d 字节</string>
-    <string name="settings_ai_preview_estimated_detail">请求体字节数与 Token 上限为本地估算值</string>
+    <string name="settings_ai_preview_metrics">文本 %1$d 字 · 附件 %2$d 个 · 最多生成 %3$d 个词元 · 请求约 %4$d 字节</string>
+    <string name="settings_ai_preview_estimated_detail">请求大小为本机估算值，词元数是生成上限，不代表实际用量。</string>
     <string name="settings_ai_preview_attachment_digest">附件 SHA-256 摘要（共 %1$d 项）：%2$s</string>
     <string name="settings_ai_preview_redaction_none">本地脱敏：未命中规则</string>
     <string name="settings_ai_preview_redaction_hit_header">本地脱敏命中（只显示类别和次数）：</string>

@@ -30,6 +30,7 @@ interface AlarmScheduler {
         schedule(task, preferExact = false)
 
     fun cancel(taskId: String, generation: Int)
+    fun cancelForWipe(taskId: String, generation: Int) = cancel(taskId, generation)
 }
 
 class AndroidAlarmScheduler(
@@ -149,7 +150,11 @@ class AndroidAlarmScheduler(
     }
 
     override fun cancel(taskId: String, generation: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        runCatching { cancelForWipe(taskId, generation) }
+    }
+
+    override fun cancelForWipe(taskId: String, generation: Int) {
+        val alarmManager = checkNotNull(context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)
         listOfNotNull(
             buildFirePendingIntent(
                 taskId = taskId,
@@ -165,11 +170,9 @@ class AndroidAlarmScheduler(
                 noCreate = true,
                 attachAccountScope = false
             )
-        ).forEach { existingPendingIntent ->
-            runCatching {
-                alarmManager.cancel(existingPendingIntent)
-                existingPendingIntent.cancel()
-            }
+        ).distinct().forEach { existingPendingIntent ->
+            alarmManager.cancel(existingPendingIntent)
+            existingPendingIntent.cancel()
         }
     }
 

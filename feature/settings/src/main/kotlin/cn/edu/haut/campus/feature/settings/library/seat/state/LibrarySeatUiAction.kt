@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationResult
 import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import java.time.LocalDate
 
@@ -60,7 +61,8 @@ interface LibrarySeatUiAction {
         planId: String,
         nowEpochMillis: Long = System.currentTimeMillis()
     ): Result<LibraryBookingPlanEntity>
-    suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity?
+    suspend fun stopBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult
+    suspend fun verifyBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult
     suspend fun cancelActiveLibrarySeatBooking(
         planId: String? = null,
         bookingId: String? = null

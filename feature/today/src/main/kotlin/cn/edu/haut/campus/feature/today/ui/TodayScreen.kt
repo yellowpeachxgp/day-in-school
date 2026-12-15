@@ -462,10 +462,24 @@ private fun TodayLegacyContent(
                 TodayLibrarySeatDynamicCard(
                     activePlans = activeSeatPlans,
                     onOpenLibrarySeats = onNavigateToLibrarySeats,
-                    onStopDelegation = { planId ->
-                        onAction(TodayUiAction.StopSeatDelegation(planId))
-                    }
+                    stoppingSeatPlanId = state.stoppingSeatPlanId,
+                    onStopDelegation = { plan -> onAction(TodayUiAction.StopSeatDelegation(plan)) }
                 )
+            }
+            // 已停止的任务会从卡片移除，回执独立显示，避免与课表和快递同步提示相互覆盖。
+            state.seatStopFeedback?.let { feedback ->
+                XPeachCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(text = feedback, style = MaterialTheme.typography.bodyMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                            CampusTextButton(label = "查看预约", onClick = onNavigateToLibrarySeats)
+                            CampusTextButton(
+                                label = "收起",
+                                onClick = { onAction(TodayUiAction.DismissSeatStopFeedback) }
+                            )
+                        }
+                    }
+                }
             }
 
             // 1.7 离下课 1 小时自动食堂推荐卡片（进入下课前 60 分钟窗口自动弹出）
