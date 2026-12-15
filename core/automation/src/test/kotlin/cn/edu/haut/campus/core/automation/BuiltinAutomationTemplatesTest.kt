@@ -55,7 +55,9 @@ class BuiltinAutomationTemplatesTest {
             val rule = template.instantiate(scope)
             assertFalse("模板必须默认关闭，等待用户显式启用", rule.enabled)
             assertEquals(template.id, rule.templateId)
-            assertTrue(rule.actions.isNotEmpty())
+            assertEquals(BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION, rule.actions.single().type)
+            val legacy = rule.copy(actions = rule.actions + ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME))
+            assertEquals(rule.actions, BuiltinAutomationTemplates.effectiveRule(legacy).actions)
         }
     }
 

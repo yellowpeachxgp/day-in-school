@@ -4,14 +4,15 @@ import cn.edu.haut.campus.core.automation.AutomationEngine
 import cn.edu.haut.campus.core.automation.AutomationRuleStore
 import cn.edu.haut.campus.core.automation.BuiltinTriggerPlanner
 import cn.edu.haut.campus.core.automation.ThresholdEvaluationContext
-import cn.edu.haut.campus.core.events.DomainEventCodecRegistry
+import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.events.DomainEvent
-import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.events.DomainEventCodecRegistry
 import cn.edu.haut.campus.core.events.EventOutbox
 import cn.edu.haut.campus.core.model.Actor
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import java.time.Instant
 
 /** domain_outbox 的自动化消费者；ack 只发生在全部匹配规则进入引擎幂等终局之后。 */
 class AutomationOutboxProcessor(
@@ -39,7 +40,7 @@ class AutomationOutboxProcessor(
                 continue
             }
             val utilitySamples = if (event is DomainEvent.UtilityBalanceSampled &&
-                rules.any { it.scope == event.scope && it.trigger is cn.edu.haut.campus.core.automation.TriggerSpec.Threshold }
+                rules.any { it.scope == event.scope && it.trigger is TriggerSpec.Threshold }
             ) {
                 utilitySamplesProvider(event.scope)
             } else {
@@ -52,7 +53,7 @@ class AutomationOutboxProcessor(
                     return@mapNotNull null
                 }
                 val context = if (event is DomainEvent.UtilityBalanceSampled &&
-                    rule.trigger is cn.edu.haut.campus.core.automation.TriggerSpec.Threshold
+                    rule.trigger is TriggerSpec.Threshold
                 ) {
                     ThresholdEvaluationContext(
                         previousSamples = utilitySamples,

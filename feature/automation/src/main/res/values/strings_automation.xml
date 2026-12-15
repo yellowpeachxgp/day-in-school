@@ -89,15 +89,15 @@
     <!-- 4 个内置模板的触发/条件/动作摘要 -->
     <string name="cis_automation_tpl_rain_trigger">工作日 07:20 定时</string>
     <string name="cis_automation_tpl_rain_condition">八点有尚未开始的课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
-    <string name="cis_automation_tpl_rain_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_rain_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_commute_trigger">课程/实践课前 60 分钟</string>
     <string name="cis_automation_tpl_commute_condition">跨校区单程 1–120 分钟，需填写用时并确认课程教学楼</string>
-    <string name="cis_automation_tpl_commute_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_commute_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_utility_trigger">每周五 17:30 定时</string>
     <string name="cis_automation_tpl_utility_condition">周五 + 7 天内电表余额低于 20 度</string>
-    <string name="cis_automation_tpl_utility_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_utility_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_cancel_trigger">监听课程变更事件（course.changed）</string>
     <string name="cis_automation_tpl_cancel_condition">差异中明确包含临时停课语义</string>
@@ -201,7 +201,7 @@
     <string name="cis_automation_field_event_start">多少分钟后开始</string>
     <string name="cis_automation_field_event_duration">日程时长（分钟）</string>
     <string name="cis_automation_act_refresh_title">刷新首页卡片与小组件</string>
-    <string name="cis_automation_act_refresh_sub">静默刷新本地今日概览与桌面小组件</string>
+    <string name="cis_automation_act_refresh_sub">勾选后会按现有同步设置检查教务和水电数据，并刷新小组件</string>
 
     <!-- UCR-001 试运行结构化结果面板 -->
     <string name="cis_automation_dry_run_title">试运行结构化结果</string>

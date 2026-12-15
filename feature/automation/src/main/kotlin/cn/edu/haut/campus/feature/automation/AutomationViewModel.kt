@@ -15,10 +15,10 @@ import cn.edu.haut.campus.feature.automation.state.AutomationEditorDraft
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenMode
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenStatus
 import cn.edu.haut.campus.feature.automation.state.AutomationTemplateUiItem
+import cn.edu.haut.campus.feature.automation.state.AutomationTriggerChoice
 import cn.edu.haut.campus.feature.automation.state.AutomationUiAction
 import cn.edu.haut.campus.feature.automation.state.AutomationUiEffect
 import cn.edu.haut.campus.feature.automation.state.AutomationUiState
-import cn.edu.haut.campus.feature.automation.state.AutomationTriggerChoice
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -105,7 +105,14 @@ class AutomationViewModel internal constructor(
     internal fun openNotification(link: AutomationRunLink) {
         notificationJob?.cancel()
         notificationJob = viewModelScope.launch {
-            val run = runtime.notificationRun(link)
+            val run = try {
+                runtime.notificationRun(link)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableState.update { it.copy(error = "暂时无法读取提醒详情，请稍后从运行记录查看") }
+                return@launch
+            }
             if (run == null) {
                 mutableState.update { it.copy(message = "这条提醒已失效，可在规则列表查看运行记录") }
                 return@launch
@@ -549,7 +556,10 @@ private fun draftFromEffectiveRule(rule: AutomationRule): AutomationEditorDraft 
         eventTitle = eventSpec?.config?.str("title") ?: triggered.eventTitle,
         eventStartMinutesText = eventSpec?.config?.obj("startInMinutes")?.intOrNull()?.toString() ?: triggered.eventStartMinutesText,
         eventDurationMinutesText = eventSpec?.config?.obj("durationMinutes")?.intOrNull()?.toString() ?: triggered.eventDurationMinutesText,
-        refreshHome = rule.actions.any { it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME },
+        refreshHome = rule.actions.any {
+            it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME &&
+                (rule.templateId == null || it.config.obj("requested")?.boolOrNull() == true)
+        },
         preservedConditions = rule.conditions.filter { it.type !in formConditionTypes },
         preservedActions = rule.actions.filter { it.type !in formActionTypes }
     )

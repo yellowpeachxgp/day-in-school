@@ -48,7 +48,7 @@ object BuiltinAutomationTemplates {
             id = TEMPLATE_EARLY_RAIN_UMBRELLA,
             title = "早八带伞",
             description = "工作日早晨检查今天八点到九点前是否还有未开始的课，并结合校区粗坐标天气预报判断未来 3 小时是否可能降水。天气条款未确认、位置缺失、网络失败、数据过期或降水字段缺失时一律不触发。",
-            requiredEvidence = listOf("课表 Timeline", "校区参考坐标", "MET Norway 天气快照与署名"),
+            requiredEvidence = listOf("本学期一周内刷新过的课表", "校区参考坐标", "MET Norway 天气快照与署名"),
             factory = ::earlyRainUmbrella
         ),
         AutomationRuleTemplate(
@@ -69,15 +69,21 @@ object BuiltinAutomationTemplates {
             id = TEMPLATE_COURSE_CANCELLED_STUDY,
             title = "临时停课推荐自习",
             description = "停课后一小时内核对课程是否仍停课，确认后提醒你考虑自习。不会代建日程。",
-            requiredEvidence = listOf("CourseChanged 领域事件", "明确停课字段差异"),
+            requiredEvidence = listOf("近期课程变更记录", "仍生效的单次停课"),
             factory = ::courseCancelledStudy
         )
     )
 
     fun byId(id: String): AutomationRuleTemplate? = all.firstOrNull { it.id == id }
 
-    /** 已保存的旧版停课模板也只能给建议，不能沿用旧动作自动创建日程。 */
-    fun effectiveRule(rule: AutomationRule): AutomationRule {
+    /** 兼容旧版规则。旧默认刷新可能触发宿主同步，只有用户重新勾选时才允许执行。 */
+    fun effectiveRule(saved: AutomationRule): AutomationRule {
+        if (saved.templateId?.let(::byId) == null) return saved
+        val actions = saved.actions.filterNot {
+            it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME &&
+                it.config.obj("requested")?.boolOrNull() != true
+        }
+        val rule = if (actions.isNotEmpty()) saved.copy(actions = actions) else saved
         if ((rule.templateId == TEMPLATE_EARLY_RAIN_UMBRELLA || rule.templateId == TEMPLATE_CROSS_CAMPUS_COMMUTE) &&
             rule.conditions.none { it.type == BuiltinAutomationTypes.CONDITION_DATA_FRESHNESS && it.config.str("capability") == "TIMETABLE_READ" }
         ) {
@@ -94,6 +100,10 @@ object BuiltinAutomationTemplates {
 
     /** 既有规则在升级后仍须具备模板的必要证据，编辑器也复用相同约束。 */
     fun validationError(rule: AutomationRule): String? {
+        if (rule.templateId?.let(::byId) != null && rule.actions.any {
+                it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME &&
+                    it.config.obj("requested")?.boolOrNull() != true
+            }) return "请先在编辑器里确认是否刷新首页"
         val types = rule.conditions.map { it.type }
         val valid = when (rule.templateId) {
             TEMPLATE_EARLY_RAIN_UMBRELLA -> rule.trigger is TriggerSpec.AtTime &&
@@ -146,8 +156,7 @@ object BuiltinAutomationTemplates {
             notificationAction(
                 title = "早八天气提醒",
                 body = "未来 3 小时可能有降水，出门前记得带伞。天气来源与署名可在运行记录中查看。"
-            ),
-            ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+            )
         ),
         templateId = TEMPLATE_EARLY_RAIN_UMBRELLA
     )
@@ -178,8 +187,7 @@ object BuiltinAutomationTemplates {
                 notificationAction(
                     title = "跨校区通勤提醒",
                     body = "下一节课可能需要跨校区通勤，请预留路上时间。"
-                ),
-                ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+                )
             ),
             templateId = TEMPLATE_CROSS_CAMPUS_COMMUTE
         )
@@ -213,8 +221,7 @@ object BuiltinAutomationTemplates {
             notificationAction(
                 title = "水电余额提醒",
                 body = "电表余额低于 20 度。今天是周五，记得及时检查水电余额。"
-            ),
-            ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+            )
         ),
         templateId = TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE
     )

@@ -83,6 +83,9 @@ class AutomationEditorDraftTest {
         assertEquals(120, spec.config.obj("maxMinutes")?.intOrNull())
         assertEquals(null, spec.config.str("toCampus"))
         assertEquals("35", draftFromRule(rule).travelMinutesText)
+        assertFalse(draft.refreshHome)
+        val refresh = draft.copy(refreshHome = true).toRule(rule.scope)
+        assertTrue(draftFromRule(refresh).refreshHome)
         assertTrue(draft.copy(travelMinutesText = "0").validate() != null)
         assertTrue(draft.copy(dataFreshness = false).validate() != null)
     }

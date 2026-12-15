@@ -4,12 +4,12 @@ import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.automation.ActionSpec
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
-import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
-import cn.edu.haut.campus.core.automation.QuietHours
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.CompareOp
 import cn.edu.haut.campus.core.automation.ConditionSpec
 import cn.edu.haut.campus.core.automation.MetricRef
+import cn.edu.haut.campus.core.automation.QuietHours
 import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
@@ -322,7 +322,11 @@ data class AutomationEditorDraft(
                 )
             )
         }
-        if (refreshHome) add(ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME))
+        if (refreshHome) {
+            val config = if (templateId != null) automationJsonObject("requested" to JsonValue.Bool(true))
+                else automationJsonObject()
+            add(ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME, config))
+        }
     }
 }
 

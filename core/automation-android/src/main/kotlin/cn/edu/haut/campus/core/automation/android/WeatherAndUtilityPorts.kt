@@ -9,8 +9,8 @@ import cn.edu.haut.campus.core.automation.WeatherLocationPort
 import cn.edu.haut.campus.core.automation.WeatherResponseCacheStore
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
-import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.database.automationScope
+import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.CustomCampusZoneCodec
 import cn.edu.haut.campus.core.model.DataProvenance

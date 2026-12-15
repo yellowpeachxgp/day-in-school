@@ -90,7 +90,8 @@ class AutomationRuntimeEntryTest {
             }
         }
         val refresh = object : HomeRefreshActionPort {
-            override suspend fun refresh(scope: SchoolAccountScope, reason: String): Boolean = true
+            override suspend fun refresh(scope: SchoolAccountScope, reason: String): Boolean =
+                error("四个默认模板都不应请求宿主额外同步")
         }
         fun runtime() = AutomationRuntime(context, session, refresh, clock, transport)
         fun template(id: String) = BuiltinAutomationTemplates.byId(id)!!.instantiate(scope).copy(enabled = true)

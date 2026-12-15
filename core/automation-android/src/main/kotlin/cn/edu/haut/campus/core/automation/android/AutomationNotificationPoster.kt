@@ -1,15 +1,15 @@
 package cn.edu.haut.campus.core.automation.android
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Activity
 import android.content.ComponentName
-import android.content.ContextWrapper
-import android.net.Uri
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,13 +17,13 @@ import androidx.core.app.OnNewIntentProvider
 import androidx.core.util.Consumer
 import cn.edu.haut.campus.core.automation.AutomationKeys
 import cn.edu.haut.campus.core.automation.AutomationRunLink
+import cn.edu.haut.campus.core.automation.LocalNotificationActionPort
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import java.time.Clock
 import java.time.Instant
-import cn.edu.haut.campus.core.automation.LocalNotificationActionPort
-import cn.edu.haut.campus.core.model.SchoolAccountScope
 
 /** 自动化本地通知实现；通知 ID 只由 actionExecutionKey 派生，重试是对同一条通知的幂等更新。 */
 class AutomationNotificationPoster(
@@ -126,8 +126,11 @@ class AutomationNotificationPoster(
         internal fun cancel(context: Context, account: AccountBackgroundScope, ruleId: String? = null) {
             val prefix = tagPrefix(account, ruleId?.let(AutomationKeys::sha256Hex))
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }.forEach {
-                manager.cancel(it.tag, it.id)
+            // 系统服务异常不能改变已经提交的暂停结果。通知本身还有到期时间，点击也会重新校验。
+            runCatching {
+                manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }.forEach {
+                    manager.cancel(it.tag, it.id)
+                }
             }
         }
     }
