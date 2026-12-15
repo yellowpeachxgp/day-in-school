@@ -2,13 +2,13 @@ package cn.edu.haut.campus.core.database
 
 import android.content.Context
 import android.os.Looper
+import cn.edu.haut.campus.core.academic.TimetableInterchangeAdapter
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.CourseSource
-import cn.edu.haut.campus.core.model.ImportCourseCandidate
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.VerificationLevel
 import java.io.File
-import java.time.DayOfWeek
+import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -60,14 +60,24 @@ class SecondSchoolSessionTest {
                 assertTrue(schedule.coursesFlow.first().isEmpty())
                 assertTrue(schedule.buildingsFlow.first().isEmpty())
                 val term = repository.termRepository.currentTermContext().viewingTermId
-                val diff = schedule.previewCourseImportDiff(
-                    term, CourseSource.CSV_ICS,
-                    listOf(ImportCourseCandidate(
-                        null, "合成离线课", null, null, DayOfWeek.TUESDAY, 1, 2, setOf(1, 2), "松林模拟教室"
-                    ))
+                val parsed = TimetableInterchangeAdapter.parse(
+                    File("../../tools/school-packages/second-school/sample-timetable.json").readText()
                 )
+                assertEquals(0, parsed.skippedCount)
+                assertEquals("松林模拟教室", parsed.candidates.single().rawRoom)
+                val diff = schedule.previewCourseImportDiff(term, CourseSource.CSV_ICS, parsed.candidates)
                 schedule.commitCourseImportDiffWithActor(diff, actor = Actor.USER)
                 assertEquals("合成离线课", schedule.coursesFlow.first().single().name)
+                val calendar = repository.termRepository
+                calendar.ensureTermExistsAndUpdateCalendar("2023-2024-1")
+                assertTrue(calendar.termsFlow.first().all { it.timeTableId == "manual_default" })
+                calendar.applyInterchangeCalendarMetadata(
+                    term, parsed.semesterStart, parsed.totalWeeks, parsed.sectionTimes.map { it.toPeriodTime() }
+                )
+                assertEquals(18, calendar.termsFlow.first().single { it.id == term }.weekCount)
+                val times = calendar.periodTimesFlow.first()
+                assertTrue(times.all { it.timeTableId == "manual_default" })
+                assertEquals(LocalTime.of(7, 55), times.single { it.periodNo == 1 }.startLocalTime)
                 val update = packages.preview(sample("1.1.0"))
                 assertTrue(runCatching { packages.confirm(sessions, original, update) }.isFailure)
                 packages.confirm(sessions, second, update)

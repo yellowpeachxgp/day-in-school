@@ -1,0 +1,21 @@
+{
+  "contract": "univ-timetable/v1",
+  "meta": {
+    "source": "云杉学院合成课表，仅供离线测试",
+    "verification": "UNVERIFIED",
+    "totalWeeks": 18
+  },
+  "courses": [
+    {
+      "name": "合成离线课",
+      "dayOfWeek": 2,
+      "startPeriod": 1,
+      "endPeriod": 2,
+      "weeks": [1, 2],
+      "location": "松林模拟教室"
+    }
+  ],
+  "periods": [
+    { "index": 1, "start": "07:55", "end": "08:40" }
+  ]
+}
