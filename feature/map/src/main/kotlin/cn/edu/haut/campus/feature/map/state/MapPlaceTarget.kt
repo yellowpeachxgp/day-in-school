@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.PlaceRef
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.SchoolProfile
 
 internal data class MapPlaceTarget(val campusId: CampusId, val legacyBuildingId: String?) {
     fun detectCampus() = CampusGeofenceRecognizer.detectActiveCampus(
@@ -17,8 +18,17 @@ internal data class MapPlaceTarget(val campusId: CampusId, val legacyBuildingId:
         manualCampusId = campusId.value
     )
 
-    fun buildingIn(campusBuildings: List<Building>): Building? =
-        legacyBuildingId?.let { id -> campusBuildings.firstOrNull { it.id == id } }
+    fun buildingIn(campusBuildings: List<Building>): Building? {
+        val id = legacyBuildingId ?: return null
+        val legacyCampus = when (campusId) {
+            SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID -> LegacyCampusGraphMigration.LIANHUAJIE_CAMPUS_ID
+            SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID -> LegacyCampusGraphMigration.SONGSHANLU_CAMPUS_ID
+            else -> return null
+        }
+        return campusBuildings.singleOrNull {
+            it.id == id && (it.campusId == campusId.value || it.campusId == legacyCampus.value)
+        }
+    }
 }
 
 internal object MapPlaceTargetResolver {
@@ -57,4 +67,17 @@ internal object MapPlaceTargetResolver {
             else -> null
         }
     }
+}
+
+/** 仅返回可由校园地图原样解析的楼宇引用。目标校区可以与定位校区不同，不修改用户首选校区。 */
+fun verifiedMapBuildingRef(
+    school: SchoolProfile,
+    campusId: String,
+    buildingRef: String,
+    buildings: List<Building>
+): String? {
+    if (!buildingRef.startsWith("${school.id.value}/$campusId/building/")) return null
+    val target = MapPlaceTargetResolver.resolve(buildingRef, school.id) ?: return null
+    if (school.campuses.singleOrNull { it.id == target.campusId } == null) return null
+    return buildingRef.takeIf { target.buildingIn(buildings) != null }
 }
