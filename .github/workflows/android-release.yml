@@ -1,0 +1,100 @@
+name: Android 验收后正式发行
+run-name: 放行正式草稿 ${{ inputs.draft_id }} · ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '候选对应的新版本标签'
+        required: true
+        type: string
+      android_sha:
+        description: '已验 Android 主线完整提交'
+        required: true
+        type: string
+      cloud_sha:
+        description: '已完成国内生产核验的配对 Cloud 完整提交'
+        required: true
+        type: string
+      candidate_run_id:
+        description: '签名候选工作流的成功运行编号'
+        required: true
+        type: string
+      draft_id:
+        description: '候选摘要中的私有草稿编号'
+        required: true
+        type: string
+      apk_sha256:
+        description: '独立验收实测的正式 APK SHA-256'
+        required: true
+        type: string
+      sums_sha256:
+        description: '独立下载的 SHA256SUMS.txt 自身 SHA-256'
+        required: true
+        type: string
+      evidence_sha256:
+        description: '对应这对提交和同一 APK 的独立签收记录 SHA-256，禁止粘贴记录原文'
+        required: true
+        type: string
+      cloud_verified:
+        description: '确认配对的国内服务已通过生产核验'
+        required: true
+        type: boolean
+        default: false
+      accepted:
+        description: '确认同包新装、覆盖升级、权限隐私、资源、回归、独立终验与复核均通过'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-official-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_INPUTS: ${{ toJSON(inputs) }}
+
+jobs:
+  review:
+    if: github.repository == 'yellowpeachxgp/day-in-school' && github.ref == 'refs/heads/main' && github.sha == inputs.android_sha && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: 检出冻结提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 供独立审批人核对冻结提交、签收记录及同包摘要
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/android-release/release.mjs review
+
+  # 仅允许主线。审批人须独立核对本次摘要与签收原件，禁止自审、绕过和手工编辑草稿。
+  publish:
+    needs: review
+    environment: android-publish
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 检出冻结的验收脚本与许可材料
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 下载复验原件、新建标签、公开同一草稿并回读公开附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/android-release/release.mjs publish
+      - name: 清理本次复验副本
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/previous.apk"
