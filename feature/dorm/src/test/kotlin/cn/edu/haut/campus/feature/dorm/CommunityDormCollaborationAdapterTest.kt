@@ -21,8 +21,20 @@ import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
 import cn.edu.haut.campus.feature.dorm.data.validateBalanceInvariant
+import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
+import cn.edu.haut.campus.feature.dorm.state.DormUiAction
+import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,6 +82,94 @@ class CommunityDormCollaborationAdapterTest {
     }
 
     @Test
+    fun 同额同垫付人同份额仍须核对原请求和记账人() = runTest {
+        val input = DormLedgerEntryInput(
+            " 公共洗衣液 ", 1000L, member1, "2026-11-20T20:00:00.123987654+08:00",
+            DormSplitRule(DormSplitRuleType.SELECTED, listOf(member2, member1)), note = " 合购 ",
+        )
+        val base = checkNotNull(Json.parse(jsonLedgerEntry(listOf(500, 500), selected = true)).asObjOrNull)
+        val fields = base.fields + mapOf(
+            "occurred_at" to str("2026-11-20T12:00:00.123Z"),
+            "created_by_member_id" to str(member2),
+            "note" to str("合购"),
+        )
+        suspend fun submit(receipt: Map<String, JsonValue>): DormLedgerEntry {
+            val transport = QueueTransport(
+                CommunityHttpResponse(200, envelope(jsonMembers())),
+                CommunityHttpResponse(201, envelope(Json.canonical(JsonValue.Obj(receipt)))),
+            )
+            val adapter = CommunityDormCollaborationAdapter(client(transport), DormPreviewFixtures.cloudUser2)
+            return adapter.createLedgerEntry(groupId, input, "ledger-receipt")
+        }
+        assertEquals(member2, submit(fields).createdByMemberId)
+        for (change in listOf(
+            "school_id" to str("other"),
+            "title" to str("另一笔账"),
+            "entry_kind" to str("REFUND"),
+            "note" to JsonValue.Null,
+            "created_by_member_id" to str(member1),
+            "occurred_at" to str("2026-11-20T12:00:00.124Z"),
+            "occurred_at" to str("2026-11-20T12:00:00"),
+            "split_rule" to obj(
+                "type" to str("RATIOS"),
+                "ratio_weights" to JsonValue.Arr(listOf(member1, member2).map {
+                    obj("member_id" to str(it), "weight" to num(1L))
+                }),
+            ),
+        )) {
+            assertContractFailure { submit(fields + change) }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun 错账回执保留核账编号且仅原键重放核对成功后解锁() = runTest {
+        val receipt = jsonLedgerEntry(listOf(334, 333, 333), selected = true)
+        val wrong = jsonLedgerEntry(listOf(334, 333, 333), selected = true, title = "另一笔账")
+        val transport = QueueTransport(
+            CommunityHttpResponse(200, envelope(jsonMembers())),
+            CommunityHttpResponse(201, envelope(wrong)),
+            CommunityHttpResponse(200, envelope(jsonMembers())),
+            CommunityHttpResponse(200, envelope(receipt)),
+        )
+        val user = DormPreviewFixtures.cloudUser1
+        val adapter = CommunityDormCollaborationAdapter(client(transport), user)
+        val port = object : DormCollaborationPort by adapter {
+            override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) =
+                DormPreviewFixtures.contentSnapshot
+        }
+        val journals = inMemoryLedgerJournals()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val vm = DormViewModel(
+                port, DormUtilityStatusPort.EMPTY, "haut",
+                clock = Clock.fixed(Instant.parse("2026-11-20T12:00:00Z"), ZoneOffset.UTC),
+                currentCloudUserId = { user }, ledgerJournal = journals,
+            )
+            advanceUntilIdle()
+            val draft = LedgerEntryDraft(title = "公共洗衣液", amountYuan = "10")
+            vm.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+            vm.dispatch(DormUiAction.SubmitLedgerEntry)
+            advanceUntilIdle()
+            val id = checkNotNull(journals(user, groupId).pending())
+            vm.dispatch(DormUiAction.Refresh)
+            advanceUntilIdle()
+            assertEquals(id, vm.uiState.value.ledgerReviewId)
+            assertEquals(1, transport.requests.count { it.method == "POST" })
+            vm.dispatch(DormUiAction.SubmitLedgerEntry)
+            advanceUntilIdle()
+            val posts = transport.requests.filter { it.method == "POST" }
+            assertEquals(2, posts.size)
+            assertEquals(setOf("ledger-entry-$id"), posts.map { it.headers["Idempotency-Key"] }.toSet())
+            assertEquals(posts.first().body, posts.last().body)
+            assertEquals(null, journals(user, groupId).pending())
+            assertEquals(null, vm.uiState.value.ledgerReviewId)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun 两人等额预览后第三人在末页加入或同人数换人都不发送记账请求() = runTest {
         val ids = listOf(member1, member2)
         val rule = buildDormSplitRule(DormSplitRuleType.EQUAL, ids, emptySet(), emptyMap(), emptyMap())
@@ -114,7 +214,7 @@ class CommunityDormCollaborationAdapterTest {
     fun createLedgerEntryFailsClosedWhenCloudShareSumDoesNotConserve() = runTest {
         val transport = QueueTransport(
             CommunityHttpResponse(200, envelope(jsonMembers())),
-            CommunityHttpResponse(200, envelope(jsonLedgerEntry(shares = listOf(334L, 333L, 332L)))),
+            CommunityHttpResponse(200, envelope(jsonLedgerEntry(shares = listOf(334L, 333L, 332L), selected = true))),
         )
         val adapter = CommunityDormCollaborationAdapter(client(transport))
         val input = DormLedgerEntryInput(
@@ -351,7 +451,7 @@ class CommunityDormCollaborationAdapterTest {
     private inline fun assertContractFailure(block: () -> Unit) {
         try {
             block()
-            fail("invalid balance invariant must fail closed")
+            fail("违反账本契约的响应必须被拒绝")
         } catch (expected: DormCollaborationException) {
             assertEquals(DormErrorKind.CONTRACT, expected.kind)
         }
@@ -459,7 +559,7 @@ class CommunityDormCollaborationAdapterTest {
                     "member_id" to str(id),
                     "group_id" to str(groupId),
                     "school_id" to str("haut"),
-                    "cloud_user_id" to str("10000000-0000-4000-8000-000000000001"),
+                    "cloud_user_id" to str(DormPreviewFixtures.members.single { it.memberId == id }.cloudUserId),
                     "display_name" to str("合成成员"),
                     "role" to str("MEMBER"),
                     "sharing_level" to str("NONE"),
@@ -471,7 +571,7 @@ class CommunityDormCollaborationAdapterTest {
         ),
     )
 
-    private fun jsonLedgerEntry(shares: List<Long>, selected: Boolean = false): String {
+    private fun jsonLedgerEntry(shares: List<Long>, selected: Boolean = false, title: String = "公共洗衣液"): String {
         val participants = listOf(member1, member2, member3).take(shares.size)
         val shareRows = participants.mapIndexed { index, id ->
             obj(
@@ -487,7 +587,7 @@ class CommunityDormCollaborationAdapterTest {
                 "entry_kind" to str("EXPENSE"),
                 "corrects_entry_id" to JsonValue.Null,
                 "correction_reason" to JsonValue.Null,
-                "title" to str("公共洗衣液"),
+                "title" to str(title),
                 "note" to JsonValue.Null,
                 "amount_fen" to num(1000L),
                 "paid_by_member_id" to str(member1),
