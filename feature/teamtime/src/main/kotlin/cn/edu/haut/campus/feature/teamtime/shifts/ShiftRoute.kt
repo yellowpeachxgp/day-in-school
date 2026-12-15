@@ -19,7 +19,7 @@ import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.timeline.BusyBlock
 import cn.edu.haut.campus.core.timeline.TimeWindow
-import cn.edu.haut.campus.feature.teamtime.TeamTimeGroupUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.shifts.ui.ShiftScreen
 import java.time.Instant
 import java.time.LocalDate
