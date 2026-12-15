@@ -106,9 +106,9 @@ internal object ShiftCodec {
             val partner = row.str("partner_id")?.id()
             val slot = byId.getValue(row.id("shift_id"))
             val target = row.str("target_shift_id")?.let { byId.getValue(it) }
-            val direct = member == org.me || slot.manage || target?.manage == true
+            val direct = member == org.me || (partner != org.me && (slot.manage || target?.manage == true))
             if (!direct && !org.manager && partner != org.me) return@mapNotNull null
-            if (member == org.me || slot.manage) readable += id
+            if (member == org.me || (partner != org.me && slot.manage)) readable += id
             ShiftRequest(
                 id, row.id("registration_id"), slot.id, member, partner, target?.id, row.text("kind"),
                 row.text("status"), row.ids("approved_shifts").toSet(), row.str("reason").takeIf { direct },
@@ -133,8 +133,13 @@ internal object ShiftCodec {
     // 审计对象可含嵌套登记及其未脱敏备注。只摘取状态变化，不渲染原始对象。
     private fun auditValue(raw: JsonValue?): String {
         val data = requireNotNull(raw?.asObjOrNull)
-        return listOf("status", "mark", "verification", "report").mapNotNull {
-            data.str(it)?.let(::shiftLabel)
+        return buildList {
+            for (key in listOf("status", "mark", "verification", "report")) data.str(key)?.let { add(shiftLabel(it)) }
+            data.str("leader_id")?.let { add("部长尾号 " + it.id().takeLast(8)) }
+            data.str("location")?.let { add("地点 " + it.take(80)) }
+            data.obj("capacity")?.let { add("正选 " + data.int("capacity")) }
+            data.obj("waitlist_capacity")?.let { add("候补 " + data.int("waitlist_capacity")) }
+            data.arr("approved_shifts")?.let { add("已审核 " + it.size + " 班") }
         }.joinToString(" · ").ifBlank { "—" }
     }
 
@@ -146,9 +151,17 @@ internal object ShiftCodec {
     fun receipt(data: JsonValue, call: ShiftCall) {
         require(data.id("group_id") == call.group && data.text("action") == call.command.action.name)
         require(data.str("week_start") == call.week?.toString())
-        data.text("resource_id")
+        val id = data.text("resource_id")
+        when (call.command.action) {
+            ShiftAction.CONFIGURE -> require(id == call.group)
+            ShiftAction.TERM -> require(id == call.command.body.str("member_id"))
+            ShiftAction.PUBLISH, ShiftAction.CLOSE, ShiftAction.CANCEL_WEEK -> require(id == call.week.toString())
+            ShiftAction.JOIN, ShiftAction.LEAVE, ShiftAction.SUBSTITUTE, ShiftAction.SWAP -> id.id()
+            else -> require(id == call.option.resource)
+        }
         data.text("status")
-        data.int("version")
+        val version = data.int("version")
+        if (call.command.action.versioned && call.command.action != ShiftAction.PUBLISH) require(version > call.version)
     }
 
     /** 逐字段重建导出，绝不透传服务端原始对象。 */

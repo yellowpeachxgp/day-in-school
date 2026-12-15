@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import cn.edu.haut.campus.feature.teamtime.shifts.ShiftRoute
 import cn.edu.haut.campus.feature.teamtime.shifts.ui.ShiftEntry
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,10 +67,7 @@ private fun TeamTimeSessionContent(
         }
     }
 
-    val club = state.groups.singleOrNull {
-        it.id == state.selectedGroupId && it.type == "club" &&
-            state.status in setOf(TeamTimeStatus.CONTENT, TeamTimeStatus.PARTIAL)
-    }
+    val club = state.shiftClub()
     val port = membership
     var shiftsOpen by remember(activeSession, port, club?.id) { mutableStateOf(false) }
     if (shiftsOpen && club != null && port != null) {
@@ -101,6 +99,10 @@ private fun TeamTimeSessionContent(
             }
         },
     )
+}
+
+internal fun TeamTimeUiState.shiftClub() = groups.singleOrNull {
+    it.id == selectedGroupId && it.type == "club" && status in setOf(TeamTimeStatus.CONTENT, TeamTimeStatus.PARTIAL)
 }
 
 internal val teamTimeGroupTypes = setOf("study", "project", "club")

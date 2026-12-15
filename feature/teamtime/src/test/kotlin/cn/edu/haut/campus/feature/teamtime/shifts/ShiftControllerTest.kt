@@ -79,6 +79,23 @@ class ShiftControllerTest {
     }
 
     @Test
+    fun 发生版本冲突后先回读且不自动再写() = runTest {
+        val api = Fake()
+        val controller = ShiftController(this, { api }, clock)
+        controller.refresh()
+        advanceUntilIdle()
+        api.writeFailure = ShiftFailure.CHANGED
+        controller.submit(leave, initial)
+        advanceUntilIdle()
+        assertFalse(controller.state.value.unresolved)
+        assertEquals(initial, controller.state.value.board)
+        assertTrue(controller.state.value.message.orEmpty().contains("冲突"))
+        controller.retryOriginal()
+        advanceUntilIdle()
+        assertEquals(1, api.calls.size)
+    }
+
+    @Test
     fun 离开页面撤销在途请求且切周无旧记录() = runTest {
         val api = Fake()
         val controller = ShiftController(this, { api }, clock)
