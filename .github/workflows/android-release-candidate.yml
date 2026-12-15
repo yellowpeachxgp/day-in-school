@@ -4,6 +4,10 @@ run-name: 签名候选 ${{ inputs.tag_name }} · ${{ inputs.android_sha }}
 on:
   workflow_dispatch:
     inputs:
+      archive_branch:
+        description: '本仓已归档脱敏记录的分支名，按实际提交回读，禁止填写地址'
+        type: string
+        required: true
       tag_name:
         description: '尚未创建的正式标签，须与版本配置及更新说明一致'
         type: string
@@ -14,6 +18,10 @@ on:
         required: true
       cloud_sha:
         description: '与 Android 配对冻结的 Cloud 完整提交'
+        type: string
+        required: true
+      review_sha256:
+        description: '冻结版本 reviews.json 原始文件的 SHA-256'
         type: string
         required: true
       cross_reviewed:
