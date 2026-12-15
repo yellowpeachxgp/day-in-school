@@ -75,6 +75,19 @@ class AutomationEditorDraftTest {
     }
 
     @Test
+    fun commuteEditorRoundTripKeepsTravelTimeSeparateFromThresholdAndDerivesDestination() {
+        val draft = AutomationPreviewFixtures.commuteEditorState.draft
+        val rule = draft.toRule(AutomationPreviewFixtures.scope)
+        val spec = rule.conditions.single { it.type == BuiltinAutomationTypes.CONDITION_COMMUTE_TIME }
+        assertEquals(35, spec.config.obj("travelMinutes")?.intOrNull())
+        assertEquals(120, spec.config.obj("maxMinutes")?.intOrNull())
+        assertEquals(null, spec.config.str("toCampus"))
+        assertEquals("35", draftFromRule(rule).travelMinutesText)
+        assertTrue(draft.copy(travelMinutesText = "0").validate() != null)
+        assertTrue(draft.copy(dataFreshness = false).validate() != null)
+    }
+
+    @Test
     fun personalEventActionIsAvailableAlongsideTask() {
         val draft = AutomationEditorDraft(createEvent = true, eventDurationMinutesText = "45")
 

@@ -5,6 +5,8 @@ import cn.edu.haut.campus.core.model.CapabilityKind
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.timeline.EventStatus
 import cn.edu.haut.campus.core.timeline.TimeWindow
+import cn.edu.haut.campus.core.timeline.TimelineEvent
+import cn.edu.haut.campus.core.timeline.TimelineFilter
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import java.time.Duration
 import java.time.Instant
@@ -154,31 +156,66 @@ class FocusPeriodConditionEvaluator(
     }
 }
 
+/** 只解析本次课程的校区，不读定位。空值表示无法核实的端点。 */
+data class CourseCampuses(val origin: CampusId?, val destination: CampusId?)
+
+fun interface CourseCampusPort {
+    suspend fun resolve(scope: SchoolAccountScope, event: TimelineEvent, origin: CampusId?): CourseCampuses
+}
+
 class CommuteTimeConditionEvaluator(
-    private val commuteDurationPort: CommuteDurationPort?
+    private val commuteDurationPort: CommuteDurationPort?,
+    private val courseCampusPort: CourseCampusPort? = null
 ) : ConditionEvaluator {
     override val type: String = BuiltinAutomationTypes.CONDITION_COMMUTE_TIME
     override val configSchema: JsonSchema = JsonSchema.parse(
-        """{"type":"object","additionalProperties":false,"required":["maxMinutes"],"properties":{"minMinutes":{"type":"integer","minimum":0,"maximum":1440},"maxMinutes":{"type":"integer","minimum":0,"maximum":1440},"fromCampus":{"type":"string","minLength":1,"maxLength":128},"toCampus":{"type":"string","minLength":1,"maxLength":128}}}"""
+        """{"type":"object","additionalProperties":false,"required":["maxMinutes"],"properties":{"travelMinutes":{"type":"integer","minimum":1,"maximum":1440},"minMinutes":{"type":"integer","minimum":0,"maximum":1440},"maxMinutes":{"type":"integer","minimum":0,"maximum":1440},"fromCampus":{"type":"string","minLength":1,"maxLength":128},"toCampus":{"type":"string","minLength":1,"maxLength":128}}}"""
     )
 
     override suspend fun evaluate(spec: ConditionSpec, ctx: RunContext): ConditionResult {
-        val port = commuteDurationPort ?: return unknown(type, "缺少通勤时长端口")
         val maxMinutes = spec.config.obj("maxMinutes")?.intOrNull()
             ?: return unknown(type, "缺少 maxMinutes 配置")
         val minMinutes = spec.config.obj("minMinutes")?.intOrNull() ?: 0
         if (minMinutes > maxMinutes) return unknown(type, "minMinutes 不能大于 maxMinutes")
-        val from = spec.config.str("fromCampus")?.takeIf { it.isNotBlank() }?.let(::CampusId)
-        val to = spec.config.str("toCampus")?.takeIf { it.isNotBlank() }?.let(::CampusId)
-        val estimate = port.estimateMinutes(ctx.scope, from, to, ctx.now)
-            ?: return unknown(type, "通勤时长证据不足")
-        val passed = estimate in minMinutes..maxMinutes
+        val origin = spec.config.str("fromCampus")?.takeIf { it.isNotBlank() }?.let(::CampusId)
+        val before = ctx.rule.trigger as? TriggerSpec.BeforeEvent
+        val campuses = if (before != null) {
+            val service = ctx.timelineService ?: return unknown(type, "请先导入课表并核对上课时间")
+            val window = TimeWindow(ctx.now, ctx.now.plus(Duration.ofHours(36)))
+            val events = service.observe(ctx.scope, window, TimelineFilter(kinds = before.kinds)).first()
+                .filter { it.scope == ctx.scope && it.kind in before.kinds && it.canRemindBefore(ctx.now) }
+                .distinctBy { it.id }
+            // 试跑取下一节。正式执行按同一课程实例复查，不能拿调课后的另一节代替。
+            val event = if (ctx.dryRun) events.minByOrNull { it.start } else events.singleOrNull {
+                it.start == ctx.firedAt.plus(before.offset) &&
+                    BuiltinTriggerPlanner.beforeEventKey(ctx.rule.id, before, it) == ctx.triggerInstanceKey
+            }
+            if (event == null) return unknown(type, "没有可核对的近期课程，请刷新课表或检查调课记录")
+            if (events.any { it.id != event.id && it.start == event.start }) {
+                return unknown(type, "同一时间有多节课，请先确认上课地点")
+            }
+            courseCampusPort?.resolve(ctx.scope, event, origin)
+                ?: CourseCampuses(origin ?: ctx.scope.campusId, event.place?.campusId)
+        } else {
+            CourseCampuses(origin ?: ctx.scope.campusId, spec.config.str("toCampus")?.let(::CampusId))
+        }
+        val from = campuses.origin ?: return unknown(type, "请填写或选择出发校区，核对校区编号")
+        val to = campuses.destination ?: return unknown(type, "请在课表中确认该课的教学楼和校区")
+        if (from == to) return ConditionResult(type, false, reason = "该课与出发地在同一校区，无需跨校通勤")
+        val configured = spec.config.obj("travelMinutes")?.intOrNull()
+        val estimate = configured ?: commuteDurationPort?.estimateMinutes(ctx.scope, from, to, ctx.now)
+            ?: return unknown(type, "请在规则中填写跨校区单程需要的分钟数")
+        val passed = estimate > 0 && estimate in minMinutes..maxMinutes
         return ConditionResult(
             conditionType = type,
             passed = passed,
             certainty = Certainty.CERTAIN,
             reason = if (passed) null else "预计通勤 " + estimate + " 分钟，不在 " + minMinutes + ".." + maxMinutes + " 分钟范围内",
-            evidence = listOf(Evidence(source = "commute-estimate", detail = "minutes=" + estimate + ",min=" + minMinutes + ",max=" + maxMinutes, at = ctx.now))
+            evidence = listOf(Evidence(
+                source = "commute-estimate",
+                detail = (if (configured != null) "按你设置的时间" else "按路线估计") + "，跨校单程需 $estimate 分钟",
+                at = ctx.now
+            ))
         )
     }
 }
@@ -200,7 +237,9 @@ class DataFreshnessConditionEvaluator(
         val maxAgeSeconds = spec.config.obj("maxAgeSeconds")?.intOrNull()
             ?: return unknown(type, "缺少 maxAgeSeconds 配置")
         val lastSuccess = port.lastSuccessfulAt(ctx.scope, capability)
-            ?: return unknown(type, capability.name + " 没有可信刷新时间")
+            ?: return unknown(type, if (capability == CapabilityKind.TIMETABLE_READ) {
+                "请先刷新本学期课表，当前没有可核对的导入时间"
+            } else "没有可信刷新时间")
         if (lastSuccess.isAfter(ctx.now)) return unknown(type, "刷新时间晚于当前时间，请核对设备时间")
         val age = Duration.between(lastSuccess, ctx.now).seconds
         val passed = age <= maxAgeSeconds.toLong()
@@ -224,13 +263,14 @@ class BuiltinConditionEvaluators(
     weatherProvider: WeatherProvider? = null,
     weatherLocationPort: WeatherLocationPort? = null,
     utilityBalanceReadPort: UtilityBalanceReadPort? = null,
-    courseCancellationStatePort: CourseCancellationStatePort? = null
+    courseCancellationStatePort: CourseCancellationStatePort? = null,
+    courseCampusPort: CourseCampusPort? = null
 ) {
     private val evaluators = listOf(
         HasClassTodayConditionEvaluator(zoneProvider),
         OnCampusConditionEvaluator(campusPresencePort),
         FocusPeriodConditionEvaluator(focusStatePort),
-        CommuteTimeConditionEvaluator(commuteDurationPort),
+        CommuteTimeConditionEvaluator(commuteDurationPort, courseCampusPort),
         DataFreshnessConditionEvaluator(dataFreshnessPort),
         WeatherPrecipitationConditionEvaluator(weatherProvider, weatherLocationPort),
         DayOfWeekConditionEvaluator(zoneProvider),

@@ -117,7 +117,7 @@ class DefaultAutomationEngine(
             source = "dry-run"
         )
         val boundInstance = if (triggerEvent != null) bindDomainEventInstance(rule, instance) else instance
-        return executeRule(BuiltinAutomationTemplates.suggestionOnly(rule), boundInstance, dryRun = true, executionFence = null)
+        return executeRule(BuiltinAutomationTemplates.effectiveRule(rule), boundInstance, dryRun = true, executionFence = null)
     }
 
     override suspend fun onTrigger(ruleId: String, triggerInstanceKey: String) {
@@ -176,7 +176,7 @@ class DefaultAutomationEngine(
             )
         }
 
-        return executeOwnedRun(BuiltinAutomationTemplates.suggestionOnly(rule), boundInstance, acquired)
+        return executeOwnedRun(BuiltinAutomationTemplates.effectiveRule(rule), boundInstance, acquired)
     }
 
     override fun runs(ruleId: String): Flow<List<AutomationRun>> = runStore.runs(ruleId)

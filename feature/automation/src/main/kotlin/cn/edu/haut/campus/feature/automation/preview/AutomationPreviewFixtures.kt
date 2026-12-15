@@ -155,6 +155,11 @@ object AutomationPreviewFixtures {
             weatherTermsAccepted = false
         )
     )
+    val commuteEditorState = editorState.copy(
+        draft = cn.edu.haut.campus.feature.automation.draftFromRule(
+            BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE)!!.instantiate(scope)
+        ).copy(travelMinutesText = "35")
+    )
     val runsState = contentState.copy(mode = AutomationScreenMode.RUNS)
 
     // --- 阶段 N 增量夹具（只增不删，不触碰既有 11 态 stateMatrix 与阶段 S 符号） ---

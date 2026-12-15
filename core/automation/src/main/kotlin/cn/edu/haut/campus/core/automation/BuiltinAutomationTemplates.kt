@@ -54,8 +54,8 @@ object BuiltinAutomationTemplates {
         AutomationRuleTemplate(
             id = TEMPLATE_CROSS_CAMPUS_COMMUTE,
             title = "跨校区通勤提醒",
-            description = "课前 60 分钟检查是否存在非零且不超过 120 分钟的通勤证据。当前没有可信跨校区路线证据时条件为 UNKNOWN，不会提醒。",
-            requiredEvidence = listOf("课程/实践 Timeline", "通勤时长估计"),
+            description = "课前 60 分钟核对这节课的教学楼和出发校区。请填写跨校单程分钟数，同校区、时间冲突或缺少信息时不会提醒。",
+            requiredEvidence = listOf("近期课表", "教学楼与出发校区", "跨校单程分钟数"),
             factory = ::crossCampusCommute
         ),
         AutomationRuleTemplate(
@@ -77,7 +77,12 @@ object BuiltinAutomationTemplates {
     fun byId(id: String): AutomationRuleTemplate? = all.firstOrNull { it.id == id }
 
     /** 已保存的旧版停课模板也只能给建议，不能沿用旧动作自动创建日程。 */
-    fun suggestionOnly(rule: AutomationRule): AutomationRule {
+    fun effectiveRule(rule: AutomationRule): AutomationRule {
+        if ((rule.templateId == TEMPLATE_EARLY_RAIN_UMBRELLA || rule.templateId == TEMPLATE_CROSS_CAMPUS_COMMUTE) &&
+            rule.conditions.none { it.type == BuiltinAutomationTypes.CONDITION_DATA_FRESHNESS && it.config.str("capability") == "TIMETABLE_READ" }
+        ) {
+            return rule.copy(conditions = listOf(freshTimetable()) + rule.conditions)
+        }
         if (rule.templateId != TEMPLATE_COURSE_CANCELLED_STUDY) return rule
         val notify = rule.actions.firstOrNull { it.type == BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION }
             ?: return rule
@@ -107,6 +112,14 @@ object BuiltinAutomationTemplates {
         return if (valid) null else "请保留模板的触发方式和必要条件。停课模板仅支持发送自习建议。"
     }
 
+    private fun freshTimetable() = ConditionSpec(
+        BuiltinAutomationTypes.CONDITION_DATA_FRESHNESS,
+        jsonObject(
+            "capability" to JsonValue.Str("TIMETABLE_READ"),
+            "maxAgeSeconds" to JsonValue.Num("604800")
+        )
+    )
+
     private fun earlyRainUmbrella(scope: SchoolAccountScope): AutomationRule = AutomationRule(
         id = "rule-template-early-rain-umbrella",
         scope = scope,
@@ -117,6 +130,7 @@ object BuiltinAutomationTemplates {
             days = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
         ),
         conditions = listOf(
+            freshTimetable(),
             ConditionSpec(BuiltinAutomationTypes.CONDITION_HAS_CLASS_TODAY),
             ConditionSpec(
                 BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION,
@@ -143,7 +157,7 @@ object BuiltinAutomationTemplates {
             "minMinutes" to JsonValue.Num("1"),
             "maxMinutes" to JsonValue.Num("120")
         )
-        scope.campusId?.let { commuteConfig["toCampus"] = JsonValue.Str(it.value) }
+        scope.campusId?.let { commuteConfig["fromCampus"] = JsonValue.Str(it.value) }
         return AutomationRule(
             id = "rule-template-cross-campus-commute",
             scope = scope,
@@ -154,6 +168,7 @@ object BuiltinAutomationTemplates {
                 offset = Duration.ofMinutes(60)
             ),
             conditions = listOf(
+                freshTimetable(),
                 ConditionSpec(
                     BuiltinAutomationTypes.CONDITION_COMMUTE_TIME,
                     JsonValue.Obj(commuteConfig)
