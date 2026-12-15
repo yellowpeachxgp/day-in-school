@@ -206,9 +206,21 @@ private fun TodayLegacyContent(
     val effectiveScale = prefs.timelineZoomScale.coerceIn(1.1f, 2.2f)
     val todayDate = currentNow.toLocalDate()
 
+    val naturalId = cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(todayDate)
+    val naturalTerm = terms.firstOrNull { it.id == naturalId }
+    val viewingOtherTerm = term != null && term.id != naturalId
+    LaunchedEffect(term?.id) {
+        selectedOccurrenceForDetail = null
+        selectedDate = if (term != null && viewingOtherTerm) term.startDate else todayDate
+    }
+    val backToday: () -> Unit = {
+        if (viewingOtherTerm && naturalTerm != null) onAction(TodayUiAction.SelectCurrentTerm(naturalId))
+        selectedDate = todayDate
+    }
+
     LaunchedEffect(resetTrigger, reducedMotion) {
         if (resetTrigger > 0) {
-            selectedDate = todayDate
+            backToday()
             if (reducedMotion) {
                 scrollState.scrollTo(0)
             } else {
@@ -258,7 +270,7 @@ private fun TodayLegacyContent(
 
     val termRules = remember(rules, term?.id) {
         val activeTermId = term?.id
-        if (activeTermId != null) rules.filter { it.termId == activeTermId } else rules
+        rules.filter { it.termId == activeTermId }
     }
 
     // 「自习教室」卡片 N/N 无冲突计数是否具备本学期课表依据：
@@ -318,7 +330,7 @@ private fun TodayLegacyContent(
                         label = stringResource(R.string.cis_today_action_back_today),
                         selected = true,
                         compact = true,
-                        onClick = { selectedDate = todayDate }
+                        onClick = backToday
                     )
                 }
                 XPeachIconButton(
@@ -348,6 +360,13 @@ private fun TodayLegacyContent(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
             TodayStatusBanner(status = state.status, onAction = onAction)
+            if (viewingOtherTerm && term != null) {
+                Text("正在查看 ${term.displayName} · ${examSchedules.count { it.termId == term.id }} 场考试")
+                CampusTextButton(
+                    label = if (naturalTerm != null) "回本学期" else "本学期暂无数据，前往导入",
+                    onClick = if (naturalTerm != null) backToday else onNavigateToImporter
+                )
+            }
             ReducedAnimatedVisibility(
                 visible = dynamicSyncBanner != null,
                 enter = expandVertically(tween(MotionTokens.MediumMs)) + fadeIn(tween(MotionTokens.ToggleMs)),
@@ -587,7 +606,7 @@ private fun TodayLegacyContent(
                 Spacer(modifier = Modifier.height(SpacingTokens.Lg))
 
                 val pendingPracticalCourses = remember(unscheduledCourses, term?.id) {
-                    unscheduledCourses.filter { term == null || it.termId == term?.id }
+                    unscheduledCourses.filter { it.termId == term?.id }
                 }
                 if (pendingPracticalCourses.isNotEmpty()) {
                     val bannerModifier = Modifier
@@ -721,7 +740,7 @@ private fun TodayLegacyContent(
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
                         if (daySnapshot.items.isEmpty() && canceledOnDate.isEmpty()) {
                             EmptyDayTimelineBox(
-                                hasAnyCourses = courses.isNotEmpty(),
+                                hasAnyCourses = termRules.isNotEmpty(),
                                 nextClassHint = daySnapshot.nextClassDayHint,
                                 onJumpToDate = { selectedDate = it },
                                 onOpenImporter = onNavigateToImporter
@@ -934,7 +953,9 @@ private fun TodayLegacyContent(
         )
     }
 
-    val detailState = selectedOccurrenceForDetail
+    val detailState = selectedOccurrenceForDetail?.takeIf { detail ->
+        snapshot.items.any { it.occurrence == detail.occurrence }
+    }
     if (detailState != null) {
         val detailTermId = term?.id ?: "default"
         val detailEventKey = "CLASS:" + detailTermId + ":" + detailState.occurrence.occurrenceId
@@ -1068,9 +1089,12 @@ private fun TodayLegacyContent(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                 ) {
+                    Text("仅切换本页查看的学期，不改变后台同步目标。")
                     for (t in terms) {
                         val isCurrent = t.id == term?.id
-                        val count = rules.count { it.termId == t.id }
+                        val count = rules.filter { it.termId == t.id }.distinctBy { it.courseId }.size
+                        val exams = examSchedules.count { it.termId == t.id }
+                        val label = if (t.id == cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(todayDate)) "本学期" else "其他学期"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1096,13 +1120,13 @@ private fun TodayLegacyContent(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${t.startDate} 开学 · 共 ${t.weekCount} 周",
+                                    text = "$label · ${t.startDate} 开学 · ${t.weekCount} 周 · $count 门课 · $exams 场考试",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                text = if (termWritePending) "写入中…" else if (isCurrent) "当前 ($count 门)" else "$count 门课",
+                                text = if (termWritePending) "切换中…" else if (isCurrent) "查看中" else "查看",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isCurrent) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurfaceVariant

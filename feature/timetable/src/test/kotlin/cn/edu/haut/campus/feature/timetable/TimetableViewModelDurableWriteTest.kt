@@ -377,4 +377,42 @@ class TimetableViewModelDurableWriteTest {
             fixture.close()
         }
     }
+
+    @Test
+    fun viewingAnotherTermNeverWritesTheSyncTarget() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "view_term_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val repo = fixture.repository.termRepository
+            val current = "2026-2027-1"
+            val history = "2025-2026-2"
+            repo.ensureTermExistsAndUpdateCalendar(history)
+            repo.ensureTermExistsAndUpdateCalendar(current, setCurrent = true)
+            val before = repo.currentTermContext()
+            val executor = TimetableWriteExecutor(writeScope, object : TimetableSessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String,
+                    sessionGeneration: Long,
+                    write: suspend () -> T
+                ): T? = error("查看学期不应进入持久写入")
+            })
+            val vm = fixture.startViewModel(executor)
+            withTimeout(10_000L) { vm.uiState.first { it.currentTerm?.id == current && it.terms.size == 2 } }
+            vm.onAction(TimetableUiAction.SelectCurrentTerm(history, "history"))
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            assertTrue(vm.uiState.value.writeCompletions.getValue("history").isSuccess)
+            assertEquals(before, repo.currentTermContext())
+            vm.onAction(TimetableUiAction.SelectCurrentTerm("missing", "stale"))
+            assertFalse(vm.uiState.value.writeCompletions.getValue("stale").isSuccess)
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            vm.onAction(TimetableUiAction.SelectCurrentTerm(current))
+            assertEquals(current, vm.uiState.value.currentTerm?.id)
+            assertEquals(before, repo.currentTermContext())
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
 }

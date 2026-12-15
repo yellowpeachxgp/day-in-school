@@ -85,9 +85,10 @@ private fun localTimelineProvenance(scope: SchoolAccountScope, sourceRecordId: S
 private fun courseTimelineSnapshots(
     repository: CampusRepository,
     scope: SchoolAccountScope,
-    zone: ZoneId
+    zone: ZoneId,
+    viewedTerm: Flow<Term?>
 ): Flow<CourseScheduleTimelineSnapshot> = combine(
-    repository.termRepository.currentTermFlow,
+    viewedTerm,
     repository.timetableRepository.coursesFlow,
     repository.timetableRepository.rulesFlow,
     repository.termRepository.periodTimesFlow,
@@ -177,16 +178,17 @@ internal class RepositoryTimetableTimelineProjection(
 /** 组装 Timetable VM 的账号级 reactive TimelineService；只读投影，不写任何领域表。 */
 internal fun repositoryTimetableTimelineProjection(
     repository: CampusRepository,
-    sharingScope: CoroutineScope
+    sharingScope: CoroutineScope,
+    viewedTerm: Flow<Term?> = repository.termRepository.currentTermFlow
 ): TimetableTimelineProjection {
     val accountScope = repository.currentAccountScope
     val zone = repository.timeZone
-    val courseSnapshots = courseTimelineSnapshots(repository, accountScope, zone)
+    val courseSnapshots = courseTimelineSnapshots(repository, accountScope, zone, viewedTerm)
         .shareIn(sharingScope, SharingStarted.Lazily, replay = 1)
     return RepositoryTimetableTimelineProjection(
         accountScope = accountScope,
         zone = zone,
-        currentTermFlow = repository.termRepository.currentTermFlow,
+        currentTermFlow = viewedTerm,
         courseSnapshots = courseSnapshots
     )
 }

@@ -198,6 +198,7 @@ internal fun TimetableEditingDialogs(
     onTermSwitcherDialogDismiss: () -> Unit,
     term: cn.edu.haut.campus.core.model.Term?,
     terms: List<cn.edu.haut.campus.core.model.Term>,
+    examsByTerm: Map<String, Int> = emptyMap(),
     courses: List<Course>,
     rules: List<CourseScheduleRule>,
     today: LocalDate,
@@ -1081,7 +1082,7 @@ internal fun TimetableEditingDialogs(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                 ) {
                     Text(
-                        text = "当前学期",
+                        text = "仅切换本页查看的学期，不改变后台同步目标。",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1094,7 +1095,9 @@ internal fun TimetableEditingDialogs(
                     }
                     for (t in terms) {
                         val isCurrent = t.id == term?.id
-                        val count = rules.count { it.termId == t.id }
+                        val count = rules.filter { it.termId == t.id }.distinctBy { it.courseId }.size
+                        val exams = examsByTerm[t.id] ?: 0
+                        val label = if (t.id == cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(today)) "本学期" else "其他学期"
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1120,13 +1123,13 @@ internal fun TimetableEditingDialogs(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${t.startDate} 开学 · 共 ${t.weekCount} 周",
+                                    text = "$label · ${t.startDate} 开学 · ${t.weekCount} 周 · $count 门课 · $exams 场考试",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                text = if (writePending) "写入中…" else if (isCurrent) "当前 ($count 门)" else "$count 门课",
+                                text = if (writePending) "切换中…" else if (isCurrent) "查看中" else "查看",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isCurrent) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurfaceVariant

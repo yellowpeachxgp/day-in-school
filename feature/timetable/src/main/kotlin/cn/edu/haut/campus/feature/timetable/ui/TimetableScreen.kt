@@ -153,6 +153,9 @@ private fun TimetableLegacyContent(
         term?.let { TeachingWeekCalculator.resolveDate(today, it, calendarOverrides).teachingWeek } ?: 1
     }
 
+    val naturalId = cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(today)
+    val naturalTerm = terms.firstOrNull { it.id == naturalId }
+    val viewingOtherTerm = term != null && term.id != naturalId
     val interactionState = rememberTimetableInteractionState(currentActualWeek)
     var showUnscheduled by interactionState.showUnscheduled
     var selectedWeek by interactionState.selectedWeek
@@ -193,7 +196,7 @@ private fun TimetableLegacyContent(
         val ruleMap = rules.associateBy { it.id }
         val canceledRows = occurrenceOverrides
             .filter {
-                (term == null || it.termId == term?.id) &&
+                it.termId == term?.id &&
                     it.canceled &&
                     it.reason?.startsWith("MERGED_INTO:") != true
             }
@@ -377,6 +380,15 @@ private fun TimetableLegacyContent(
             modifier = Modifier.padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xs)
         )
 
+        if (viewingOtherTerm && term != null) {
+            CampusTextButton(
+                label = if (naturalTerm != null) "正在查看其他学期 · 回本学期" else "本学期暂无数据，前往导入",
+                onClick = {
+                    if (naturalTerm != null) onAction(TimetableUiAction.SelectCurrentTerm(naturalId))
+                    else onNavigateToImporter()
+                }
+            )
+        }
         val pendingCourses = unscheduledCourses.filter { it.termId == term?.id }
         ReducedAnimatedVisibility(
             visible = pendingCourses.isNotEmpty(),
@@ -798,7 +810,7 @@ private fun TimetableLegacyContent(
                 ) {
                     Text(
                         text = quickTermWriteLifecycle.errorMessage
-                            ?: "当前学期无课，可切至 ${targetOtherTerm.displayName}",
+                            ?: "所选学期无排课 · ${state.examsByTerm[term?.id] ?: 0} 场考试",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (quickTermWriteLifecycle.errorMessage != null) {
                             MaterialTheme.colorScheme.error
@@ -807,7 +819,7 @@ private fun TimetableLegacyContent(
                         }
                     )
                     Text(
-                        text = if (quickTermWriteLifecycle.pending) "写入中…" else "切换 ▸",
+                        text = if (quickTermWriteLifecycle.pending) "切换中…" else "查看其他学期 ▸",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = XPeachTheme.readablePrimary
@@ -1343,6 +1355,7 @@ private fun TimetableLegacyContent(
         onTermSwitcherDialogDismiss = { showTermSwitcherDialog = false },
         term = term,
         terms = terms,
+        examsByTerm = state.examsByTerm,
         courses = courses,
         rules = rules,
         today = today,

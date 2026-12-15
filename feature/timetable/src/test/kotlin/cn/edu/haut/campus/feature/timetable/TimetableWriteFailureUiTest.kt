@@ -118,7 +118,7 @@ class TimetableWriteFailureUiTest {
         composeRule.onNodeWithText(target.displayName).performClick()
         val select = actions.filterIsInstance<TimetableUiAction.SelectCurrentTerm>().single()
         assertNotNull(select.writeToken)
-        composeRule.onAllNodesWithText("写入中…").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("切换中…").onFirst().assertIsDisplayed()
 
         val token = requireNotNull(select.writeToken)
         completions.value = mapOf(

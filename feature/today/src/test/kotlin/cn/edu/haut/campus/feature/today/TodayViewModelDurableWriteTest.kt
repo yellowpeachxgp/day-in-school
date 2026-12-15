@@ -471,8 +471,8 @@ class TodayViewModelDurableWriteTest {
             val firstOperationKey = "operation-a"
             val secondOperationKey = "operation-b"
 
-            viewModel.onAction(TodayUiAction.SelectCurrentTerm("term-operation-a", writeToken = firstOperationKey))
-            viewModel.onAction(TodayUiAction.SelectCurrentTerm("term-operation-b", writeToken = secondOperationKey))
+            viewModel.onAction(TodayUiAction.DeleteLegacyOccurrenceOverride("legacy-operation-a", writeToken = firstOperationKey))
+            viewModel.onAction(TodayUiAction.DeleteLegacyOccurrenceOverride("legacy-operation-b", writeToken = secondOperationKey))
             withTimeout(10_000L) { firstStarted.await() }
             withTimeout(10_000L) { secondStarted.await() }
             assertEquals(setOf(firstOperationKey, secondOperationKey), viewModel.uiState.value.pendingWrites.map { it.token }.toSet())
@@ -501,6 +501,44 @@ class TodayViewModelDurableWriteTest {
         } finally {
             firstGate.complete(Unit)
             secondGate.complete(Unit)
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun viewingAnotherTermNeverWritesTheSyncTarget() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "view_term_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val repo = fixture.repository.termRepository
+            val current = "2026-2027-1"
+            val history = "2025-2026-2"
+            repo.ensureTermExistsAndUpdateCalendar(history)
+            repo.ensureTermExistsAndUpdateCalendar(current, setCurrent = true)
+            val before = repo.currentTermContext()
+            val executor = TodayWriteExecutor(writeScope, object : TodaySessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String,
+                    sessionGeneration: Long,
+                    write: suspend () -> T
+                ): T? = error("查看学期不应进入持久写入")
+            })
+            val vm = fixture.startViewModel(createReminderCoordinator(fixture), executor)
+            withTimeout(10_000L) { vm.uiState.first { it.currentTerm?.id == current && it.terms.size == 2 } }
+            vm.onAction(TodayUiAction.SelectCurrentTerm(history, "history"))
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            assertTrue(vm.uiState.value.writeCompletions.getValue("history").isSuccess)
+            assertEquals(before, repo.currentTermContext())
+            vm.onAction(TodayUiAction.SelectCurrentTerm("missing", "stale"))
+            assertFalse(vm.uiState.value.writeCompletions.getValue("stale").isSuccess)
+            assertEquals(history, vm.uiState.value.currentTerm?.id)
+            vm.onAction(TodayUiAction.SelectCurrentTerm(current))
+            assertEquals(current, vm.uiState.value.currentTerm?.id)
+            assertEquals(before, repo.currentTermContext())
+        } finally {
             writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }

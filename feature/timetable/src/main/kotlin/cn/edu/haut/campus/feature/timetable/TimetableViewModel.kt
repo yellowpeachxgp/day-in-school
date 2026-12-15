@@ -1,6 +1,10 @@
 package cn.edu.haut.campus.feature.timetable
 
 import androidx.lifecycle.ViewModel
+import cn.edu.haut.campus.core.model.Term
+import cn.edu.haut.campus.feature.timetable.state.withTerms
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
@@ -29,8 +33,8 @@ import kotlinx.coroutines.launch
 class TimetableViewModel internal constructor(
     private val repository: CampusRepository,
     private val writeExecutor: TimetableWriteExecutor,
-    timelineProjectionFactory: (CoroutineScope) -> TimetableTimelineProjection = { projectionScope ->
-        repositoryTimetableTimelineProjection(repository, projectionScope)
+    timelineProjectionFactory: (CoroutineScope, Flow<Term?>) -> TimetableTimelineProjection = { projectionScope, viewedTerm ->
+        repositoryTimetableTimelineProjection(repository, projectionScope, viewedTerm)
     }
 ) : ViewModel() {
     private class SessionMismatchCancellationException :
@@ -48,7 +52,8 @@ class TimetableViewModel internal constructor(
     val effects = _effects.asSharedFlow()
 
     init {
-        collect(timelineProjectionFactory(scope).observeEvents()) { value ->
+        val viewedTerm = uiState.map { it.currentTerm }.distinctUntilChanged()
+        collect(timelineProjectionFactory(scope, viewedTerm).observeEvents()) { value ->
             _uiState.update {
                 it.copy(
                     timelineEvents = value.events,
@@ -56,8 +61,11 @@ class TimetableViewModel internal constructor(
                 )
             }
         }
-        collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.copy(terms = value) } }
-        collect(repository.termRepository.currentTermFlow) { value -> _uiState.update { it.copy(currentTerm = value) } }
+        collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.withTerms(value) } }
+        collect(repository.examRepository.examSchedulesFlow) { exams ->
+            val counts = exams.groupingBy { it.termId }.eachCount()
+            _uiState.update { it.copy(examsByTerm = counts) }
+        }
         collect(repository.timetableRepository.coursesFlow) { value -> _uiState.update { it.copy(courses = value) } }
         collect(repository.timetableRepository.rulesFlow) { value -> _uiState.update { it.copy(scheduleRules = value) } }
         collect(repository.termRepository.periodTimesFlow) { value -> _uiState.update { it.copy(periodTimes = value) } }
@@ -107,11 +115,20 @@ class TimetableViewModel internal constructor(
             is TimetableUiAction.ConsumeWriteCompletion -> _uiState.update { state ->
                 state.copy(writeCompletions = state.writeCompletions - action.token)
             }
-            is TimetableUiAction.SelectCurrentTerm -> launchDurableOperation(
-                kind = TimetableWriteKind.SelectCurrentTerm,
-                operationToken = action.writeToken,
-                write = { repository.termRepository.selectCurrentTerm(action.termId) }
-            )
+            is TimetableUiAction.SelectCurrentTerm -> {
+                // 沿用对话框的完成令牌，但不进入写入队列，不改全局学期、提醒或组件。
+                val id = writeSequence.incrementAndGet()
+                _uiState.update { state ->
+                    val exists = state.terms.any { it.id == action.termId }
+                    val next = if (exists) state.withTerms(state.terms, action.termId) else state
+                    val token = action.writeToken ?: return@update next
+                    val completion = TimetableWriteCompletion(
+                        id, TimetableWriteKind.SelectCurrentTerm, token,
+                        if (exists) null else "学期已变化，请重新选择"
+                    )
+                    next.copy(writeCompletions = next.writeCompletions + (token to completion))
+                }
+            }
             is TimetableUiAction.UpdateTermStartDate -> launchDurableOperation(
                 kind = TimetableWriteKind.UpdateTermStartDate,
                 operationToken = action.writeToken,

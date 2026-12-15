@@ -63,7 +63,7 @@ class TodayWriteFailureUiTest {
         composeRule.onNodeWithText(target.displayName).performClick()
         val select = actions.filterIsInstance<TodayUiAction.SelectCurrentTerm>().single()
         assertNotNull(select.writeToken)
-        composeRule.onAllNodesWithText("写入中…").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("切换中…").onFirst().assertIsDisplayed()
 
         val token = requireNotNull(select.writeToken)
         uiState.value = uiState.value.copy(
