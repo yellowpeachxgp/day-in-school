@@ -16,6 +16,7 @@ object E2eeSyncRuntimeRegistration {
     const val WIPE_HOOK_KEY = "e2ee_sync_client_wipe"
 
     fun register(context: Context, repository: CampusRepository) {
+        cn.edu.haut.campus.core.vault.BackupRefreshStore.registerWipe(context, repository)
         val appContext = context.applicationContext
         val profileId = repository.profileId
         repository.profileDataWiper.registerBeforeWipeHook(WIPE_HOOK_KEY) {

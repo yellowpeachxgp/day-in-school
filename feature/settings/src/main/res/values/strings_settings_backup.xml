@@ -71,7 +71,9 @@
     <string name="settings_backup_refresh_reminders">日程提醒</string>
     <string name="settings_backup_refresh_booking">预约提醒</string>
     <string name="settings_backup_refresh_widgets">桌面组件</string>
-    <string name="settings_backup_refresh_running">数据已提交，正在刷新%1$s。</string>
+    <string name="settings_backup_refresh_running">正在刷新%1$s。</string>
+    <string name="settings_backup_refresh_uncertain">上次恢复的提交结果未确认，请核对本机数据。这里只刷新现有数据，不重新导入或执行预约。</string>
+    <string name="settings_backup_refresh_retry_pending">%1$s尚未刷新完成，可单独重试。</string>
     <string name="settings_backup_refresh_pending">数据已提交，%1$s尚未刷新完成。可以单独重试，无需再次导入。</string>
     <string name="settings_backup_refresh_retry">只重试未完成的刷新</string>
     <string name="settings_backup_refresh_done">搜索和提醒已刷新，已请求更新桌面组件。</string>

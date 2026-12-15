@@ -17,10 +17,13 @@ import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupException
 import cn.edu.haut.campus.core.vault.BackupIdentityMismatchException
+import cn.edu.haut.campus.core.vault.BackupRefreshCheckpoint
+import cn.edu.haut.campus.core.vault.BackupRefreshStore
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.BackupService
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
 import cn.edu.haut.campus.core.vault.RestorePreview
 import cn.edu.haut.campus.core.vault.RestoreRowAction
 import cn.edu.haut.campus.core.vault.VaultBackupServiceRegistry
@@ -85,17 +88,13 @@ class BackupCenterViewModel(
 
     init {
         viewModelScope.launch { refreshSyncStatus() }
-        val store = refreshStore
-        if (store != null && restoreSession != null && restoreSession.profileId == syncWorkProfileId) {
-            restoreSession.repository.profileDataWiper.registerBeforeWipeHook("backup_refresh") { store.clear() }
-        }
     }
 
     // 冷启动时提醒和桌面已有独立初始化。回到备份中心后按档案补齐未确认的刷新。
     private val recovery = viewModelScope.launch {
         val service = backupService ?: return@launch
         val store = refreshStore ?: return@launch
-        val pending = try {
+        val checkpoint = try {
             refreshGeneration = currentWipeGeneration(service)
             withContext(restoreDispatcher) {
                 withRestoreAccess(service, refreshGeneration) { store.read() }
@@ -107,7 +106,7 @@ class BackupCenterViewModel(
             }
             return@launch
         }
-        if (pending.isNotEmpty()) refreshAfterCommit(service, pending)
+        if (checkpoint.pending.isNotEmpty()) refreshPending(service, checkpoint)
     }
 
     override fun openExportWizard() {
@@ -266,7 +265,9 @@ class BackupCenterViewModel(
                 if (bookingChanged) add(RestoreRefreshStep.BOOKING_REMINDERS)
                 add(RestoreRefreshStep.WIDGETS)
             }
-            var verified = false
+            var enteringTransaction = false
+            var savingCheckpoint = false
+            var checkpoint = BackupRefreshCheckpoint()
             val report = try {
                 recovery.join()
                 if (service.scope != request.preview.scope) throw BackupIdentityMismatchException()
@@ -274,10 +275,25 @@ class BackupCenterViewModel(
                     val input = appContext.contentResolver.openInputStream(request.source) ?: throw IOException()
                     input.use { request.preview.verifySource(it) }
                     withRestoreAccess(service, request.wipeGeneration) {
-                        verified = true
-                        val committed = service.restore(request.preview, wizard.mode, wizard.resolutions)
-                        // 在返回主线程前落盘。进度保存异常不能把已提交的数据报为恢复失败。
-                        val saved = saveRefreshProgress(steps + uiState.value.restoreRefresh.pending)
+                        val store = checkNotNull(refreshStore)
+                        savingCheckpoint = true
+                        val previous = store.read()
+                        val pending = steps + previous.pending + uiState.value.restoreRefresh.pending
+                        checkpoint = BackupRefreshCheckpoint(pending, commitUncertain = true)
+                        // 回读确认待办落盘后才允许进入事务，进程在任意一侧被终止都只需刷新本机现状。
+                        store.save(checkpoint)
+                        savingCheckpoint = false
+                        enteringTransaction = true
+                        val committed = try {
+                            service.restore(request.preview, wizard.mode, wizard.resolutions)
+                        } catch (rejected: BackupException) {
+                            // 校验拒绝或明确回滚时仅撤回本次待办，保留此前未完成的刷新。
+                            val saved = saveRefreshProgress(previous)
+                            mutableUiState.update { it.copy(restoreRefresh = it.restoreRefresh.copy(saved = saved)) }
+                            throw rejected
+                        }
+                        checkpoint = checkpoint.copy(commitUncertain = false)
+                        val saved = saveRefreshProgress(checkpoint)
                         mutableUiState.update { it.copy(restoreRefresh = it.restoreRefresh.copy(saved = saved)) }
                         committed
                     }
@@ -289,12 +305,17 @@ class BackupCenterViewModel(
                         visible = true,
                         errorMessage = when {
                             error is BackupException -> error.message
-                            !verified -> "提交前无法复核文件，请重新选择并检查备份"
+                            savingCheckpoint -> "无法保存刷新待办，未开始写入，请检查存储空间后重试"
+                            !enteringTransaction -> "提交前无法复核文件，请重新选择并检查备份"
                             else -> "无法确认恢复结果，请先核对本机数据并重新检查备份"
                         }
                     ),
                     SettingsUiMatrix.error(retryable = true, message = "请重新检查备份")
                 )
+                if (enteringTransaction && error !is BackupException) {
+                    refreshGeneration = request.wipeGeneration
+                    refreshPending(service, checkpoint)
+                }
                 return@launch
             } finally {
                 request.preview.discardSensitiveMaterial()
@@ -303,15 +324,14 @@ class BackupCenterViewModel(
                 "，仅重置本机字段 " + report.resetOnlyRows + "，未变化 " + report.unchangedRows +
                 "，保留 " + report.keptExistingRows + "，移除 " + report.removedRows
             refreshGeneration = request.wipeGeneration
-            val pending = steps + uiState.value.restoreRefresh.pending
             mutableUiState.update {
                 it.copy(
                     matrix = SettingsUiMatrix.Content,
                     restoreWizard = RestoreWizardUiState(visible = true, resultMessage = result),
-                    restoreRefresh = it.restoreRefresh.copy(pending = pending, running = true)
+                    restoreRefresh = RestoreRefreshUiState(checkpoint.pending, running = true, saved = it.restoreRefresh.saved)
                 )
             }
-            refreshAfterCommit(service, pending)
+            refreshPending(service, checkpoint)
         }
     }
 
@@ -320,37 +340,41 @@ class BackupCenterViewModel(
         val state = uiState.value
         if (state.restoreWizard.running || state.restoreRefresh.running || state.restoreRefresh.pending.isEmpty()) return
         mutableUiState.update { it.copy(restoreRefresh = state.restoreRefresh.copy(running = true)) }
-        viewModelScope.launch { refreshAfterCommit(service, state.restoreRefresh.pending) }
+        val checkpoint = BackupRefreshCheckpoint(state.restoreRefresh.pending, state.restoreRefresh.commitUncertain)
+        viewModelScope.launch { refreshPending(service, checkpoint) }
     }
 
-    private fun saveRefreshProgress(steps: Set<RestoreRefreshStep>): Boolean = try {
-        checkNotNull(refreshStore).save(steps)
+    private fun saveRefreshProgress(checkpoint: BackupRefreshCheckpoint): Boolean = try {
+        checkNotNull(refreshStore).save(checkpoint)
         true
     } catch (_: Exception) {
         false
     }
 
-    private suspend fun refreshAfterCommit(service: BackupService, steps: Set<RestoreRefreshStep>) {
-        var pending = steps
-        var saved = uiState.value.restoreRefresh.saved
-        mutableUiState.update { it.copy(restoreRefresh = RestoreRefreshUiState(pending, running = true, saved = saved)) }
+    private suspend fun refreshPending(service: BackupService, checkpoint: BackupRefreshCheckpoint) {
+        // 提交回执缺失时不能判定预约计划是否发生变化。冷启动已有本机预约提醒对账入口。
+        val steps = if (checkpoint.commitUncertain) checkpoint.pending - RestoreRefreshStep.BOOKING_REMINDERS
+            else checkpoint.pending
+        var progress = RestoreRefreshUiState(steps, running = true, saved = uiState.value.restoreRefresh.saved,
+            commitUncertain = checkpoint.commitUncertain)
+        mutableUiState.update { it.copy(restoreRefresh = progress) }
         for (step in steps) {
             try {
-                val next = pending - step
-                saved = withContext(restoreDispatcher) {
+                val next = progress.pending - step
+                val saved = withContext(restoreDispatcher) {
                     withRestoreAccess(service, refreshGeneration) {
                         if (step == RestoreRefreshStep.SEARCH) service.refreshSearchIndex() else postRestoreHooks(step)
-                        saveRefreshProgress(next)
+                        saveRefreshProgress(checkpoint.copy(pending = next))
                     }
                 }
-                pending = next
+                progress = progress.copy(pending = next, saved = saved)
+                mutableUiState.update { it.copy(restoreRefresh = progress) }
             } catch (_: Exception) {
                 // 单项超时或异常保留为待处理，其他项仍可继续。宿主取消时让下一次启动接管。
                 currentCoroutineContext().ensureActive()
             }
-            mutableUiState.update { it.copy(restoreRefresh = RestoreRefreshUiState(pending, running = true, saved = saved)) }
         }
-        mutableUiState.update { it.copy(restoreRefresh = RestoreRefreshUiState(pending, saved = saved)) }
+        mutableUiState.update { it.copy(restoreRefresh = progress.copy(running = false)) }
     }
 
     private fun updateWizard(wizard: RestoreWizardUiState, matrix: SettingsUiMatrix = SettingsUiMatrix.Content) {

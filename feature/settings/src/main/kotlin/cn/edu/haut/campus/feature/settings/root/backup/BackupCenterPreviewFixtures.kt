@@ -16,6 +16,7 @@ import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
 import cn.edu.haut.campus.core.vault.RestoreRowDifference
 import cn.edu.haut.campus.core.vault.RestoreRowPreview
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
@@ -195,6 +196,9 @@ object BackupCenterPreviewFixtures {
     )
     val restoreRefreshFailed = restoreWizardCompleted.copy(
         restoreRefresh = RestoreRefreshUiState(setOf(RestoreRefreshStep.SEARCH, RestoreRefreshStep.REMINDERS))
+    )
+    val restoreCommitUncertain = content.copy(
+        restoreRefresh = RestoreRefreshUiState(setOf(RestoreRefreshStep.SEARCH), commitUncertain = true)
     )
     val restoreRefreshing = restoreRefreshFailed.copy(
         restoreRefresh = restoreRefreshFailed.restoreRefresh.copy(running = true)

@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.vault.BackupRestorePlan
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
 import cn.edu.haut.campus.core.vault.RestoreRowPreview
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
@@ -107,15 +108,12 @@ data class E2eeSyncPanelUiState(
     val consentDialog: E2eeSyncConsentDialogUiState = E2eeSyncConsentDialogUiState()
 )
 
-enum class RestoreRefreshStep {
-    SEARCH, REMINDERS, BOOKING_REMINDERS, WIDGETS
-}
-
 @Immutable
 data class RestoreRefreshUiState(
     val pending: Set<RestoreRefreshStep> = emptySet(),
     val running: Boolean = false,
-    val saved: Boolean = true
+    val saved: Boolean = true,
+    val commitUncertain: Boolean = false
 )
 
 @Immutable

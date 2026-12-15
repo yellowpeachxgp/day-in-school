@@ -12,12 +12,15 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.vault.BackupCategory
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
+import cn.edu.haut.campus.core.vault.BackupRefreshCheckpoint
+import cn.edu.haut.campus.core.vault.BackupRefreshStore
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.BackupService
 import cn.edu.haut.campus.core.vault.CourseEntitySnapshotStore
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.core.vault.RestorePreview
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
 import cn.edu.haut.campus.core.vault.RestoreReport
 import cn.edu.haut.campus.core.vault.RoomEventOutbox
 import cn.edu.haut.campus.core.vault.RoomSearchIndex
@@ -26,6 +29,7 @@ import cn.edu.haut.campus.core.vault.VaultBackupService
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -181,7 +185,7 @@ class BackupRestoreFlowTest {
         assertNull(vm.wizard.resultMessage)
         assertEquals("预览后编辑", db.campusDao().getCoursesSnapshot().single().name)
         assertEquals(0, db.vaultDao().countEntityJournal())
-        assertTrue(BackupRefreshStore(context, scope).read().isEmpty())
+        assertTrue(BackupRefreshStore(context, scope).read().pending.isEmpty())
     }
 
     @Test
@@ -230,6 +234,85 @@ class BackupRestoreFlowTest {
         assertEquals(latest, vm.wizard)
         assertTrue(latest.preview!!.rows.single().key.primaryKey.contains("course-2"))
         assertTrue(runCatching { stale.verifySource(a.inputStream()) }.isFailure)
+    }
+
+    @Test
+    fun interruptedAfterRoomCommitBeforeReceiptRecoversWithoutImportingAgain() = runTest {
+        checkInterruptedCommit(afterCommit = true)
+    }
+
+    @Test
+    fun interruptedBeforeRoomCommitNeverReportsSuccessOrRestoresOnRestart() = runTest {
+        checkInterruptedCommit(afterCommit = false)
+    }
+
+    private suspend fun checkInterruptedCommit(afterCommit: Boolean) {
+        val bytes = archive(course)
+        val store = BackupRefreshStore(context, scope)
+        val interrupted = CompletableDeferred<BackupRefreshCheckpoint>()
+        var imports = 0
+        var searches = 0
+        val service = object : BackupService by vault {
+            override suspend fun restore(
+                preview: RestorePreview,
+                mode: RestoreMode,
+                resolutions: Map<BackupRowKey, BackupConflictResolution>
+            ): RestoreReport {
+                imports++
+                val before = store.read()
+                if (afterCommit) vault.restore(preview, mode, resolutions)
+                interrupted.complete(before)
+                throw CancellationException("模拟进程在写入回执前中断")
+            }
+
+            override suspend fun refreshSearchIndex() {
+                searches++
+                vault.refreshSearchIndex()
+            }
+        }
+        val calls = mutableListOf<RestoreRefreshStep>()
+        val original = model(service) { calls += it }
+        original.openRestoreWizard()
+        original.inspect(bytes)
+        original.restoreBackup(original.wizard)
+        val staged = interrupted.await()
+        assertTrue(staged.commitUncertain)
+        assertEquals(setOf(RestoreRefreshStep.SEARCH, RestoreRefreshStep.REMINDERS, RestoreRefreshStep.WIDGETS), staged.pending)
+        assertEquals(staged, BackupRefreshStore(context, scope).read())
+        assertTrue(calls.isEmpty())
+        assertNull(original.wizard.resultMessage)
+        val journalCount = db.vaultDao().countEntityJournal()
+        db.vaultDao().clearSearchDocs()
+        file.delete()
+
+        val recreated = model(service) { calls += it }
+        recreated.uiState.first { it.restoreRefresh.commitUncertain && !it.restoreRefresh.running }
+        assertNull(recreated.wizard.resultMessage)
+        assertEquals(listOf(RestoreRefreshStep.REMINDERS, RestoreRefreshStep.WIDGETS), calls)
+        assertEquals(1, searches)
+        assertEquals(1, imports)
+        assertEquals(if (afterCommit) 1 else 0, db.campusDao().getCoursesSnapshot().size)
+        assertEquals(if (afterCommit) 1 else 0, db.vaultDao().countActiveSearchDocs())
+        assertEquals(journalCount, db.vaultDao().countEntityJournal())
+        assertTrue(store.read().pending.isEmpty())
+    }
+
+    @Test
+    fun unreadableCheckpointPreventsAnyImport() = runTest {
+        val bytes = archive(course)
+        val vm = model()
+        vm.openRestoreWizard()
+        vm.inspect(bytes)
+        val store = BackupRefreshStore(context, scope)
+        store.save(BackupRefreshCheckpoint(setOf(RestoreRefreshStep.REMINDERS)))
+        val marker = context.noBackupFilesDir.listFiles().orEmpty().single { it.name.startsWith("backup-refresh-") }
+        marker.writeText("无法识别的刷新任务")
+        vm.restoreBackup(vm.wizard)
+        vm.uiState.first { !it.restoreWizard.running }
+        assertTrue(vm.wizard.errorMessage.orEmpty().contains("未开始写入"))
+        assertNull(vm.wizard.resultMessage)
+        assertEquals(0, db.vaultDao().countEntityJournal())
+        assertTrue(db.campusDao().getCoursesSnapshot().isEmpty())
     }
 
     @Test
@@ -285,8 +368,8 @@ class BackupRestoreFlowTest {
         assertTrue(vm.wizard.resultMessage.orEmpty().contains("数据已提交"))
         val missing = setOf(RestoreRefreshStep.SEARCH, RestoreRefreshStep.REMINDERS)
         assertEquals(missing, vm.uiState.value.restoreRefresh.pending)
-        assertEquals(missing, BackupRefreshStore(context, scope).read())
-        assertTrue(BackupRefreshStore(context, scope.copy(profileId = ProfileId("other"))).read().isEmpty())
+        assertEquals(BackupRefreshCheckpoint(missing), BackupRefreshStore(context, scope).read())
+        assertTrue(BackupRefreshStore(context, scope.copy(profileId = ProfileId("other"))).read().pending.isEmpty())
         val journalCount = db.vaultDao().countEntityJournal()
         assertTrue(journalCount > 0)
         assertEquals(0, db.vaultDao().countActiveSearchDocs())
@@ -300,7 +383,7 @@ class BackupRestoreFlowTest {
         restarted.retryRestoreRefresh()
         restarted.uiState.first { !it.restoreRefresh.running }
         assertTrue(restarted.uiState.value.restoreRefresh.pending.isEmpty())
-        assertTrue(BackupRefreshStore(context, scope).read().isEmpty())
+        assertTrue(BackupRefreshStore(context, scope).read().pending.isEmpty())
         assertEquals(1, imports)
         assertEquals(2, indexAttempts)
         assertEquals(1, calls.count { it == RestoreRefreshStep.BOOKING_REMINDERS })
