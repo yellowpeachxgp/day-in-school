@@ -2688,6 +2688,45 @@ object CampusCloudOidcHelper {
         }.getOrNull()
     }
 
+    /** 普通同步和手动核实共用。嵌套的原预约凭据只能佐证归属，不能替代本次学校退座回执。 */
+    fun hasConsistentSchoolReceipt(job: JSONObject, owner: String?, school: String?, student: String?): Boolean {
+        fun JSONObject.text(key: String) = (opt(key) as? String)?.trim()?.takeIf { it.cleanNullableLiteral() == it }
+        fun JSONObject.matches(key: String, value: String?) = isNull(key) || (value != null && text(key) == value)
+        val snake = !job.isNull("school_reservation")
+        val camel = !job.isNull("schoolReservation")
+        val receipt = job.optJSONObject("school_reservation") ?: job.optJSONObject("schoolReservation")
+        if ((snake && camel) || ((snake || camel) && receipt == null)) return false
+        val evidence = receipt?.optJSONObject("confirmed_booking_evidence")
+        if (receipt != null && !receipt.isNull("confirmed_booking_evidence") && evidence == null) return false
+        for (row in listOfNotNull(receipt, evidence)) {
+            if ((row.has("_stopPersistencePending") && row.opt("_stopPersistencePending") != false) ||
+                (row.has("cloud_user_id") && row.opt("cloud_user_id") != owner) ||
+                !row.matches("school_id", school) || !row.matches("student_no", student) ||
+                !row.matches("job_id", job.text("id")) || !row.matches("plan_id", job.text("plan_id"))
+            ) return false
+        }
+        val booking = receipt?.text("external_booking_id")
+        if (receipt != null && !receipt.isNull("external_booking_id") && booking == null) return false
+        val original = evidence?.text("external_booking_id")
+        if (evidence != null && !evidence.isNull("external_booking_id") && original == null) return false
+        if (booking != null && original != null && booking != original) return false
+        if ((booking != null || original != null) && !job.matches("external_booking_id", booking ?: original)) return false
+        val cancelled = "SCHOOL_CANCELLED"
+        val state = job.text("state")
+        val cancellation = job.text("school_cancellation_state")
+        val official = receipt?.text("official_status")
+        val result = receipt?.text("school_cancellation_state")
+        val pending = setOf("CANCEL_RESULT_UNKNOWN", "CANCEL_IN_PROGRESS")
+        if ((official in pending || result in pending) && state !in pending && cancellation !in pending) return false
+        if (receipt != null && state == "CANCELLED") return false
+        if (official == "CANCELLED" || (official == "CONFIRMED" && state in setOf("ARMED", "FAILED", "EXPIRED"))) return false
+        if (cancelled !in listOf(state, job.text("display_status"), cancellation, official, result)) return true
+        return receipt != null && booking != null && state == cancelled && cancellation == cancelled &&
+            (!job.has("display_status") || job.text("display_status") == cancelled) &&
+            job.text("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN") &&
+            official == cancelled && receipt.matches("school_cancellation_state", cancelled)
+    }
+
     /** 双向快照只接收已确认的计划组。普通同步不代替显式停止或退座后的专用回读。 */
     fun syncCloudSnapshot(
         accessToken: String,
@@ -2747,14 +2786,8 @@ object CampusCloudOidcHelper {
                     itemOutcomes.add(CloudSyncItemOutcome("BINDING", cleanStudentNo, "SYNCED"))
                 } else {
                     needsReconfirmationBindings.add(cleanStudentNo)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "BINDING",
-                            itemId = cleanStudentNo,
-                            status = "NEEDS_RECONFIRMATION",
-                            reason = "学校账号授权世代已更新（当前 v$knownAuthVer），需重新确认授权后方可同步凭据"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("BINDING", cleanStudentNo, "NEEDS_RECONFIRMATION",
+                        "学校账号授权世代已更新（当前 v$knownAuthVer），需重新确认授权后方可同步凭据"))
                 }
             }
 
@@ -2797,14 +2830,8 @@ object CampusCloudOidcHelper {
                     itemOutcomes.add(CloudSyncItemOutcome("PLAN", lp.planId, "SYNCED"))
                 } else {
                     needsReconfirmationPlans.add(lp.planId)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "PLAN",
-                            itemId = lp.planId,
-                            status = "NEEDS_RECONFIRMATION",
-                            reason = "预约计划缺少可验证的授权版本来源或未经当前授权世代（v${serverVer.coerceAtLeast(1)}）确认，需重新确认后恢复同步"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("PLAN", lp.planId, "NEEDS_RECONFIRMATION",
+                        "预约计划缺少可验证的授权版本来源或未经当前授权世代（v${serverVer.coerceAtLeast(1)}）确认，需重新确认后恢复同步"))
                 }
             }
 
@@ -2814,29 +2841,16 @@ object CampusCloudOidcHelper {
                 eligiblePlanUpserts.isNotEmpty() -> eligiblePlanUpserts.first().second.authVersion
                 else -> 0
             }
-            if (effectiveTopAuthVer > 0) {
-                bodyObj.put("auth_version", effectiveTopAuthVer)
-            }
+            if (effectiveTopAuthVer > 0) bodyObj.put("auth_version", effectiveTopAuthVer)
             if (canPushBinding && cleanStudentNo.isNotEmpty()) {
                 val bindingObj = JSONObject()
                     .put("school_id", "haut")
                     .put("student_no", cleanStudentNo)
-                if (!knownBindId.isNullOrBlank()) {
-                    bindingObj.put("binding_id", knownBindId)
-                }
-                if (!knownConsentId.isNullOrBlank()) {
-                    bindingObj.put("consent_id", knownConsentId)
-                }
-                if (knownAuthVer > 0) {
-                    bindingObj.put("auth_version", knownAuthVer)
-                }
-                if (!delegatedSecret.isNullOrBlank()) {
-                    bindingObj.put("delegated_secret", delegatedSecret)
-                }
-                bodyObj.put(
-                    "school_binding_upserts",
-                    JSONArray().put(bindingObj)
-                )
+                if (!knownBindId.isNullOrBlank()) bindingObj.put("binding_id", knownBindId)
+                if (!knownConsentId.isNullOrBlank()) bindingObj.put("consent_id", knownConsentId)
+                if (knownAuthVer > 0) bindingObj.put("auth_version", knownAuthVer)
+                if (!delegatedSecret.isNullOrBlank()) bindingObj.put("delegated_secret", delegatedSecret)
+                bodyObj.put("school_binding_upserts", JSONArray().put(bindingObj))
             }
             val parcelUpserts = JSONArray()
             val parcelStatusUpdates = JSONArray()
@@ -2930,38 +2944,32 @@ object CampusCloudOidcHelper {
             val byId = jobRows.groupBy { it.text("id") }
             val byPlan = parents.groupBy { it.text("id") }
             val deferredPlans = parents.filter { it.deferBooking() }.mapTo(mutableSetOf()) { it.text("id") }
-            // 退座必须有同一笔学校回执，且整个计划已停止。单独的状态投影不构成回执。
-            fun JSONObject.hasCancelledReceipt(): Boolean {
+            // 已核实退座的任务还必须属于唯一、确已停用且无在途任务的计划。
+            fun JSONObject.hasInactiveGroup(): Boolean {
                 val id = text("id") ?: return false
                 val plan = text("plan_id") ?: return false
                 val parent = byPlan[plan]?.singleOrNull() ?: return false
-                val intent = parent.text("user_intent_state")
-                if (byId[id]?.size != 1 || parent.opt("enabled") != false || intent !in setOf("REVOKED", "STOP_REQUESTED") ||
-                    text("state") != "SCHOOL_CANCELLED" || text("school_cancellation_state") != "SCHOOL_CANCELLED" ||
-                    (has("display_status") && text("display_status") != "SCHOOL_CANCELLED")) return false
-                if (!isNull("school_reservation") && !isNull("schoolReservation")) return false
-                val receipt = optJSONObject("school_reservation") ?: optJSONObject("schoolReservation") ?: return false
-                val booking = receipt.text("external_booking_id") ?: return false
-                if (receipt.deferBooking() || receipt.text("official_status") != "SCHOOL_CANCELLED" ||
-                    (!receipt.isNull("school_cancellation_state") && receipt.text("school_cancellation_state") != "SCHOOL_CANCELLED") ||
-                    (!receipt.isNull("job_id") && receipt.text("job_id") != id) ||
-                    (!receipt.isNull("plan_id") && receipt.text("plan_id") != plan) ||
-                    (!isNull("external_booking_id") && text("external_booking_id") != booking)) return false
+                val intent = parent.opt("user_intent_state") as? String ?: return false
+                if (byId[id]?.size != 1 || parent.opt("enabled") != false || intent !in setOf("REVOKED", "STOP_REQUESTED")) return false
                 val children = groups.getValue(plan)
-                val scope = children + parent + receipt
+                val scope = children + parent
                 if (scope.mapNotNull { it.student() }.distinct().size > 1 ||
                     (scope.mapNotNull { it.text("school_id") } + listOfNotNull(expectedSchoolId)).distinct().size > 1) return false
                 return children.all {
-                    it.text("user_intent_state") == intent && (!it.has("parent_plan_enabled") || it.opt("parent_plan_enabled") == false) &&
+                    it.text("id")?.let { key -> byId[key]?.size } == 1 && it.opt("user_intent_state") == intent &&
+                        (!it.has("parent_plan_enabled") || it.opt("parent_plan_enabled") == false) &&
                         (!it.has("parent_plan_user_intent_state") || it.opt("parent_plan_user_intent_state") == intent) &&
                         it.text("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
                         it.text("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
                 }
             }
             for (job in jobRows) {
-                val cancelled = listOf("state", "display_status", "school_cancellation_state")
-                    .any { job.optCleanString(it) == "SCHOOL_CANCELLED" }
-                if (job.deferBooking() || (cancelled && !job.hasCancelledReceipt())) deferredPlans += job.text("plan_id")
+                val binding = job.text("school_binding_id") ?: job.text("binding_id")
+                val student = job.student() ?: binding?.let { bindingStudentById[it] }
+                val school = expectedSchoolId ?: job.text("school_id")
+                if (job.deferBooking() || !hasConsistentSchoolReceipt(job, responseCloudUserId, school, student) ||
+                    (job.optCleanString("state") == "SCHOOL_CANCELLED" && !job.hasInactiveGroup())
+                ) deferredPlans += job.text("plan_id")
             }
             // 未能辨认待核计划时只暂停预约部分。隔离集合仅在本次响应内使用，不传给界面或日志。
             val partialBookings = deferredPlans.isNotEmpty()

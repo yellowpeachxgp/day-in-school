@@ -365,6 +365,79 @@ class CloudStopSnapshotSyncTest {
     }
 
     @Test
+    fun nestedReceiptConflictsDeferEveryJobAndOrderWithoutBusinessWrites() = runBlocking {
+        val before = dao.getLibraryBookingPlansSnapshot().single().copy(
+            status = "CONFIRMED", fireStatus = "CONFIRMED", externalBookingId = "receipt",
+            paymentState = "PAID", evidenceSha256 = "b".repeat(64))
+        val sibling = before.copy(id = "localNext", cloudJobId = "jobNext", targetLocalDate = "2099-01-03",
+            externalBookingId = "next-receipt")
+        dao.upsertLibraryBookingPlan(before)
+        dao.upsertLibraryBookingPlan(sibling)
+        val snapshots = java.util.concurrent.atomic.AtomicInteger()
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            if (method == "POST" && url.endsWith("/sync/snapshot")) {
+                snapshots.incrementAndGet()
+                val payload = JSONObject(body.orEmpty())
+                // 普通同步沿用快照 POST，不能借回读补发任何业务变更。
+                for (key in payload.keys()) {
+                    if (key !in setOf("parcel_upserts", "parcel_status_updates") ||
+                        payload.optJSONArray(key)?.length() != 0
+                    ) writes.add("意外业务变更")
+                }
+                response
+            } else {
+                writes.add("额外请求")
+                """{"ok":false}"""
+            }
+        }
+        fun original() = JSONObject().put("external_booking_id", "receipt").put("job_id", "jobOne")
+            .put("plan_id", "groupOne").put("cloud_user_id", owner).put("school_id", "haut")
+            .put("student_no", "fixture-student").put(marker, false)
+        fun withEvidence(value: Any) = cancellation().apply {
+            getJSONObject("school_reservation").put("confirmed_booking_evidence", value)
+        }
+        val next = job("jobNext", "groupOne").put("booking_local_date", "2099-01-03")
+        val cases = listOf(
+            "external_booking_id" to "other-receipt", "external_booking_id" to 123,
+            "cloud_user_id" to "foreign", "school_id" to "other-school", "student_no" to "other-student",
+            "job_id" to "jobNext", "plan_id" to "other-group",
+            marker to true, marker to "false", marker to JSONObject.NULL, marker to 0
+        ).map { (key, value) -> withEvidence(original().put(key, value)) } + listOf(
+            withEvidence("无效凭据"),
+            withEvidence(original()).apply { getJSONObject("school_reservation").put(marker, true) },
+            withEvidence(original()).apply { put("schoolReservation", remove("school_reservation"))
+                .getJSONObject("schoolReservation").getJSONObject("confirmed_booking_evidence").put(marker, true) },
+            withEvidence(original()).apply {
+                put("state", "CONFIRMED").put("display_status", "CONFIRMED").put("school_cancellation_state", "NOT_REQUESTED")
+                getJSONObject("school_reservation").put("seat_alias", "合成座位")
+                    .put("region_alias", "合成区域").put("evidence_sha256", "c".repeat(64))
+            },
+            withEvidence(original()).apply {
+                put("state", "CANCELLED").put("display_status", "DELEGATION_STOPPED")
+                    .put("school_cancellation_state", "NOT_REQUESTED").put("external_execution_state", "NOT_DISPATCHED")
+                getJSONObject("school_reservation").put("official_status", "CONFIRMED")
+            }
+        )
+        for ((index, target) in cases.withIndex()) {
+            // 先遇到正常的续期任务，最后才发现原任务回执矛盾，也必须暂缓整组。
+            val rows = JSONArray().put(next).put(target)
+            val orders = JSONArray().put(JSONObject().put("job_id", "jobOne")).put(JSONObject().put("job_id", "jobNext"))
+            val result = sync(snapshot(rows, JSONArray().put(parent())).put("orders", orders))
+            assertEquals(index + 1, snapshots.get())
+            assertFalse(result.bookingSnapshotComplete)
+            assertEquals("PARTIAL_BOOKINGS", result.syncStatus)
+            assertTrue(result.jobs.isEmpty() && result.orders.isEmpty())
+            assertEquals(setOf(before, sibling), dao.getLibraryBookingPlansSnapshot().toSet())
+            assertTrue(writes.isEmpty())
+        }
+        val valid = sync(snapshot(JSONArray().put(withEvidence(original())), JSONArray().put(parent())))
+        assertTrue(valid.bookingSnapshotComplete)
+        assertEquals("SCHOOL_CANCELLED", dao.getLibraryBookingPlanById(before.id)?.status)
+        assertEquals(sibling, dao.getLibraryBookingPlanById(sibling.id))
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
     fun cancellationRequiresAnInactiveConsistentGroupEvenOnFirstSync() = runBlocking {
         val before = dao.getLibraryBookingPlansSnapshot().single()
         val late = job("sibling", "groupOne").put("booking_local_date", "2099-01-03")

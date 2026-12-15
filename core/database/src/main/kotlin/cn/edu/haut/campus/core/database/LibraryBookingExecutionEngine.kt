@@ -665,35 +665,6 @@ private fun LibraryBookingPlanEntity.acceptsSnapshotRow(row: JSONObject): Boolea
 private fun JSONObject.schoolReceipt(): JSONObject? =
     optJSONObject("school_reservation") ?: optJSONObject("schoolReservation")
 
-/** 与普通同步一致，任何一处声称已退座，都须由同一笔已落盘的学校回执证实。 */
-private fun LibraryBookingPlanEntity.acceptsSchoolReceipt(child: JSONObject, childId: String, parentId: String): Boolean {
-    val snake = !child.isNull("school_reservation")
-    val camel = !child.isNull("schoolReservation")
-    val receipt = child.schoolReceipt()
-    if ((snake && camel) || ((snake || camel) && receipt == null)) return false
-    val evidence = receipt?.optJSONObject("confirmed_booking_evidence")
-    for (row in listOfNotNull(receipt, evidence)) {
-        if (!acceptsSnapshotRow(row) || !row.matchesIfPresent("job_id", childId) ||
-            !row.matchesIfPresent("plan_id", parentId)
-        ) return false
-    }
-    val booking = receipt?.textValue("external_booking_id")
-    if (booking != null && (!child.matchesIfPresent("external_booking_id", booking) ||
-            evidence?.matchesIfPresent("external_booking_id", booking) == false)
-    ) return false
-    val cancelled = "SCHOOL_CANCELLED"
-    val claimsCancellation = child.textValue("state") == cancelled || child.textValue("display_status") == cancelled ||
-        child.textValue("school_cancellation_state") == cancelled || receipt?.textValue("official_status") == cancelled ||
-        receipt?.textValue("school_cancellation_state") == cancelled
-    if (!claimsCancellation) return true
-    return receipt != null && booking != null &&
-        child.textValue("state") == cancelled && child.textValue("school_cancellation_state") == cancelled &&
-        (!child.has("display_status") || child.textValue("display_status") == cancelled) &&
-        child.textValue("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN") &&
-        receipt.textValue("official_status") == cancelled &&
-        receipt.matchesIfPresent("school_cancellation_state", cancelled)
-}
-
 /** 只认同一账号、同一子任务和禁用的父计划。缺行、同日别单或只返回受理均不能证明已经停止。 */
 private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject): LibraryBookingPlanEntity? {
     if (root.opt("ok") != true) return null
@@ -730,7 +701,7 @@ private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject)
     for (child in children) {
         val childId = child.textValue("id") ?: return null
         if (jobCounts[childId] != 1 || !acceptsSnapshotRow(child) || child.opt("user_intent_state") != intent ||
-            !acceptsSchoolReceipt(child, childId, parentId)
+            !CampusCloudOidcHelper.hasConsistentSchoolReceipt(child, ownerCloudUserId, schoolId, ownerStudentId)
         ) return null
         if (child.has("parent_plan_enabled") && child.opt("parent_plan_enabled") != enabled) return null
         if (child.has("parent_plan_user_intent_state") && child.opt("parent_plan_user_intent_state") != intent) return null
