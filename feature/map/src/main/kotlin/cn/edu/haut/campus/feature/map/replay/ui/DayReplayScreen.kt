@@ -276,6 +276,12 @@ internal fun DayReplayScreen(
     }
 }
 
+@Composable
+private fun DayReplayStopsSection(state: DayReplayUiState) {
+    state.primaryPlan?.let { DayReplayStopsSection(it, alternate = false) }
+    state.alternatePlan?.let { DayReplayStopsSection(it, alternate = true) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modifier) {
