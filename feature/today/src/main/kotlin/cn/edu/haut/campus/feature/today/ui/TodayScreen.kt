@@ -209,14 +209,20 @@ private fun TodayLegacyContent(
     val todayDate = currentNow.toLocalDate()
 
     val naturalId = cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(todayDate)
-    val naturalTerm = terms.firstOrNull { it.id == naturalId }
-    val viewingOtherTerm = term != null && term.id != naturalId
+    // 自定义学期可能不采用默认编号，以实际教学周覆盖范围为先。
+    val matchingTerms = terms.filter {
+        cn.edu.haut.campus.core.domain.TeachingWeekCalculator.calculateRawTeachingWeek(todayDate, it)
+            ?.let { week -> week in 1..it.weekCount } == true
+    }
+    val naturalTerm = matchingTerms.firstOrNull { it.id == naturalId } ?: matchingTerms.singleOrNull()
+        ?: terms.firstOrNull { it.id == naturalId }
+    val viewingOtherTerm = term != null && term.id != (naturalTerm?.id ?: naturalId)
     LaunchedEffect(term?.id) {
         selectedOccurrenceForDetail = null
         selectedDate = if (term != null && viewingOtherTerm) term.startDate else todayDate
     }
     val backToday: () -> Unit = {
-        if (viewingOtherTerm && naturalTerm != null) onAction(TodayUiAction.SelectCurrentTerm(naturalId))
+        if (viewingOtherTerm && naturalTerm != null) onAction(TodayUiAction.SelectCurrentTerm(naturalTerm.id))
         selectedDate = todayDate
     }
 
