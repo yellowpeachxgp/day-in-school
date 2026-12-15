@@ -70,6 +70,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
+import cn.edu.haut.campus.core.database.effectiveHiddenHomeCards
 import cn.edu.haut.campus.core.domain.CampusStudyRoomCatalog
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.domain.ScheduleEngine
@@ -89,6 +90,7 @@ fun TodayScreen(
     onAction: (TodayUiAction) -> Unit,
     modifier: Modifier = Modifier,
     resetTrigger: Int = 0,
+    supportsHautServices: Boolean = true,
     extensionSlot: @Composable () -> Unit = {}
 ) {
     when (state.status) {
@@ -107,6 +109,7 @@ fun TodayScreen(
             onAction = onAction,
             modifier = modifier,
             resetTrigger = resetTrigger,
+            supportsHautServices = supportsHautServices,
             extensionSlot = extensionSlot
         )
     }
@@ -119,6 +122,7 @@ private fun TodayLegacyContent(
     onAction: (TodayUiAction) -> Unit,
     modifier: Modifier = Modifier,
     resetTrigger: Int = 0,
+    supportsHautServices: Boolean = true,
     extensionSlot: @Composable () -> Unit = {}
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -469,7 +473,7 @@ private fun TodayLegacyContent(
             }
 
             // 1.7 离下课 1 小时自动食堂推荐卡片（进入下课前 60 分钟窗口自动弹出）
-            val showDiningHero = selectedDate == todayDate &&
+            val showDiningHero = supportsHautServices && selectedDate == todayDate &&
                 prefs.mealRecommendEnabled &&
                 mealRecommendation.isWithinOneHourBeforeEnd &&
                 mealRecommendation.block?.blockKey != dismissedMealBlockKey
@@ -852,7 +856,7 @@ private fun TodayLegacyContent(
                 parcelItems = parcelItems,
                 bookingPlans = bookingPlans,
                 cardOrder = prefs.homeCardOrder,
-                hiddenCards = prefs.hiddenHomeCards,
+                hiddenCards = prefs.effectiveHiddenHomeCards(supportsHautServices),
                 fullWidthCards = prefs.fullWidthHomeCards,
                 campusClubsCount = prefs.campusCommunityCatalog.clubs.size,
                 competitionsCount = prefs.campusCommunityCatalog.competitions.size,
@@ -898,7 +902,7 @@ private fun TodayLegacyContent(
         )
     }
 
-    if (showDiningDialog) {
+    if (supportsHautServices && showDiningDialog) {
         CampusDiningRecommendationDialog(
             recommendation = mealRecommendation,
             userReviews = prefs.canteenDishReviews,

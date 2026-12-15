@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.Composable
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.feature.settings.emptyclassroom.EmptyClassroomRoute
@@ -15,12 +16,14 @@ fun EmptyClassroomScreen(
     onBack: () -> Unit,
     nowProvider: () -> ZonedDateTime = { ZonedDateTime.now(HAUT_ZONE_ID) }
 ) {
-    EmptyClassroomRoute(
-        repository = repository,
-        onNavigateToMapWithRoom = onNavigateToMapWithRoom,
-        onBack = onBack,
-        nowProvider = nowProvider
-    )
+    CampusLifeEntry(HomeCardModule.EMPTY_CLASSROOM, repository, onBack) {
+        EmptyClassroomRoute(
+            repository = repository,
+            onNavigateToMapWithRoom = onNavigateToMapWithRoom,
+            onBack = onBack,
+            nowProvider = nowProvider
+        )
+    }
 }
 
 @Composable
@@ -41,10 +44,12 @@ fun CampusCommunityScreen(
     onOpenMoments: () -> Unit = {},
     onBack: () -> Unit
 ) {
-    CampusCommunityRoute(
-        repository = repository,
-        initialTab = initialTab,
-        onOpenMoments = onOpenMoments,
-        onBack = onBack
-    )
+    CampusLifeEntry(HomeCardModule.CAMPUS_COMMUNITY, repository, onBack) {
+        CampusCommunityRoute(
+            repository = repository,
+            initialTab = initialTab,
+            onOpenMoments = onOpenMoments,
+            onBack = onBack
+        )
+    }
 }

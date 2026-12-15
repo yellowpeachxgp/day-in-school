@@ -21,7 +21,7 @@ fun StudyFocusRoute(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val focusCoordinator = remember(repository.profileId) { FocusCoordinator.getInstance(context) }
+    val focusCoordinator = remember(repository, repository.sessionGeneration) { FocusCoordinator.getInstance(context) }
     val diagnosticProvider = remember(context) {
         { FocusDeliveryTracker.buildDiagnosticSummary(context, FocusDeliveryTracker.KIND_TEST) }
     }
