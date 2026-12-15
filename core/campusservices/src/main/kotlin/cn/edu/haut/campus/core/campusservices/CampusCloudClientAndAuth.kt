@@ -3124,16 +3124,8 @@ object CampusCloudOidcHelper {
         }.getOrNull()
     }
 
-    /** 两条网络路径只接收完整的当前目录。缺少列表不能等同于运营明确发布空列表。 */
-    internal fun readPublishedCatalog(data: JSONObject): CampusCommunityCloudCatalog? {
-        val bulletin = data.optJSONObject("bulletin") ?: return null
-        if (data.optCleanString("school_id").isEmpty() ||
-            listOf("channels", "clubs", "competitions").any { data.optJSONArray(it) == null }
-        ) return null
-        val catalog = parseCampusContentJson(data) ?: return null
-        if (catalog.bulletin.enabled && bulletin.optCleanString("title").isBlank()) return null
-        return catalog
-    }
+    internal fun readPublishedCatalog(data: JSONObject): CampusCommunityCloudCatalog? =
+        data.readCompleteCatalog(::parseCampusContentJson)
 
     fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? =
         decodeCampusContentSource(rawJson)?.visibleAt(System.currentTimeMillis())
