@@ -83,6 +83,7 @@ internal class KnowledgeSearchProjector(
 
     private fun materialFacets(material: CourseMaterial): Map<String, String> = mapOf(
         "materialId" to material.id,
+        "materialRevision" to material.revision.toString(),
         "courseId" to material.course.courseId,
         "teachingWeek" to material.course.teachingWeek.toString(),
         "kind" to material.kind.name

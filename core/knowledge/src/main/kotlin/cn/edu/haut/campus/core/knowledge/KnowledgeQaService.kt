@@ -12,7 +12,6 @@ import cn.edu.haut.campus.core.ai.AiUsage
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
-import cn.edu.haut.campus.core.vault.SearchTextNormalizer
 import java.time.Instant
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -160,6 +159,7 @@ class KnowledgeQaService(
                         latestUpdatedAt = hit.updatedAt
                     )
                 }
+                hit.materialRevision?.let(candidate.revisions::add)
                 candidate.score += term.length * 10 + (MAX_TERM_QUERIES - termIndex) + if (hit.lineIndex != null) 15 else 4
                 candidate.terms += term
                 hit.lineIndex?.let(candidate.hitLineIndexes::add)
@@ -178,6 +178,7 @@ class KnowledgeQaService(
             val material = repository.getMaterial(request.scope, candidate.materialId)
                 ?: return@mapIndexedNotNull null
             if (material.scope != request.scope ||
+                candidate.revisions.any { it != material.revision } ||
                 (request.courseId != null && material.course.courseId != request.courseId) ||
                 (request.exactTerm && request.termId != material.course.termId) ||
                 material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
@@ -223,25 +224,18 @@ class KnowledgeQaService(
         terms: Set<String>
     ): Int? {
         if (lines.isEmpty()) return null
-        hitLineIndexes.forEach { lineIndex ->
-            val index = lines.indexOfFirst { it.lineIndex == lineIndex }
-            if (index >= 0) return index
-        }
-        val normalizedTerms = terms.map { SearchTextNormalizer.normalizePlain(it).replace(" ", "") }
-            .filter { it.isNotBlank() }
-        var bestIndex = 0
-        var bestScore = -1
-        lines.forEachIndexed { index, line ->
-            val normalizedLine = SearchTextNormalizer.normalizePlain(line.text).replace(" ", "")
-            val score = normalizedTerms.sumOf { term ->
-                if (normalizedLine.contains(term)) term.length * term.length else 0
-            }
-            if (score > bestScore) {
-                bestScore = score
-                bestIndex = index
+        // 同一物理行可能被分割成多个抽取片段。只有实际命中检索词的片段才能作为原文。
+        val scores = IntArray(lines.size)
+        for (term in terms) {
+            val matches = locateKnowledgePassages(lines, term)
+            for (match in matches) {
+                val row = match.rows.singleOrNull() ?: continue
+                scores[row] += term.length * term.length
             }
         }
-        return bestIndex
+        return lines.indices.filter { scores[it] > 0 }.maxWithOrNull(
+            compareBy<Int> { lines[it].lineIndex in hitLineIndexes }.thenBy { scores[it] }
+        )
     }
 
     private fun buildAiRequest(request: KnowledgeQaRequest, evidence: List<KnowledgeQaEvidence>): AiRequest {
@@ -319,7 +313,8 @@ class KnowledgeQaService(
                 )
             ),
             evidence = evidence,
-            insufficientEvidence = parsed?.insufficientEvidence == true || evidence.none(KnowledgeQaEvidence::canQuote),
+            insufficientEvidence = parsed == null || parsed.insufficientEvidence ||
+                parsed.segments.none { it.kind == KnowledgeQaSegmentKind.MATERIAL_BACKED },
             usage = usage,
             parseDegraded = parsed == null || parsed.invalidCitationCount > 0,
             invalidCitationCount = parsed?.invalidCitationCount ?: 0
@@ -380,6 +375,7 @@ class KnowledgeQaService(
         var latestUpdatedAt: Instant,
         var score: Int = 0,
         val terms: LinkedHashSet<String> = linkedSetOf(),
+        val revisions: MutableSet<Long> = mutableSetOf(),
         val hitLineIndexes: LinkedHashSet<Int> = linkedSetOf()
     )
 

@@ -292,7 +292,9 @@ data class KnowledgeSearchHit(
     val bounds: KnowledgeTextBounds?,
     val coordinateSpace: KnowledgeCoordinateSpace?,
     val confirmationState: ExtractionConfirmationState?,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val materialRevision: Long? = null,
+    val partIndex: Int? = null
 )
 
 data class KnowledgeExportSummary(
