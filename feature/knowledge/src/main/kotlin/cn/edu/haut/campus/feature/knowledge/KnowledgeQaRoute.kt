@@ -23,10 +23,13 @@ import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
 import cn.edu.haut.campus.feature.knowledge.ui.CourseMaterialImportDialog
 import cn.edu.haut.campus.feature.knowledge.ui.ExtractionReviewDialog
 import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
@@ -69,27 +72,42 @@ fun KnowledgeQaRoute(
     maxPhotoPixels: Long,
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
-) = key(readySession) {
-    val activeSession = readySession.active
-    val context = LocalContext.current.applicationContext
-    val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner("knowledge-qa")
-    val session = remember(coordinator, scope) {
-        AccountKnowledgeQaSession(coordinator, scope, activeSession)
-    }
-    val factory = remember(serviceFactory, scope, aiSettings, issueConsent, context, session) {
-        KnowledgeQaViewModelFactory(
-            serviceFactory = serviceFactory,
-            scope = scope,
-            aiSettings = aiSettings,
-            issueConsent = issueConsent,
-            inspectPdfPageCount = { bytes -> inspectLocalCoursePdfPageCount(context, bytes) },
-            session = session
+) {
+    key(readySession) {
+        val activeSession = readySession.active
+        val context = LocalContext.current.applicationContext
+        val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner("knowledge-qa")
+        val session = remember(coordinator, scope) {
+            AccountKnowledgeQaSession(coordinator, scope, activeSession)
+        }
+        val factory = remember(serviceFactory, scope, aiSettings, issueConsent, context, session) {
+            KnowledgeQaViewModelFactory(
+                serviceFactory = serviceFactory,
+                scope = scope,
+                aiSettings = aiSettings,
+                issueConsent = issueConsent,
+                inspectPdfPageCount = { bytes -> inspectLocalCoursePdfPageCount(context, bytes) },
+                session = session
+            )
+        }
+        val viewModel: KnowledgeQaViewModel = viewModel(
+            viewModelStoreOwner = viewModelStoreOwner,
+            factory = factory
         )
+        KnowledgeQaSessionContent(viewModel, activeSession, scope, maxPhotoPixels, onNavigateToLogin, onBack)
     }
-    val viewModel: KnowledgeQaViewModel = viewModel(
-        viewModelStoreOwner = viewModelStoreOwner,
-        factory = factory
-    )
+}
+
+/** 会话键只负责隔离和释放。把页面分支留在具名函数内，避免从内联组合块提前返回。 */
+@Composable
+private fun KnowledgeQaSessionContent(
+    viewModel: KnowledgeQaViewModel,
+    activeSession: ActiveSession,
+    scope: SchoolAccountScope,
+    maxPhotoPixels: Long,
+    onNavigateToLogin: () -> Unit,
+    onBack: () -> Unit
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showImport by remember(viewModel) { mutableStateOf(false) }
 
@@ -106,14 +124,29 @@ fun KnowledgeQaRoute(
     if (studying) {
         CourseSpaceRoute(activeSession, state.selectedCourseId, state.selectedTermId) {
             studying = false
-            viewModel.onAction(cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction.RetryClicked)
+            viewModel.onAction(KnowledgeQaUiAction.RetryClicked)
         }
-        return@key
+    } else {
+        KnowledgeQaPanel(viewModel, activeSession, state, onBack, onStudy = { studying = true })
+        key(viewModel) {
+            KnowledgeQaDocumentPicker(viewModel, state, scope, maxPhotoPixels, showImport, onDismiss = { showImport = false })
+        }
     }
+}
+
+@Composable
+private fun KnowledgeQaPanel(
+    viewModel: KnowledgeQaViewModel,
+    activeSession: ActiveSession,
+    state: KnowledgeQaUiState,
+    onBack: () -> Unit,
+    onStudy: () -> Unit
+) {
+    val context = LocalContext.current.applicationContext
     var source by remember(viewModel, state.answer, state.preview?.id) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     KnowledgeQaScreen(
         state = state, onAction = viewModel::onAction, onBack = onBack,
-        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = { studying = true }
+        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = onStudy
     )
     source?.let { hit ->
         CourseOriginalRoute(
@@ -122,7 +155,8 @@ fun KnowledgeQaRoute(
         )
     }
 
-    state.extractionReview?.let { review ->
+    val review = state.extractionReview
+    if (review != null) {
         val pageIndex = review.position
         var original by remember(review.id, pageIndex) { mutableStateOf<ImageBitmap?>(null) }
         var loadingOriginal by remember(review.id, pageIndex) { mutableStateOf(true) }
@@ -147,36 +181,44 @@ fun KnowledgeQaRoute(
         }
         ExtractionReviewDialog(review, original, loadingOriginal, viewModel::onAction)
     }
+}
 
-    // 挑选结果和课程输入随会话 owner 一起销毁，旧身份的返回结果不能落进新身份。
-    key(viewModel) {
-        val resolver = LocalContext.current.contentResolver
-        var pendingCourse by remember { mutableStateOf<Pair<String, Int>?>(null) }
-        val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            val selection = pendingCourse
-            pendingCourse = null
-            if (uri != null && selection != null) {
-                viewModel.importMaterial(selection.first, selection.second) { course, permit ->
-                    readCourseMaterialDocument(resolver, uri, scope, course, maxPhotoPixels, permit)
-                }
+/** 选择器在等待系统结果时仍留在当前问答会话，切换身份时由外层会话键一起释放。 */
+@Composable
+private fun KnowledgeQaDocumentPicker(
+    viewModel: KnowledgeQaViewModel,
+    state: KnowledgeQaUiState,
+    scope: SchoolAccountScope,
+    maxPhotoPixels: Long,
+    showImport: Boolean,
+    onDismiss: () -> Unit
+) {
+    val resolver = LocalContext.current.contentResolver
+    var pendingCourse by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val selection = pendingCourse
+        pendingCourse = null
+        if (uri != null && selection != null) {
+            viewModel.importMaterial(selection.first, selection.second) { course, permit ->
+                readCourseMaterialDocument(resolver, uri, scope, course, maxPhotoPixels, permit)
             }
         }
-        if (showImport) {
-            CourseMaterialImportDialog(
-                initialCourseName = state.courses.find { it.id == state.selectedCourseId }?.name.orEmpty(),
-                maxPhotoPixels = maxPhotoPixels,
-                onDismiss = { showImport = false },
-                onChooseFile = { courseName, teachingWeek ->
-                    pendingCourse = courseName to teachingWeek
-                    showImport = false
-                    try {
-                        openDocument.launch(courseMaterialMimeTypes.toTypedArray())
-                    } catch (_: ActivityNotFoundException) {
-                        pendingCourse = null
-                        viewModel.documentPickerUnavailable()
-                    }
+    }
+    if (showImport) {
+        CourseMaterialImportDialog(
+            initialCourseName = state.courses.find { it.id == state.selectedCourseId }?.name.orEmpty(),
+            maxPhotoPixels = maxPhotoPixels,
+            onDismiss = onDismiss,
+            onChooseFile = { courseName, teachingWeek ->
+                pendingCourse = courseName to teachingWeek
+                onDismiss()
+                try {
+                    openDocument.launch(courseMaterialMimeTypes.toTypedArray())
+                } catch (_: ActivityNotFoundException) {
+                    pendingCourse = null
+                    viewModel.documentPickerUnavailable()
                 }
-            )
-        }
+            }
+        )
     }
 }
