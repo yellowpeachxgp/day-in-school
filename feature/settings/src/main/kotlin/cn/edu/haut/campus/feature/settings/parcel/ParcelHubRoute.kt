@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.settings.parcel
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,11 +36,13 @@ fun ParcelHubRoute(
     val parcelProvidersContent: @Composable () -> Unit = {
         ExtensionPluginSlot(repository.profileId, repository.schoolId, repository.sessionGeneration, "parcel.providers", allowedHostRoutes = emptySet())
     }
-    ParcelHubScreenContent(
-        state = state,
-        actions = viewModel,
-        onBack = onBack,
-        parcelCardsContent = parcelCardsContent,
-        parcelProvidersContent = parcelProvidersContent
-    )
+    key(sessionKey) {
+        ParcelHubScreenContent(
+            state = state,
+            actions = viewModel,
+            onBack = onBack,
+            parcelCardsContent = parcelCardsContent,
+            parcelProvidersContent = parcelProvidersContent
+        )
+    }
 }

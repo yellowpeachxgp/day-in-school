@@ -172,11 +172,13 @@ internal class AndroidE2eeSyncKeyStore(
     }
 
     override suspend fun wipe(): Unit = mutex.withLock {
-        runCatching { keyFile.delete() }
-        runCatching {
+        if (wrappingKeyOverride == null) {
             val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (store.containsAlias(wrapAlias)) store.deleteEntry(wrapAlias)
+            check(!store.containsAlias(wrapAlias)) { "本机同步包装密钥未清除" }
         }
+        deleteSyncFile(keyFile)
+        deleteSyncFile(File(rootDir, "device-key.json.tmp"))
     }
 
     private fun storeUnlocked(master: ByteArray, space: ByteArray) {
