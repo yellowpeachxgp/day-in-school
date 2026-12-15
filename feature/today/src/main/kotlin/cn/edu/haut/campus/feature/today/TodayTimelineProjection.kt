@@ -150,8 +150,8 @@ internal class RepositoryTodayTimelineProjection(
     private val accountScope: SchoolAccountScope,
     private val zone: ZoneId,
     currentTermFlow: Flow<Term?>,
-    courseSnapshots: Flow<CourseScheduleTimelineSnapshot>,
-    examSnapshots: Flow<ExamTimelineSnapshot>,
+    private val courseSnapshots: Flow<CourseScheduleTimelineSnapshot>,
+    private val examSnapshots: Flow<ExamTimelineSnapshot>,
     personalInputProvider: PersonalEventTimelineInputProvider,
     private val additionalSources: List<TimelineSource> = emptyList(),
     private val nowDate: () -> LocalDate = { LocalDate.now(zone) }
