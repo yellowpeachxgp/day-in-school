@@ -34,10 +34,15 @@ class ParcelRefreshParsingTest {
 
     @Test
     fun cloudParserPreservesMissingStationAndExposesInvalidRowsByCount() {
-        val input = JSONArray("""[{"tracking_number":"TEST001"},null,{"tracking_number":" "}]""")
+        val input = JSONArray("""[
+            {"tracking_number":"TEST001","status":"ready_for_pickup"},
+            {"tracking_number":"TEST002"},{"tracking_number":"TEST003","status":"UNKNOWN"},
+            {"tracking_number":"TEST004","status":null},null,{"tracking_number":" "}
+        ]""")
         val rows = parseCloudParcels(input)
         assertEquals(1, rows.size)
         assertEquals("TEST001", rows.single().trackingNumber)
+        assertEquals("READY_FOR_PICKUP", rows.single().status)
         assertEquals(null, rows.single().stationName)
     }
 }

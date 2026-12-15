@@ -8,13 +8,16 @@ internal fun parseCloudParcels(parcelsArr: JSONArray): List<CloudSyncedParcelDto
         val p = parcelsArr.optJSONObject(i) ?: continue
         val tn = p.optCleanString("tracking_number")
         if (tn.isBlank()) continue
+        val rawStatus = p.optCleanString("status")
+        val status = ParcelLifecycleStatus.entries.firstOrNull { it.wireName.equals(rawStatus, ignoreCase = true) }
+            ?: continue
         add(
             CloudSyncedParcelDto(
                 id = p.optCleanString("id"),
                 trackingNumber = tn,
                 carrierCode = p.optCleanString("carrier_code", "cainiao"),
                 carrierName = p.optCleanString("carrier_name", "校园快递"),
-                status = p.optCleanString("status", "IN_TRANSIT"),
+                status = status.wireName,
                 pickupCode = p.optNullableCleanString("pickup_code"),
                 stationName = p.optNullableCleanString("station_name"),
                 itemTitle = p.optNullableCleanString("item_title"),
