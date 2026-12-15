@@ -125,9 +125,12 @@
     <string name="cis_replay_stats_caveat_unresolved_stops">%1$d 个事件地点未解析</string>
     <string name="cis_replay_stats_compare_hint">开启「课表对比」后可对比两套课表的步行距离、跨楼次数与通勤时间差异。</string>
 
+    <string name="cis_replay_alternate_stops">对比日安排 · %1$s</string>
+    <string name="cis_replay_reminders">仅提醒，不计入通勤</string>
+    <string name="cis_replay_reminder_item">%1$s · %2$s · %3$s</string>
     <string name="cis_replay_stops_title">当日时间流</string>
     <string name="cis_replay_stops_empty_title">这一天暂无可回放事件</string>
-    <string name="cis_replay_stops_empty_desc">当天没有课程、考试或个人日程，可切换前一天或后一天查看其他日期的校园动线。</string>
+    <string name="cis_replay_stops_empty_desc">当天暂无安排，可以切换日期查看其他行程。</string>
     <string name="cis_replay_place_unresolved">地点未解析</string>
     <string name="cis_replay_place_unresolved_with_room">地点未解析 · %1$s</string>
     <string name="cis_replay_leg_walk">步行约 %1$d 分钟 · %2$s</string>

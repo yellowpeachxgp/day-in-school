@@ -9,7 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
 import cn.edu.haut.campus.core.timeline.TimelineEvent
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -34,7 +37,13 @@ internal fun rememberDayReplayAssembly(
     val zone = remember(repository) { repository.timeZone }
     val today = remember(zone) { LocalDate.now(zone) }
 
-    val projection = remember(repository) { dayReplayEventsProjection(repository, scope) }
+    val context = LocalContext.current.applicationContext
+    val projection = remember(repository, context) {
+        val guide = if (repository.supportsHautServices) {
+            GuideAndroidRuntimeRegistry.hautGuide(context, repository.currentAccountDatabase, zone).timelineSource
+        } else null
+        dayReplayEventsProjection(repository, scope, guide)
+    }
     val eventsFlow = remember(projection) {
         projection.observeEvents().map<List<TimelineEvent>, DayReplayEventsEnvelope?> { DayReplayEventsEnvelope(it) }
     }
