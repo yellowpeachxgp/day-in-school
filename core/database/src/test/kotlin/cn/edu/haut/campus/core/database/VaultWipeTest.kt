@@ -1,8 +1,19 @@
 package cn.edu.haut.campus.core.database
 
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import cn.edu.haut.campus.core.model.json.Digests
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,8 +35,76 @@ class VaultWipeTest {
     @After
     fun tearDown() = fixture.close()
 
+    private val phase = stringPreferencesKey("profile_data_wipe_phase_v1")
+    private val pending = stringSetPreferencesKey("profile_data_wipe_pending_v1")
+
     @Test
     fun wipeAllPersonalDataLeavesEveryVaultTableAndFtsIndexAtZero() = runBlocking {
+        seedVault()
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
+        assertVaultCount(0)
+    }
+
+    @Test
+    fun failedHookBlocksRoomAndCannotDisappearOnReopen() = runBlocking {
+        seedVault()
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = true }
+        val wiper = fixture.repository.profileDataWiper
+        val failure = IOException("合成任务尚未停止")
+        wiper.registerBeforeWipeHook("a_stopped") {}
+        wiper.registerBeforeWipeHook("b_pending") { throw failure }
+        assertSame(failure, runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull())
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertNull(wiper.isConfiguredForShare(wiper.wipeState.value.generation))
+        val persisted = fixture.dataStore.data.first()
+        assertEquals("FAILED", persisted[phase])
+        val remaining = checkNotNull(persisted[pending])
+        assertFalse("hook_" + Digests.sha256Hex("a_stopped") in remaining)
+        assertTrue("hook_" + Digests.sha256Hex("b_pending") in remaining)
+        assertVaultCount(1)
+
+        // 复用同一份 Room 和偏好，重建仓库后不再具有旧钩子或旧内存状态。
+        fixture.repository.deactivateSession()
+        val reopened = CampusRepository(
+            RuntimeEnvironment.getApplication(), fixture.database, fixture.dataStore, fixture.profile
+        ).also { it.activateSession(2L) }
+        fixture = fixture.copy(repository = reopened)
+        val restored = reopened.profileDataWiper
+        assertNull(restored.isConfiguredForShare(0))
+        assertTrue(runCatching { restored.resumePendingWipe() }.exceptionOrNull() is IOException)
+        assertVaultCount(1)
+        var retries = 0
+        restored.registerBeforeWipeHook("b_pending") { retries++ }
+        assertTrue(restored.resumePendingWipe())
+        assertFalse(restored.resumePendingWipe())
+        assertEquals(1, retries)
+        assertVaultCount(0)
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, restored.wipeState.value.phase)
+        assertNull(fixture.dataStore.data.first()[pending])
+        assertEquals(false, restored.isConfiguredForShare(restored.wipeState.value.generation))
+    }
+
+    @Test
+    fun cancellationRemainsClosedUntilExplicitRetryAndInterruptedProcessCanResume() = runBlocking {
+        val wiper = fixture.repository.profileDataWiper
+        assertFalse(wiper.resumePendingWipe())
+        val cancelled = CancellationException("合成取消")
+        wiper.onBeforeWipePersonalDataHook = { throw cancelled }
+        assertSame(cancelled, runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull())
+        assertEquals("CANCELLED", fixture.dataStore.data.first()[phase])
+        assertFalse(wiper.resumePendingWipe())
+        assertFalse(wiper.wipeState.value.allowsAccess)
+        wiper.onBeforeWipePersonalDataHook = {}
+        wiper.wipeAllPersonalData()
+        assertEquals("SUCCEEDED", fixture.dataStore.data.first()[phase])
+
+        seedVault()
+        fixture.dataStore.edit { it[phase] = "WIPING" }
+        assertTrue(wiper.resumePendingWipe())
+        assertVaultCount(0)
+    }
+
+    private suspend fun seedVault() {
         val dao = fixture.database.vaultDao()
         dao.upsertPersonalEvent(
             PersonalEventEntity(
@@ -129,14 +208,15 @@ class VaultWipeTest {
                 createdAtEpochMs = 1L
             )
         )
+    }
 
-        fixture.repository.profileDataWiper.wipeAllPersonalData()
-
-        assertEquals(0, dao.countPersonalEvents())
-        assertEquals(0, dao.countEntityJournal())
-        assertEquals(0, dao.countDomainOutbox())
-        assertEquals(0, dao.countSearchDocs())
-        assertEquals(0, dao.countSearchFtsRows())
-        assertEquals(0, dao.countBlobStore())
+    private suspend fun assertVaultCount(expected: Int) {
+        val dao = fixture.database.vaultDao()
+        assertEquals(expected, dao.countPersonalEvents())
+        assertEquals(expected, dao.countEntityJournal())
+        assertEquals(expected, dao.countDomainOutbox())
+        assertEquals(expected, dao.countSearchDocs())
+        assertEquals(expected, dao.countSearchFtsRows())
+        assertEquals(expected, dao.countBlobStore())
     }
 }

@@ -97,6 +97,8 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.security.Provider
+import java.security.Security
 import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -130,9 +132,16 @@ class InboxShareColdStartTest {
     private val savedProfile = "stored-inbox-profile-" + UUID.randomUUID()
     private val savedAccount = "stored-inbox-account-" + UUID.randomUUID()
 
+    // 实际应用装配会清除 AI 和同步密钥。Robolectric 未提供设备密钥库，复用合成回跳测试的端口。
+    private val wipeKeystore = object : Provider("AndroidKeyStore", 1.0, "合成擦除密钥库") {
+        init { put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name) }
+    }
+    private var installedKeystore = false
+
     @Before
     fun startInIsolatedProcessFixture() {
         assertTrue(app is InboxColdStartHostApplication)
+        installedKeystore = Security.addProvider(wipeKeystore) != -1
         ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
         InboxRuntime.deactivateCurrent()
     }
@@ -143,6 +152,7 @@ class InboxShareColdStartTest {
             stopProcessFixture()
         } finally {
             background.cancel()
+            if (installedKeystore) Security.removeProvider(wipeKeystore.name)
         }
     }
 
@@ -473,15 +483,12 @@ class InboxShareColdStartTest {
         restartOnSameStorage()
         val restored = restoreWithoutShare()
         assertEquals(active.profileId, restored.profileId)
-        assertTrue(hasCompletedOnboarding(restored))
-        assertEquals(1, inboxCount(restored))
-        assertEquals(1, originalCount(restored))
+        // 故障已解除，真实 Application 在同一分区重启后应自动完成余项，仍需重新配置。
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, restored.repository.profileDataWiper.wipeState.value.phase)
+        assertFalse(hasCompletedOnboarding(restored))
+        assertEquals(0, inboxCount(restored))
+        assertEquals(0, originalCount(restored))
         withOrdinaryInbox({ restored }) { route ->
-            assertOrdinaryInboxClosed(route)
-            await(background.async { restored.repository.profileDataWiper.wipeAllPersonalData() })
-            assertFalse(hasCompletedOnboarding(restored))
-            assertEquals(0, inboxCount(restored))
-            assertEquals(0, originalCount(restored))
             assertOrdinaryInboxClosed(route)
             await(background.async { restored.repository.campusServicesRepository.completeOnboarding() })
             route.requireText("暂无待确认通知", 10_000)

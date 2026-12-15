@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.automation.android.AutomationRuntime
 import cn.edu.haut.campus.core.automation.android.AutomationRuntimeCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ExtensionPluginWipeRegistration
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.designsystem.LauncherIconAliasReconciler
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
@@ -20,6 +21,7 @@ import cn.edu.haut.campus.widget.timeline.TimelineAppWidgetProvider
 import cn.edu.haut.campus.widget.today.ParcelAppWidgetProvider
 import cn.edu.haut.campus.widget.today.TodayAppWidgetProvider
 import cn.edu.haut.campus.widget.week.WeekAppWidgetProvider
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -114,6 +116,21 @@ class HautCampusApplication : Application() {
                     "account-active"
                 )
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(this)
+            }
+        )
+        // 会话钩子按名称排序。所有清理钩子装配后、首次发布就绪前续清，失败时保留封闭状态供手动重试。
+        sessions.registerLifecycleHook(
+            key = "profile_data_wipe_recovery",
+            beforeSwitch = {},
+            afterSwitch = { active ->
+                val wiper = active.repository.profileDataWiper
+                try {
+                    wiper.resumePendingWipe()
+                } catch (failure: IOException) {
+                    if (wiper.wipeState.value.phase != ProfileDataWipePhase.FAILED) {
+                        throw failure
+                    }
+                }
             }
         )
         applicationScope.launch {

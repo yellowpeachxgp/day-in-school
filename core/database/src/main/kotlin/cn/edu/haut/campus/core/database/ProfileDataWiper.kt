@@ -5,11 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.json.Digests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -23,6 +26,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 enum class ProfileDataWipePhase { IDLE, WIPING, SUCCEEDED, FAILED, CANCELLED }
@@ -210,18 +215,53 @@ class ProfileDataWiper internal constructor(
     }
 
     suspend fun wipeAllPersonalData() {
+        runWipe(resumeOnly = false)
+    }
+
+    /** 会话的清理钩子全部装配后再续清。明确取消的擦除仍须用户主动重试。 */
+    suspend fun resumePendingWipe(): Boolean = runWipe(resumeOnly = true)
+
+    private suspend fun runWipe(resumeOnly: Boolean): Boolean {
         val wiping = profileDataAccessMutex.withLock {
             val current = wipeState.value
-            check(current.phase != ProfileDataWipePhase.WIPING) { "本身份的数据正在清除" }
+            if (current.phase == ProfileDataWipePhase.WIPING) {
+                if (resumeOnly) return false
+                throw IOException("本身份的数据正在清除")
+            }
+            if (resumeOnly) {
+                val prefs = preferences.data.first()
+                when (prefs[WIPE_PHASE]) {
+                    ProfileDataWipePhase.CANCELLED.name -> {
+                        mutableWipeState.value = current.copy(phase = ProfileDataWipePhase.CANCELLED)
+                        return false
+                    }
+                    ProfileDataWipePhase.FAILED.name, ProfileDataWipePhase.WIPING.name -> Unit
+                    else -> return false
+                }
+            }
             ProfileDataWipeState(current.generation + 1, ProfileDataWipePhase.WIPING)
                 .also { mutableWipeState.value = it }
         }
         // 仅在推进世代时持有屏障；后续擦除沿用现有锁序，接纳请求可立即拒绝。
         try {
-            preferences.edit { it[WIPE_PHASE] = wiping.phase.name }
-            erasePersonalData()
-            currentCoroutineContext().ensureActive()
+            // 重试时重新停任务、清缓存，不能假定上轮完成后没有后台写入。仅记录步骤标识，不保存异常或业务数据。
+            val hooks = beforeWipeHooks.toSortedMap().mapKeys { "hook_" + Digests.sha256Hex(it.key) }
+            val required = hooks.keys + setOf(COMMUNITY, LOCAL_DATA, PREFERENCES)
+            val started = preferences.edit { prefs ->
+                prefs[WIPE_PHASE] = wiping.phase.name
+                prefs[WIPE_PENDING] = prefs[WIPE_PENDING].orEmpty() + required
+            }
+            if (!required.containsAll(started[WIPE_PENDING].orEmpty())) {
+                throw IOException("上次未完成的清理钩子尚未就绪，请重试")
+            }
+            requiredStep(COMMUNITY) {
+                CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfileId)
+            }
+            for ((key, hook) in hooks) requiredStep(key, hook)
+            requiredStep(LOCAL_DATA) { erasePersonalData() }
+            resetPreferences()
             mutableWipeState.value = wiping.copy(phase = ProfileDataWipePhase.SUCCEEDED)
+            return true
         } catch (failure: Throwable) {
             val phase = if (failure is CancellationException) ProfileDataWipePhase.CANCELLED else ProfileDataWipePhase.FAILED
             // 保持 WIPING 到失败结果落盘，防止重试与上一轮写入交错。
@@ -234,19 +274,20 @@ class ProfileDataWiper internal constructor(
                     mutableWipeState.value = wiping.copy(phase = phase)
                 }
             }
-            throw failure
+            // 设置页以 IOException 显示可重试错误；取消和致命错误保留原有语义。
+            if (failure is CancellationException || failure is IOException || failure is Error) throw failure
+            throw IOException("本机数据清除未完成，请重试", failure)
         }
     }
 
+    private suspend fun requiredStep(key: String, action: suspend () -> Unit) {
+        currentCoroutineContext().ensureActive()
+        action()
+        currentCoroutineContext().ensureActive()
+        preferences.edit { prefs -> prefs[WIPE_PENDING] = checkNotNull(prefs[WIPE_PENDING]) - key }
+    }
+
     private suspend fun erasePersonalData() {
-        // community 文件缓存属于个人云快照：删除失败必须向外传播，绝不能在 runCatching 后宣称完成伪擦除。
-        CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfileId)
-        for (hook in beforeWipeHooks.values) {
-            runCatching { hook.invoke() }
-        }
-        runCatching {
-            java.io.File(appContext.filesDir, "cloud_auth_provenance").deleteRecursively()
-        }
         // 先取教务凭据锁，再取预约锁。清凭据、撤通知及删计划之间，离线计划也不能补投。
         academicCredentialMutex.withLock {
             bookingPlanStateMutex.withLock {
@@ -267,8 +308,20 @@ class ProfileDataWiper internal constructor(
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, accountProfileId, plan)
                 }
                 cloudIdentityMutex.withLock {
+                    val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+                    if (binding != null) {
+                        check(binding.profileId == accountProfileId) { "授权记录归属不一致" }
+                        val base = NetworkProxyConfig.normalizeCloudApiBaseUrl(
+                            preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]
+                        )
+                        withContext(Dispatchers.IO) {
+                            CampusCloudOidcHelper.wipeLocalAuthForAccount(
+                                File(appContext.filesDir, "cloud_auth_provenance"), base, binding.cloudUserId
+                            )
+                        }
+                    }
                     cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
-                        cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,
+                        binding?.cloudUserId,
                         markUnlinkTombstone = true
                     )
                     withContext(Dispatchers.IO) {
@@ -329,7 +382,11 @@ class ProfileDataWiper internal constructor(
                 }
             }
         }
+    }
+
+    private suspend fun resetPreferences() {
         cloudTokenMutex.withLock {
+            currentCoroutineContext().ensureActive()
             cloudIdentityRepository.clearCachedCloudTokensLocked()
             preferences.edit { prefs ->
                 prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
@@ -360,12 +417,18 @@ class ProfileDataWiper internal constructor(
                 prefs[CampusRepositoryPrefKeys.SEEDED] = true
                 prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
                 prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = false
+                check(prefs[WIPE_PENDING] == setOf(PREFERENCES)) { "仍有本机数据尚未清理" }
+                prefs.remove(WIPE_PENDING)
                 prefs[WIPE_PHASE] = ProfileDataWipePhase.SUCCEEDED.name
             }
         }
     }
 
     private companion object {
+        const val COMMUNITY = "community_cache"
+        const val LOCAL_DATA = "local_data"
+        const val PREFERENCES = "preferences"
+        val WIPE_PENDING = stringSetPreferencesKey("profile_data_wipe_pending_v1")
         val WIPE_PHASE = stringPreferencesKey("profile_data_wipe_phase_v1")
     }
 }

@@ -248,16 +248,20 @@ class UtilityAccountSecureStore(
     }
 
     fun wipeAll(onWipeAssociatedData: ((lastFingerprint: String?) -> Unit)? = null) = synchronized(lock) {
-        val lastFingerprint = prefs.getString(KEY_ACCOUNT_FINGERPRINT, null)
-            ?: (readAccountResult() as? UtilityAccountReadResult.Active)?.accountFingerprint
-
-        runCatching {
-            val store = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-            if (store.containsAlias(keyAlias)) {
-                store.deleteEntry(keyAlias)
-            }
+        val lastFingerprint = if (onWipeAssociatedData == null) null else {
+            prefs.getString(KEY_ACCOUNT_FINGERPRINT, null)
+                ?: (readAccountResult() as? UtilityAccountReadResult.Active)?.accountFingerprint
         }
-        check(prefs.edit().clear().commit()) { "账号清除失败" }
+        wipeAccountStorage(prefs, keyAlias)
         onWipeAssociatedData?.invoke(lastFingerprint)
     }
+}
+
+/** 保留密文登记直到对应别名已删除，以便密钥库暂不可用时重试。 */
+internal fun wipeAccountStorage(prefs: SharedPreferences, alias: String) {
+    if (prefs.all.isEmpty()) return
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    if (store.containsAlias(alias)) store.deleteEntry(alias)
+    check(!store.containsAlias(alias)) { "账号密钥清除失败" }
+    check(prefs.edit().clear().commit()) { "账号清除失败" }
 }
