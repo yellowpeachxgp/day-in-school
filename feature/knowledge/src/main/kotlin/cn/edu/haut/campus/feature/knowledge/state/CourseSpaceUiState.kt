@@ -52,7 +52,9 @@ data class CourseReviewTaskUi(
     val blocks: List<CourseBlockUi> = emptyList(),
     val mastery: Int = 0,
     val materialId: String? = null,
-    val detail: String? = null
+    val detail: String? = null,
+    val pageIndex: Int? = null,
+    val lineIndex: Int? = null
 )
 
 @Immutable

@@ -226,7 +226,11 @@ class CourseSpaceViewModel(
         pending = task.state == ReviewTaskState.TODO,
         mastery = task.masteryPercent,
         materialId = task.materialId,
-        detail = task.note,
+        detail = task.quiz?.let {
+            "自测 ${it.attempts} 次 · 答错 ${it.mistakes} 次 · " + if (it.lastCorrect) "上次答对" else "待巩固"
+        } ?: task.note,
+        pageIndex = task.quiz?.pageIndex,
+        lineIndex = task.quiz?.lineIndex,
         blocks = task.schedule?.blocks.orEmpty().map { block ->
             val state = when (block.state) {
                 ReviewBlockState.DONE -> "已完成"

@@ -35,6 +35,9 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.components.XPeachCard
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.knowledge.CoursePackageImport
+import cn.edu.haut.campus.core.knowledge.CourseStudyGuide
+import cn.edu.haut.campus.core.knowledge.StudyPoint
+import cn.edu.haut.campus.feature.knowledge.ui.StudyGuideDialog
 import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiEffect
@@ -176,6 +179,9 @@ private fun StudyDetail(
     var form by remember { mutableStateOf<StudyForm?>(null) }
     var picker by remember { mutableStateOf<StudyForm?>(null) }
     var original by remember { mutableStateOf<CourseSpaceUiEffect.OpenMaterial?>(null) }
+    val guide = remember(viewModel) { CourseStudyGuide(viewModel.repository, scope, association) }
+    var points by remember { mutableStateOf<List<StudyPoint>?>(null) }
+    var pointSource by remember { mutableStateOf<StudyPoint?>(null) }
     var bundle by remember { mutableStateOf<CoursePackageImport?>(null) }
     DisposableEffect(viewModel) { onDispose { bundle?.close() } }
 
@@ -261,6 +267,42 @@ private fun StudyDetail(
         onBack = onBack
     ) {
         StudyControls(course, busy || picker != null, notice) { action -> form = draft(action) }
+        CampusTextButton(label = "知识关系与自测", enabled = !busy, onClick = {
+            val week = state.selectedWeek
+            runOperation("暂时无法整理知识点，请重新读取课程资料。") { permit ->
+                val items = guide.points(week)
+                withContext(Dispatchers.Main) { permit.publish { points = items } }
+                "从当前教学周筛选结果整理了 ${items.size} 道题。"
+            }
+        })
+    }
+    points?.let { entries ->
+        StudyGuideDialog(
+            points = entries, busy = busy, notice = notice, onDismiss = { points = null },
+            onOpen = { pointSource = it },
+            onSchedule = {
+                points = null
+                form = draft(StudyAction.PLAN).copy(taskId = it)
+            },
+            onAnswer = { point, answer ->
+                runOperation("资料或答题记录已变动，请返回重新打开自测。") { permit ->
+                    permit.admit()
+                    val task = guide.record(point, answer)
+                    withContext(Dispatchers.Main) {
+                        permit.publish {
+                            points = points?.map { item ->
+                                if (item.taskId != task.id) item else item.copy(progress = task.quiz, mastery = task.masteryPercent)
+                            }
+                        }
+                    }
+                    "已记录本次自测，复习时段可按掌握度重新安排。"
+                }
+            }
+        )
+    }
+    pointSource?.let { point ->
+        CourseOriginalRoute(active, point.source.id, point.line.pageIndex, point.line.lineIndex, courseId,
+            association.termId, point.source.revision, point.line.text.trim(), onBack = { pointSource = null })
     }
     original?.let { hit ->
         CourseOriginalRoute(

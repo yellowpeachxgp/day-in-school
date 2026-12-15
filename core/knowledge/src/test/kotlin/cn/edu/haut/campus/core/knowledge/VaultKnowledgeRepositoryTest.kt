@@ -152,6 +152,36 @@ class VaultKnowledgeRepositoryTest {
     }
 
     @Test
+    fun selfTestUsesConfirmedSourceAndRetainsTheMistakeWhenCorrected() = runBlocking {
+        val note = repository.archiveMaterial(ArchiveMaterialRequest(
+            scope, course, CourseMaterialKind.NOTE, "先修关系", null, "关系.txt", "text/plain",
+            "矩阵是按行列排列的数表。\n\n特征值依赖矩阵。".toByteArray()
+        ))
+        val guide = CourseStudyGuide(repository, scope, course) { now }
+        assertTrue(CourseStudyGuide(repository, scope, course.copy(termId = "next")).points(null).isEmpty())
+        assertTrue(guide.points(6).isEmpty())
+        val point = guide.points(7).single { it.concept == "特征值" }
+        assertEquals("矩阵", point.prerequisite)
+        assertEquals("____依赖矩阵。", point.prompt)
+        assertEquals(2, point.line.lineIndex)
+        val wrong = guide.record(point, "行列式")
+        assertEquals(1, wrong.quiz?.mistakes)
+        assertTrue(runCatching { guide.record(point, "特征值") }.isFailure)
+        val current = guide.points(7).single { it.taskId == wrong.id }
+        val corrected = guide.record(current, "特征值")
+        assertEquals(2, corrected.quiz?.attempts)
+        assertEquals(1, corrected.quiz?.mistakes)
+        assertTrue(corrected.masteryPercent > wrong.masteryPercent)
+        val end = now.plusSeconds(7 * 86400L)
+        assertTrue(SpacedRepetitionPolicy.targetInstants(wrong, now, end).size >
+            SpacedRepetitionPolicy.targetInstants(corrected, now, end).size)
+        assertEquals(note.id, repository.listReviewTasks(scope, course.courseId).single().materialId)
+        repository.setExtractionConfirmed(scope, note.id, false)
+        assertTrue(guide.points(null).isEmpty())
+        assertTrue(runCatching { guide.record(current, "特征值") }.isFailure)
+    }
+
+    @Test
     fun pdfSearchHitKeepsZeroBasedPageAndBoundingBoxUntilUiProjection() = runBlocking {
         extractor.pdfLines = listOf(
             extractedLine(0, 2, "特征值与特征向量", 10f, 20f, 180f, 34f),

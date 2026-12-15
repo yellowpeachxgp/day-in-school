@@ -411,7 +411,7 @@ private fun ReviewTaskCard(tasks: List<CourseReviewTaskUi>, onAction: (CourseSpa
                         }
                         task.detail?.let { Text(it) }
                         task.materialId?.let { id ->
-                            CampusTextButton(label = "回看资料", onClick = { onAction(CourseSpaceUiAction.MaterialOpened(id)) })
+                            CampusTextButton(label = "回看资料", onClick = { onAction(CourseSpaceUiAction.MaterialOpened(id, task.pageIndex, task.lineIndex)) })
                         }
                         task.blocks.forEach { block ->
                             Text(block.label, style = MaterialTheme.typography.bodySmall)
