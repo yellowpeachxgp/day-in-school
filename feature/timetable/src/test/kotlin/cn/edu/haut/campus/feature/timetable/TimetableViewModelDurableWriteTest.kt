@@ -470,9 +470,9 @@ class TimetableViewModelDurableWriteTest {
             assertEquals(3, before.size)
             val middle = before.single { it.weekdayIso == 3 }
             suspend fun remove(id: String) {
-                val token = "remove-$id"
-                viewModel.onAction(TimetableUiAction.DeleteCourseScheduleRule(id, token))
-                withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[token]?.isSuccess == true } }
+                val completionId = "remove-$id"
+                viewModel.onAction(TimetableUiAction.DeleteCourseScheduleRule(id, completionId))
+                withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[completionId]?.isSuccess == true } }
             }
             remove(middle.id)
             val remaining = fixture.dao.getRulesSnapshot()
