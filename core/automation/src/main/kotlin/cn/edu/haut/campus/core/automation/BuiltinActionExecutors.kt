@@ -69,7 +69,10 @@ class LocalNotificationActionExecutor(
         val body = if (ctx.rule.templateId == BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE) {
             val minutes = ctx.rule.conditions.firstOrNull { it.type == BuiltinAutomationTypes.CONDITION_COMMUTE_TIME }
                 ?.config?.obj("travelMinutes")?.intOrNull()
-            val remaining = ctx.validUntil?.let { java.time.Duration.between(ctx.now, it).toMinutes() }
+            // 课表可能在开课前过期。仅用提醒对应的课程开始时间计算余量。
+            val remaining = (ctx.rule.trigger as? TriggerSpec.BeforeEvent)?.let { before ->
+                java.time.Duration.between(ctx.now, ctx.firedAt.plus(before.offset)).toMinutes()
+            }
             if (minutes != null && remaining != null) {
                 "距上课约 $remaining 分钟，跨校单程约 $minutes 分钟。" +
                     if (remaining <= minutes) "时间较紧，请尽快确认路线。" else "建议在 ${remaining - minutes} 分钟内出发。"
