@@ -45,6 +45,8 @@ import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.dorm.R
+import cn.edu.haut.campus.feature.dorm.DormPart
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormTab
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
@@ -201,10 +203,24 @@ private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, gr
         selectedIndex = DormTab.entries.indexOf(state.selectedTab).coerceAtLeast(0),
         onSelect = { index -> onAction(DormUiAction.SelectTab(DormTab.entries[index])) },
     )
+    val failures = snapshot?.failedParts.orEmpty()
+    val related = when (state.selectedTab) {
+        DormTab.LEDGER -> setOf(DormPart.ENTRIES, DormPart.BALANCES, DormPart.SETTLEMENTS)
+        DormTab.DUTY -> setOf(DormPart.ROTAS, DormPart.TASKS, DormPart.SWAPS)
+        DormTab.REPAIRS -> setOf(DormPart.REPAIRS)
+    }
+    for (part in DormPart.entries.filter { it in failures && (it == DormPart.MEMBERS || it in related) }) {
+        CampusOutlinedButton(
+            label = if (state.retrying == part) "正在重试${part.label}" else "重新加载${part.label}",
+            enabled = !state.loading && !state.actionInFlight,
+            onClick = { onAction(DormUiAction.RetryPart(part)) },
+        )
+    }
+    val displayed = state.copy(actionInFlight = state.actionInFlight || state.loading || DormPart.MEMBERS in failures)
     when (state.selectedTab) {
-        DormTab.LEDGER -> LedgerTab(state, snapshot, onAction)
-        DormTab.DUTY -> DutyTab(state, snapshot, onAction)
-        DormTab.REPAIRS -> RepairTab(state, snapshot, onAction)
+        DormTab.LEDGER -> LedgerTab(displayed, snapshot, onAction)
+        DormTab.DUTY -> DutyTab(displayed.copy(actionInFlight = displayed.actionInFlight || related.any { it in failures }), snapshot, onAction)
+        DormTab.REPAIRS -> if (DormPart.REPAIRS !in failures) RepairTab(displayed, snapshot, onAction)
     }
 }
 

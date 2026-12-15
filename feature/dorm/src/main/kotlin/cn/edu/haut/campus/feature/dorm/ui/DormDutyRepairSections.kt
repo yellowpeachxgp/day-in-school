@@ -84,7 +84,9 @@ internal fun DutyTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (Dor
                 subtitle = stringResource(R.string.cis_dorm_duty_tasks_subtitle),
             )
             val tasks = snapshot?.dutyTasks.orEmpty()
-            if (tasks.isEmpty()) {
+            if (cn.edu.haut.campus.feature.dorm.DormPart.TASKS in snapshot?.failedParts.orEmpty()) {
+                Text("值日任务未能完整加载，请重试。")
+            } else if (tasks.isEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_dorm_duty_tasks_empty),
                     style = MaterialTheme.typography.bodySmall,

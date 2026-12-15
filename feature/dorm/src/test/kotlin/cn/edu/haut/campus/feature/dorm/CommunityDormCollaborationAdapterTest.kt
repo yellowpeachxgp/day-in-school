@@ -188,6 +188,69 @@ class CommunityDormCollaborationAdapterTest {
         }
     }
 
+    @Test
+    fun 报修失败保留跨页账本并单独补读() = runTest {
+        var failRepair = true
+        var ledgerRequests = 0
+        val entry = jsonLedgerEntry(listOf(334, 333, 333))
+        val transport = object : CommunityTransport {
+            override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                val path = request.url.substringBefore('?')
+                val body = when {
+                    path.endsWith("/groups") -> envelope(jsonGroups())
+                    path.endsWith("/members") -> envelope(jsonMembers())
+                    path.endsWith("/ledger/entries") -> {
+                        ledgerRequests++
+                        val next = "cursor=next" in request.url
+                        val rows = (if (next) 100..101 else 1..100).joinToString(",", "[", "]") {
+                            entry.replace("20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-" + it.toString().padStart(12, '0'))
+                        }
+                        if (next) envelope(rows) else envelope(rows, "next")
+                    }
+                    path.endsWith("/ledger/balances") -> envelope(
+                        """{"group_id":"$groupId","school_id":"haut","balance_revision":1,"generated_at":"2026-12-01T00:00:00Z","zero_sum_check_fen":0,"members":[]}""",
+                    )
+                    path.endsWith("/repairs") && failRepair -> throw IOException("模拟报修暂不可用")
+                    else -> envelope("[]")
+                }
+                return CommunityHttpResponse(200, body)
+            }
+        }
+        val adapter = CommunityDormCollaborationAdapter(client(transport))
+        val first = adapter.loadSnapshot("haut", groupId)
+        assertEquals(setOf(DormPart.REPAIRS), first.failedParts)
+        assertEquals(101, first.ledgerEntries.size)
+        failRepair = false
+        val second = adapter.retryPart("haut", first, DormPart.REPAIRS)
+        assertTrue(second.failedParts.isEmpty())
+        assertEquals(first.ledgerEntries, second.ledgerEntries)
+        assertEquals(2, ledgerRequests)
+    }
+
+    @Test
+    fun 重复游标和错群报修均不冒充正常空结果() = runTest {
+        var pages = 0
+        val transport = object : CommunityTransport {
+            override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                val body = when {
+                    "/members" in request.url -> envelope(jsonMembers())
+                    "/groups?" in request.url -> envelope(jsonGroups())
+                    "/duty-tasks" in request.url -> {
+                        pages++
+                        envelope("[]", "loop")
+                    }
+                    "/repairs" in request.url -> envelope("""[{"group_id":"$member1","school_id":"haut"}]""")
+                    else -> envelope("[]")
+                }
+                return CommunityHttpResponse(200, body)
+            }
+        }
+        val snapshot = CommunityDormCollaborationAdapter(client(transport)).loadSnapshot("haut", groupId)
+        assertTrue(DormPart.TASKS in snapshot.failedParts)
+        assertTrue(DormPart.REPAIRS in snapshot.failedParts)
+        assertEquals(2, pages)
+    }
+
     private fun balances(vararg members: DormMemberBalance): DormLedgerBalances = DormLedgerBalances(
         groupId = groupId,
         schoolId = "haut",
@@ -265,7 +328,7 @@ class CommunityDormCollaborationAdapterTest {
         }
     }
 
-    private fun envelope(dataJson: String): String {
+    private fun envelope(dataJson: String, next: String? = null): String {
         val data = Json.parse(dataJson)
         return Json.canonical(
             obj(
@@ -276,7 +339,7 @@ class CommunityDormCollaborationAdapterTest {
                 "meta" to obj(
                     "request_id" to str("req"),
                     "api_version" to str("v1"),
-                    "next_cursor" to JsonValue.Null,
+                    "next_cursor" to (next?.let(::str) ?: JsonValue.Null),
                 ),
             ),
         )

@@ -406,9 +406,27 @@ class DormViewModelTest {
         override fun reminders(): Flow<List<DormUtilityReminder>> = flowOf(emptyList())
     }
 
+    @Test
+    fun 切群立即清空明细和业务草稿且认证失败不保留旧缓存() = runTest {
+        val original = DormPreviewFixtures.contentSnapshot
+        val next = original.groups.single().copy(groupId = "new-group")
+        val port = FakeDormCollaborationPort(original.copy(groups = original.groups + next))
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft(title = "旧群")))
+        port.loadError = DormCollaborationException(DormErrorKind.AUTHENTICATION_REQUIRED, "登录失效")
+        vm.dispatch(DormUiAction.SelectGroup(next.groupId))
+        assertTrue(vm.uiState.value.snapshot?.ledgerEntries.orEmpty().isEmpty())
+        assertTrue(vm.uiState.value.ledgerDraft.title.isEmpty())
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.NEEDS_LOGIN, vm.uiState.value.status)
+        assertEquals(null, vm.uiState.value.snapshot)
+        assertEquals(next.groupId, vm.requestedGroupId)
+    }
+
     private class FakeDormCollaborationPort(
         var snapshot: DormSnapshot,
-        private val loadError: DormCollaborationException? = null,
+        var loadError: DormCollaborationException? = null,
     ) : DormCollaborationPort {
         val settlementInputs = mutableListOf<DormSettlementInput>()
         val amendInputs = mutableListOf<TupleAmendInput>()

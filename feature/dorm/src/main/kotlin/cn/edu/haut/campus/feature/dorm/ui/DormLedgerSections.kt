@@ -38,6 +38,7 @@ import cn.edu.haut.campus.feature.dorm.DormMember
 import cn.edu.haut.campus.feature.dorm.DormSettlement
 import cn.edu.haut.campus.feature.dorm.DormSettlementStatus
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
+import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.R
 import cn.edu.haut.campus.feature.dorm.buildDormSplitRule
@@ -50,9 +51,11 @@ import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 
 @Composable
 internal fun LedgerTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
-    LedgerEntryEditor(state, snapshot, onAction)
-    SettlementSection(state, snapshot, onAction)
-    LedgerHistorySection(snapshot, onAction)
+    val failed = snapshot?.failedParts.orEmpty()
+    if (DormPart.ENTRIES !in failed) LedgerEntryEditor(state, snapshot, onAction)
+    SettlementSection(state.copy(actionInFlight = state.actionInFlight || DormPart.SETTLEMENTS in failed ||
+        DormPart.BALANCES in failed), snapshot, onAction)
+    if (DormPart.ENTRIES !in failed) LedgerHistorySection(snapshot, onAction)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -243,7 +246,9 @@ private fun SettlementSection(state: DormUiState, snapshot: DormSnapshot?, onAct
                 title = stringResource(R.string.cis_dorm_settlement_title),
                 subtitle = stringResource(R.string.cis_dorm_settlement_subtitle),
             )
-            if (balances == null || balances.members.isEmpty()) {
+            if (DormPart.BALANCES in snapshot?.failedParts.orEmpty()) {
+                Text("暂时无法核对余额，结算已暂停。")
+            } else if (balances == null || balances.members.isEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_dorm_settlement_empty_balances),
                     style = MaterialTheme.typography.bodySmall,

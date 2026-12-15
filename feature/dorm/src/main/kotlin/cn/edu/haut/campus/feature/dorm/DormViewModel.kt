@@ -32,9 +32,12 @@ class DormViewModel(
     private val schoolId: String,
     private val clock: Clock = Clock.systemUTC(),
     private val currentCloudUserId: suspend () -> String? = { null },
+    initialGroupId: String? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DormUiState())
     val uiState: StateFlow<DormUiState> = mutableState.asStateFlow()
+    internal var requestedGroupId: String? = initialGroupId
+        private set
     private var refreshSequence = 0L
     private val deliberateMutationKeys = mutableMapOf<String, String>()
 
@@ -49,10 +52,24 @@ class DormViewModel(
 
     fun dispatch(action: DormUiAction) {
         when (action) {
-            DormUiAction.Refresh -> refresh()
+            DormUiAction.Refresh -> if (!mutableState.value.actionInFlight) refresh()
+            DormUiAction.OpenLogin -> Unit
+            is DormUiAction.RetryPart -> {
+                val state = mutableState.value
+                if (!state.loading && !state.actionInFlight && action.part in state.snapshot?.failedParts.orEmpty()) {
+                    refresh(retry = action.part)
+                }
+            }
             DormUiAction.Back -> Unit // Route 消费返回；ViewModel 不持有导航。
             is DormUiAction.SelectTab -> mutableState.update { it.copy(selectedTab = action.tab) }
-            is DormUiAction.SelectGroup -> refresh(preferredGroupId = action.groupId)
+            is DormUiAction.SelectGroup -> {
+                val state = mutableState.value
+                if (!state.actionInFlight && state.snapshot?.groups?.any { it.groupId == action.groupId } == true &&
+                    state.snapshot?.selectedGroupId != action.groupId) {
+                    clearGroupDetails()
+                    refresh(preferredGroupId = action.groupId)
+                }
+            }
             is DormUiAction.UpdateNewGroupName -> mutableState.update { it.copy(newGroupName = action.value.take(80)) }
             DormUiAction.CreateDormGroup -> createDormGroup()
             is DormUiAction.UpdateLedgerDraft -> mutableState.update { it.copy(ledgerDraft = action.draft) }
@@ -78,23 +95,27 @@ class DormViewModel(
         }
     }
 
-    private fun refresh(preferredGroupId: String? = null, notice: String? = null) {
+    private fun refresh(preferredGroupId: String? = null, notice: String? = null, retry: DormPart? = null) {
         val requestSequence = ++refreshSequence
+        val previous = mutableState.value.snapshot
+        val selected = preferredGroupId ?: previous?.selectedGroupId ?: requestedGroupId
+        requestedGroupId = selected
         mutableState.update {
             it.copy(
                 loading = true,
-                status = DormScreenStatus.LOADING,
-                statusDetail = null,
+                retrying = retry,
+                status = if (retry != null) it.status else DormScreenStatus.LOADING,
+                statusDetail = if (retry == null) null else it.statusDetail,
                 statusRetryable = false,
                 notice = notice ?: it.notice,
             )
         }
         viewModelScope.launch {
             try {
-                val snapshot = port.loadSnapshot(
-                    schoolId = schoolId,
-                    preferredGroupId = preferredGroupId ?: mutableState.value.snapshot?.selectedGroupId,
-                )
+                val before = currentCloudUserId()
+                val snapshot = if (retry != null && previous != null && before == mutableState.value.currentCloudUserId) {
+                    port.retryPart(schoolId, previous, retry)
+                } else port.loadSnapshot(schoolId, selected)
                 val status = when {
                     snapshot.groups.isEmpty() -> DormScreenStatus.EMPTY
                     snapshot.staleness == Staleness.STALE -> DormScreenStatus.STALE
@@ -103,11 +124,18 @@ class DormViewModel(
                 }
                 val userId = currentCloudUserId()
                 if (requestSequence != refreshSequence) return@launch
+                if (before != userId) throw DormCollaborationException(
+                    DormErrorKind.AUTHENTICATION_REQUIRED, "账号已更换，请重新打开宿舍协作",
+                )
+                if (previous?.selectedGroupId != null && (snapshot.selectedGroupId != previous.selectedGroupId ||
+                        userId != mutableState.value.currentCloudUserId)) clearGroupDetails()
+                requestedGroupId = snapshot.selectedGroupId
                 val groupIds = snapshot.groups.map { it.groupId }.toSet()
                 mutableState.update {
                     it.copy(
                         loading = false,
                         status = status,
+                        retrying = null,
                         statusDetail = when (status) {
                             DormScreenStatus.EMPTY -> "当前账号还没有宿舍群组。创建后邀请室友加入即可开始协作。"
                             DormScreenStatus.PARTIAL -> snapshot.partialWarnings.joinToString("；")
@@ -141,6 +169,7 @@ class DormViewModel(
         }
         val snapshot = mutableState.value.snapshot ?: return
         if (snapshot.selectedGroupId != groupId) return
+        requestedGroupId = null
         clearGroupDetails(snapshot.groups.filterNot { it.groupId == groupId })
         refresh(notice = "已退出此宿舍群组")
     }
@@ -183,11 +212,20 @@ class DormViewModel(
             DormErrorKind.SERVER -> if (dormError.retryable) DormScreenStatus.ERROR_RETRYABLE else DormScreenStatus.ERROR_NON_RETRYABLE
             DormErrorKind.CONTRACT, DormErrorKind.VALIDATION -> DormScreenStatus.ERROR_NON_RETRYABLE
         }
-        mutableState.update {
-            it.copy(
+        val revoked = status == DormScreenStatus.NEEDS_LOGIN || status == DormScreenStatus.NEEDS_PERMISSION
+        if (revoked) deliberateMutationKeys.clear()
+        mutableState.update { old ->
+            val safe = if (revoked) DormUiState(utilityReminders = old.utilityReminders) else old
+            safe.copy(
                 loading = false,
+                retrying = null,
                 status = status,
-                statusDetail = dormError.message + (dormError.userAction?.let { action -> "；" + action } ?: ""),
+                statusDetail = when (status) {
+                    DormScreenStatus.NEEDS_LOGIN -> "请登录校园云，回来后会重新核对宿舍成员身份。"
+                    DormScreenStatus.NEEDS_PERMISSION -> "当前身份无权查看，请核对群组成员资格。"
+                    DormScreenStatus.OFFLINE -> "连接中断，请联网后核对最新结果。"
+                    else -> if (dormError.kind == DormErrorKind.UNSUPPORTED) dormError.message else "操作结果待核对，请刷新后再决定是否重试。"
+                },
                 statusRetryable = dormError.retryable,
             )
         }
@@ -482,7 +520,9 @@ class DormViewModel(
     }
 
     private fun runMutation(successNotice: String, retryKey: String? = null, block: suspend () -> Unit) {
-        if (mutableState.value.actionInFlight) return
+        val state = mutableState.value
+        if (state.actionInFlight || state.loading || state.snapshot?.staleness == Staleness.STALE ||
+            DormPart.MEMBERS in state.snapshot?.failedParts.orEmpty()) return
         mutableState.update { it.copy(actionInFlight = true, notice = null) }
         viewModelScope.launch {
             try {
@@ -522,11 +562,12 @@ class DormViewModel(
             schoolId: String,
             clock: Clock = Clock.systemUTC(),
             currentCloudUserId: suspend () -> String? = { null },
+            initialGroupId: String? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(DormViewModel::class.java))
-                return DormViewModel(port, utilityStatusPort, schoolId, clock, currentCloudUserId) as T
+                return DormViewModel(port, utilityStatusPort, schoolId, clock, currentCloudUserId, initialGroupId) as T
             }
         }
     }

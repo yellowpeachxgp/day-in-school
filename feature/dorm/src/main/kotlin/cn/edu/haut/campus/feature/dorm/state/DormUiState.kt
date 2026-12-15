@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.dorm.state
 
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
+import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.DormUtilityReminder
 
@@ -54,6 +55,8 @@ data class RepairDraft(
 
 data class DormUiState(
     val loading: Boolean = true,
+    val loginAvailable: Boolean = false,
+    val retrying: DormPart? = null,
     val status: DormScreenStatus = DormScreenStatus.LOADING,
     val statusDetail: String? = null,
     val statusRetryable: Boolean = false,
@@ -72,6 +75,8 @@ data class DormUiState(
 
 sealed interface DormUiAction {
     data object Refresh : DormUiAction
+    data object OpenLogin : DormUiAction
+    data class RetryPart(val part: DormPart) : DormUiAction
     data object Back : DormUiAction
     data class SelectTab(val tab: DormTab) : DormUiAction
     data class SelectGroup(val groupId: String) : DormUiAction
