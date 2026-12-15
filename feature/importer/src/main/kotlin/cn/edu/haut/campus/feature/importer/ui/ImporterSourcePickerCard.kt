@@ -224,6 +224,7 @@ internal fun ImporterWebLoginCard(
                 CampusPrimaryButton(
                     label = stringResource(R.string.importer_action_sync_academic),
                     onClick = actions.onSyncFromWebView,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("importer_btn_web_sync")
@@ -231,6 +232,7 @@ internal fun ImporterWebLoginCard(
                 CampusTonalButton(
                     label = stringResource(R.string.importer_action_refresh_web),
                     onClick = actions.onRefreshWebView,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("importer_btn_web_refresh")
@@ -239,6 +241,7 @@ internal fun ImporterWebLoginCard(
                     label = stringResource(R.string.importer_action_clear_session),
                     contentDescription = stringResource(R.string.importer_action_clear_session_a11y),
                     onClick = actions.onClearWebSession,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("importer_btn_web_clear")
@@ -253,17 +256,20 @@ internal fun ImporterWebLoginCard(
                 CampusTonalButton(
                     label = stringResource(R.string.importer_action_refresh_web),
                     onClick = actions.onRefreshWebView,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier.testTag("importer_btn_web_refresh")
                 )
                 CampusPrimaryButton(
                     label = stringResource(R.string.importer_action_sync_academic),
                     onClick = actions.onSyncFromWebView,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier.testTag("importer_btn_web_sync")
                 )
                 CampusOutlinedButton(
                     label = stringResource(R.string.importer_action_clear_session),
                     contentDescription = stringResource(R.string.importer_action_clear_session_a11y),
                     onClick = actions.onClearWebSession,
+                    enabled = !snapshot.isSyncing,
                     modifier = Modifier.testTag("importer_btn_web_clear")
                 )
             }
