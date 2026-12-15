@@ -29,8 +29,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TypographyTokens
 import cn.edu.haut.campus.core.location.GisCampusVectorDataset
 import cn.edu.haut.campus.core.model.Building
 import java.time.Instant
@@ -46,8 +47,8 @@ private fun DrawScope.paintSolid(faces: List<List<Projected>>, tint: Color) {
             close()
         }
         drawPath(polygon, tint)
-        if (index == faces.lastIndex) drawPath(polygon, Color.White.copy(alpha = 0.36f))
-        else drawPath(polygon, Color.Black.copy(alpha = (index % 3) * 0.13f))
+        if (index == faces.lastIndex) drawPath(polygon, ColorTokens.PureWhite.copy(alpha = 0.36f))
+        else drawPath(polygon, ColorTokens.ElevationShadowInk.copy(alpha = (index % 3) * 0.13f))
     }
 }
 
@@ -113,7 +114,7 @@ internal fun DistrictScene(
         }
         Text(current)
         Canvas(
-            Modifier.fillMaxWidth().height(280.dp).clipToBounds().testTag("district_scene")
+            Modifier.fillMaxWidth().height(SizeTokens.DistrictSceneHeight).clipToBounds().testTag("district_scene")
                 .semantics { contentDescription = "三维片区，$current。入口和路线也可在图下方查看。" }
                 .onSizeChanged { viewport = it }
                 .pointerInput(camera) {
@@ -122,7 +123,7 @@ internal fun DistrictScene(
                             val projected = camera.project(camera.ground(points.getValue(key)).copy(z = 34.0))
                             key to (projected.offset() - tap).getDistance()
                         }.minByOrNull { it.second }
-                        if (nearest != null && nearest.second < 28.dp.toPx()) focus = nearest.first
+                        if (nearest != null && nearest.second < SizeTokens.DistrictHitRadius.toPx()) focus = nearest.first
                     }
                 }
         ) {
@@ -135,10 +136,10 @@ internal fun DistrictScene(
                 val a = xy(points.getValue(street.a))
                 val b = xy(points.getValue(street.b))
                 drawLine(if (street.name == scenario.closedRoad) detour else ink.copy(alpha = 0.22f),
-                    a, b, 3.dp.toPx(), StrokeCap.Round)
+                    a, b, SizeTokens.MapTrailWidth.toPx(), StrokeCap.Round)
             }
             for (path in paths) path.points.zipWithNext { a, b ->
-                drawLine(highlight, xy(a), xy(b), 4.dp.toPx(), StrokeCap.Round)
+                drawLine(highlight, xy(a), xy(b), SizeTokens.MapRouteWidth.toPx(), StrokeCap.Round)
             }
             val activeDoor = active?.building?.districtEntry()
             val visible = guideOrigins.sortedByDescending { camera.project(camera.ground(points.getValue(it))).depth }
@@ -150,14 +151,14 @@ internal fun DistrictScene(
                 }
                 paintSolid(camera.marker(points.getValue(id), id == focus || id == activeDoor), tint)
             }
-            label.textSize = 12.sp.toPx()
+            label.textSize = TypographyTokens.LabelMediumSize.toPx()
             guideOrigins.forEachIndexed { i, key ->
                 val p = camera.project(camera.ground(points.getValue(key)).copy(z = if (key == focus || key == activeDoor) 106.0 else 68.0))
                 drawContext.canvas.nativeCanvas.drawText((i + 1).toString(), p.x, p.y, label)
             }
             traveller?.let {
-                drawCircle(surface, 8.dp.toPx(), xy(it))
-                drawCircle(highlight, 5.dp.toPx(), xy(it))
+                drawCircle(surface, SizeTokens.MapMarkerOuterRadius.toPx(), xy(it))
+                drawCircle(highlight, SizeTokens.MapMarkerInnerRadius.toPx(), xy(it))
             }
         }
         Text("转向 ${yaw.toInt()}°")
