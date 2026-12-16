@@ -64,6 +64,20 @@ class InboxRuntime private constructor(
     private val sessionGuard = InboxSessionGuard(sessions, session)
     val wipeState = sessionGuard.wipeState
 
+    private val studyReminders = AndroidStudyReminders(appContext, AccountBackgroundScope.from(session))
+    val study = StudySubscription(this, database, studyReminders, clockFn)
+
+    init {
+        repository.profileDataWiper.registerBeforeWipeHook("inbox_study") { studyReminders.clear() }
+        sessions.registerLifecycleHook(
+            key = "inbox_study",
+            beforeSwitch = { old ->
+                if (old != null) AndroidStudyReminders(appContext, AccountBackgroundScope.from(old)).clear()
+            },
+            afterSwitch = {}
+        )
+    }
+
     fun isCurrent(generation: Long): Boolean = sessionGuard.isCurrent(generation)
 
     suspend fun isConfiguredForShare(generation: Long): Boolean? =

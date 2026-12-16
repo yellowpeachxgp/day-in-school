@@ -13,12 +13,15 @@ data class KnowledgeQaRequest(
     val question: String,
     val courseId: String? = null,
     val teachingWeek: Int? = null,
-    val maxEvidence: Int = 6
+    val maxEvidence: Int = 6,
+    val termId: String? = null,
+    val exactTerm: Boolean = termId != null
 ) {
     init {
         require(question.isNotBlank() && question.length <= 2_000) { "问答问题为空或过长" }
         require(question.none { it.isISOControl() && it != '\n' && it != '\t' }) { "问答问题包含控制字符" }
         require(courseId == null || courseId.isNotBlank()) { "courseId 不能为空白" }
+        require(!exactTerm || courseId != null) { "限定学期必须指定课程" }
         require(teachingWeek == null || teachingWeek in 1..60) { "教学周必须在 1..60" }
         require(maxEvidence in 1..MAX_EVIDENCE) { "问答证据数量超出范围" }
     }
@@ -41,7 +44,8 @@ data class KnowledgeQaEvidence(
     val bounds: KnowledgeTextBounds?,
     val coordinateSpace: KnowledgeCoordinateSpace?,
     val confirmationState: ExtractionConfirmationState?,
-    val retrievalTerms: List<String>
+    val retrievalTerms: List<String>,
+    val materialRevision: Long? = null
 ) {
     init {
         require(id.matches(Regex("E[1-9][0-9]*"))) { "问答证据 ID 非法" }

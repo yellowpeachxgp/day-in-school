@@ -418,6 +418,195 @@ class CloudIdentityPrivacyRegressionTest {
         assertEquals("FINAL_CHECK_OK", dao.getLibraryBookingPlanById("plan_cloud_1")?.status)
     }
 
+    @Test
+    fun momentsSameOwnerSeesRemoteDeletionAndFailedReceiptsKeepLocalState() = runBlocking {
+        val repo = buildInMemoryTestRepo("moments_owner")
+        val owner = "moments_owner"
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(owner, testCloudJwt(owner)))
+        val owned = """{"id":"p","title":"钥匙","is_owner":true,"viewer_role":"OWNER","status":"OPEN"}"""
+        var remote = """{"ok":true,"data":{"posts":[$owned]}}"""
+        var receipt = """{"ok":false,"code":"FORBIDDEN"}"""
+        val sent = mutableListOf<String>()
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            when {
+                method == "GET" && url.endsWith("/moments/snapshot") -> remote
+                method == "POST" && url.endsWith("/moments/posts/p/action") -> {
+                    sent.add(org.json.JSONObject(checkNotNull(body)).getString("action"))
+                    receipt
+                }
+                else -> error("意外的互助请求")
+            }
+        }
+        val moments = repo.momentsRepository
+        suspend fun cached() = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
+        assertEquals(setOf("p"), moments.refreshCampusMomentsSnapshot(true).getOrThrow().myPostIds)
+        assertTrue(moments.toggleMomentsPostResolved("p", false).isFailure)
+        assertFalse(cached().posts.single().isResolved)
+        receipt = """{"ok":true,"data":{"id":"p","status":"RESOLVED"}}"""
+        assertTrue(moments.toggleMomentsPostResolved("p", false).getOrThrow())
+        assertTrue(cached().posts.single().isResolved)
+        assertTrue(moments.toggleMomentsPostResolved("p", false).isFailure)
+        receipt = """{"ok":true,"data":{"deleted_id":"elsewhere"}}"""
+        assertTrue(moments.deleteMomentsPost("p").isFailure)
+        assertEquals(listOf("RESOLVE", "RESOLVE", "DELETE"), sent)
+        assertEquals("p", cached().posts.single().id)
+        remote = """{"ok":false}"""
+        assertTrue(moments.refreshCampusMomentsSnapshot(true).isFailure)
+        assertTrue(cached().posts.single().isResolved)
+        remote = """{"ok":true,"data":{"posts":[]}}"""
+        assertTrue(moments.refreshCampusMomentsSnapshot(true).getOrThrow().posts.isEmpty())
+        assertTrue(cached().posts.isEmpty())
+        assertTrue(cached().myPostIds.isEmpty())
+    }
+
+    @Test
+    fun momentsLateSameOwnerRefreshCannotRestoreDeletedPostOrItsViewerIds() = runBlocking {
+        val repo = buildInMemoryTestRepo("moments_late_refresh")
+        val owner = "moments_owner"
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(owner, testCloudJwt(owner)))
+        val moments = repo.momentsRepository
+        val old = """{"ok":true,"data":{"posts":[
+            {"id":"p","title":"钥匙","is_owner":true,"viewer_role":"OWNER"},
+            {"id":"q","title":"雨伞","is_owner":true,"viewer_role":"OWNER"}],
+            "book_listings":[{"id":"book","title":"合成教材"}],
+            "anti_lost_tags":[{"id":"tag","tag_code":"HAUT-TAG-1234","item_name":"水杯"}]}}"""
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val hold = AtomicBoolean(false)
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            when {
+                method == "GET" && url.endsWith("/moments/snapshot") -> {
+                    if (hold.getAndSet(false)) {
+                        entered.complete(Unit)
+                        check(release.await(10, TimeUnit.SECONDS))
+                    }
+                    old
+                }
+                method == "POST" && url.endsWith("/moments/posts/p/action") -> {
+                    check(org.json.JSONObject(checkNotNull(body)).getString("action") == "DELETE")
+                    """{"ok":true,"data":{"deleted_id":"p"}}"""
+                }
+                else -> error("意外的互助请求")
+            }
+        }
+        suspend fun cached() = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
+        moments.refreshCampusMomentsSnapshot(true).getOrThrow()
+        moments.toggleMomentsPostFavorite("p")
+        moments.toggleMomentsPostFavorite("q")
+        moments.toggleMomentsBookFavorite("book")
+        val before = cached()
+        assertEquals(setOf("p", "q"), before.myPostIds)
+        assertEquals(setOf("p", "q"), before.favoritePostIds)
+        assertEquals("book", before.bookListings.single().id)
+        assertEquals("HAUT-TAG-1234", before.antiLostTags.single().tagCode)
+        hold.set(true)
+        val late = async(Dispatchers.IO) { moments.refreshCampusMomentsSnapshot(true) }
+        try {
+            withTimeout(5_000) { entered.await() }
+            assertTrue(moments.deleteMomentsPost("p").getOrThrow())
+            assertEquals("q", cached().posts.single().id)
+        } finally {
+            release.countDown()
+        }
+        assertTrue(late.await().exceptionOrNull() is IllegalStateException)
+        assertEquals(before.copy(
+            posts = before.posts.filterNot { it.id == "p" },
+            myPostIds = setOf("q"),
+            favoritePostIds = setOf("q")
+        ), cached())
+    }
+
+    @Test
+    fun momentsDelayedDeleteAndLikePatchTheLatestSnapshotOnly() = runBlocking {
+        val repo = buildInMemoryTestRepo("moments_late_delta")
+        val owner = "moments_owner"
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(owner, testCloudJwt(owner)))
+        val moments = repo.momentsRepository
+        val deleting = CompletableDeferred<Unit>()
+        val liking = CompletableDeferred<Unit>()
+        val releaseDelete = CountDownLatch(1)
+        val releaseLike = CountDownLatch(1)
+        repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
+            when {
+                method == "GET" && url.endsWith("/moments/snapshot") -> {
+                    val title = if (deleting.isCompleted) "新线索" else "旧线索"
+                    """{"ok":true,"data":{"posts":[
+                        {"id":"p","title":"钥匙","is_owner":true,"viewer_role":"OWNER"},
+                        {"id":"q","title":"$title","is_owner":true,"viewer_role":"OWNER"}]}}"""
+                }
+                method == "POST" && url.endsWith("/moments/posts/p/action") -> {
+                    deleting.complete(Unit)
+                    check(releaseDelete.await(10, TimeUnit.SECONDS))
+                    """{"ok":true,"data":{"deleted_id":"p"}}"""
+                }
+                method == "POST" && url.endsWith("/moments/posts/q/action") -> {
+                    liking.complete(Unit)
+                    check(releaseLike.await(10, TimeUnit.SECONDS))
+                    """{"ok":true,"data":{"id":"q"}}"""
+                }
+                else -> error("意外的互助请求")
+            }
+        }
+        moments.refreshCampusMomentsSnapshot(true).getOrThrow()
+        val like = async(Dispatchers.IO) { moments.toggleMomentsPostLike("q") }
+        val delete = async(Dispatchers.IO) { moments.deleteMomentsPost("p") }
+        try {
+            withTimeout(5_000) {
+                deleting.await()
+                liking.await()
+            }
+            moments.refreshCampusMomentsSnapshot(true).getOrThrow()
+            releaseDelete.countDown()
+            assertTrue(delete.await().getOrThrow())
+        } finally {
+            releaseDelete.countDown()
+            releaseLike.countDown()
+        }
+        like.await()
+        val cached = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
+        assertEquals(setOf("q"), cached.myPostIds)
+        assertEquals("新线索", cached.posts.single().title)
+        assertEquals(1, cached.posts.single().likesCount)
+    }
+
+    @Test
+    fun momentsLateOwnerSnapshotCannotReplaceAnotherAccountsPublicProjection() = runBlocking {
+        val repo = buildInMemoryTestRepo("moments_switch")
+        val a = "moments_a"
+        val b = "moments_b"
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(a, testCloudJwt(a)))
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val first = AtomicBoolean(true)
+        repo.cloudHttpTransportForTest = { _, url, _, _, _ ->
+            check(url.endsWith("/moments/snapshot"))
+            if (first.getAndSet(false)) {
+                entered.complete(Unit)
+                check(release.await(10, TimeUnit.SECONDS))
+                """{"ok":true,"data":{"posts":[{"id":"p","title":"钥匙","is_owner":true,"viewer_role":"OWNER",
+                    "contact_visibility":"ON_REQUEST","contact":"本人可见","pending_contact_requests_count":2}]}}"""
+            } else {
+                """{"ok":true,"data":{"posts":[{"id":"p","title":"钥匙","viewer_role":"AUTHENTICATED",
+                    "contact_visibility":"ON_REQUEST","has_protected_contact":true}]}}"""
+            }
+        }
+        val late = async(Dispatchers.IO) { repo.momentsRepository.refreshCampusMomentsSnapshot(true) }
+        try {
+            withTimeout(5_000) { entered.await() }
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(b, testCloudJwt(b)))
+            repo.momentsRepository.refreshCampusMomentsSnapshot(true).getOrThrow()
+        } finally {
+            release.countDown()
+        }
+        assertTrue(late.await().isFailure)
+        val cached = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
+        assertTrue(cached.myPostIds.isEmpty())
+        val post = cached.posts.single()
+        assertFalse(post.isOwner)
+        assertFalse(post.canViewerReadRealContact)
+        assertEquals(0, post.pendingContactRequestsCount)
+    }
+
     // ---------- A4: 私信 clientMessageId 幂等键 ----------
 
     @Test
@@ -426,8 +615,12 @@ class CloudIdentityPrivacyRegressionTest {
         val jwtA = testCloudJwt("cloud_user_A")
         val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
         repo.cloudHttpTransportForTest = { _, url, body, _, _ ->
-            bodies.add("$url :: ${body.orEmpty()}")
-            """{"ok":true,"data":{"id":"req_srv_1","status":"PENDING"}}"""
+            if (url.endsWith("/moments/snapshot")) {
+                """{"ok":true,"data":{"posts":[]}}"""
+            } else {
+                bodies.add("$url :: ${body.orEmpty()}")
+                """{"ok":true,"data":{"id":"req_srv_1","post_id":"post_x","status":"PENDING"}}"""
+            }
         }
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
 
@@ -759,7 +952,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // 仅改代理选项（base-url 原值）：同样不得推进世代
         val cfg = repo.campusServicesRepository.getNetworkProxyConfigSnapshot()
-        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
+        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "test-proxy.invalid", proxyPort = 9999))
         assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
         assertEquals(s1.generation, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null

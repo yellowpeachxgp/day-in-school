@@ -60,6 +60,7 @@ data class GlobalSearchHitUi(
     val navigationHint: String,
     val pageIndex: Int?,
     val searchGeneration: Long = 0,
+    val materialCourseId: String? = null,
 )
 
 @Immutable

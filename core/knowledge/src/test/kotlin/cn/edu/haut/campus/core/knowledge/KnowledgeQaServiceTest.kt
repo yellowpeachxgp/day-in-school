@@ -125,6 +125,31 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
+    fun selectedTermAndClassBindThePreviewAndTheOriginalWithoutSending() = runBlocking {
+        val provider = FakeAiProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val wanted = archiveNote()
+        for (other in listOf(course.copy(termId = "new-term"), course.copy(courseId = "other-class"))) {
+            repository.archiveMaterial(ArchiveMaterialRequest(scope, other, CourseMaterialKind.NOTE,
+                "同名线代课", null, "线代.txt", "text/plain", "矩阵的秩是另一教学班的内容。".toByteArray()))
+        }
+        assertEquals(3, service.listCourses(scope).size)
+        val result = service.prepare(KnowledgeQaRequest(
+            scope, "矩阵的秩是什么", courseId = course.courseId, termId = course.termId
+        ))
+        val source = result.evidence.single()
+        assertEquals(wanted.id, source.materialId)
+        assertEquals(wanted.revision, source.materialRevision)
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+        val text = reader.readOriginal(
+            source.materialId, source.pageIndex, source.course.courseId, source.course.termId,
+            source.materialRevision, source.lineIndex, source.excerpt
+        ) { _, lines, _ -> lines.first { it.lineIndex == source.lineIndex }.text }
+        assertEquals(source.excerpt, text)
+        assertTrue(provider.sentRequests.isEmpty())
+    }
+
+    @Test
     fun extractionLineReadbackIsPagedAndKeepsZeroBasedLocation() = runBlocking {
         val material = archiveNote()
 

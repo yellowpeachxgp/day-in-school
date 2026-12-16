@@ -41,7 +41,7 @@ internal fun rememberIndoorMapInteractionState(
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit
 ): IndoorMapInteractionState {
-    val state = remember { IndoorMapInteractionState() }
+    val state = remember(footprint.featureId) { IndoorMapInteractionState() }
 
     // 切换楼层时自动重置视口到居中最佳比例
     LaunchedEffect(selectedFloorIndex, footprint.featureId) {
@@ -66,13 +66,10 @@ internal fun rememberIndoorMapInteractionState(
     LaunchedEffect(floorPlan, state.searchQuery) {
         val q = state.searchQuery.trim()
         if (q.isNotBlank() && floorPlan != null) {
-            val clean = HautOfficialGisClient.extractCleanRoomCode(q) ?: q
-            val hit = floorPlan.rooms.firstOrNull {
-                it.name.equals(clean, ignoreCase = true) ||
-                    it.name.equals(q, ignoreCase = true) ||
-                    it.name.contains(clean, ignoreCase = true)
-            }
-            if (hit != null && selectedRoom?.id != hit.id) {
+            val hit = floorPlan.takeIf {
+                it.levelIndex == selectedFloorIndex && it.buildingFeatureId == footprint.featureId
+            }?.roomForQuery(q)
+            if (selectedRoom != hit) {
                 onSelectRoom(hit)
             }
         }

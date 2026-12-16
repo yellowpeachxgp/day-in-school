@@ -110,6 +110,9 @@ class InboxViewModel(
             (state.loading || access?.let { it.generation == wipeGeneration && isCurrent(it) } == true)
         ) state else unavailableState
 
+    internal fun canUseStudySource(generation: Long): Boolean =
+        access?.let { it.generation == generation && isCurrent(it) } == true
+
     internal fun canReadOriginal(original: StoredBlob?): Boolean =
         original != null && original.ref.scope == runtime.scope &&
             access?.let(::isCurrent) == true && mutableState.value.detail?.openOriginal === original

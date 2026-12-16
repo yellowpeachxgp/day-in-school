@@ -5,14 +5,7 @@ import cn.edu.haut.campus.core.model.json.JsonValue
 
 /** feature-ui-v1 声明式卡片解码器；未知节点降级为 UnsupportedNode，而不是让宿主崩溃。 */
 object FeatureUiCardCodec {
-    val RUNTIME_UI_SLOTS = setOf(
-        "home.cards",
-        "campus.services",
-        "library.actions",
-        "parcel.cards",
-        "parcel.providers",
-        "settings.entries"
-    )
+    val RUNTIME_UI_SLOTS = ExtensionSlotPolicies.all.keys
 
     private val CONTRACT_LEGACY_SLOTS = setOf(
         "home.bento.primary",

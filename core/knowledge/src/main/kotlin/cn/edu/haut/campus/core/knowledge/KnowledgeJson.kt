@@ -262,6 +262,13 @@ internal fun encodeReviewTaskDocument(task: ReviewTask): JsonValue.Obj = jsonObj
     "lapseCount" to JsonValue.Num(task.lapseCount.toString()),
     "lastReviewedAt" to jsonString(task.lastReviewedAt?.toString()),
     "schedule" to encodeReviewSchedule(task.schedule),
+    "quiz" to (task.quiz?.let {
+        jsonObjectOf(
+            "page" to jsonInt(it.pageIndex), "line" to jsonInt(it.lineIndex),
+            "attempts" to jsonInt(it.attempts), "mistakes" to jsonInt(it.mistakes),
+            "lastCorrect" to jsonBool(it.lastCorrect)
+        )
+    } ?: JsonValue.Null),
     "revision" to JsonValue.Num(task.revision.toString()),
     "createdAt" to JsonValue.Str(task.createdAt.toString()),
     "updatedAt" to JsonValue.Str(task.updatedAt.toString())
@@ -287,7 +294,11 @@ internal fun decodeReviewTaskDocument(obj: JsonValue.Obj): ReviewTask? {
         successfulReviewCount = obj.nullableInt("successfulReviewCount") ?: 0,
         lapseCount = obj.nullableInt("lapseCount") ?: 0,
         lastReviewedAt = obj.nullableString("lastReviewedAt")?.let(Instant::parse),
-        schedule = decodeReviewSchedule(obj.fields["schedule"] ?: JsonValue.Null)
+        schedule = decodeReviewSchedule(obj.fields["schedule"] ?: JsonValue.Null),
+        quiz = obj.fields["quiz"]?.asObjOrNull?.let {
+            QuizProgress(it.requiredInt("page"), it.requiredInt("line"), it.requiredInt("attempts"),
+                it.requiredInt("mistakes"), it.requiredBoolean("lastCorrect"))
+        }
     )
 }
 

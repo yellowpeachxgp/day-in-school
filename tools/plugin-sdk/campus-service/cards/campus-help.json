@@ -1,0 +1,10 @@
+{
+  "slot": "campus.services",
+  "component_id": "campus-help",
+  "template": "action-list/v1",
+  "title": "图书馆咨询台（模拟）",
+  "nodes": [
+    {"kind": "Badge", "label": "数据来源", "value": "SIMULATED"},
+    {"kind": "ActionButton", "label": "查看借阅指南", "command": "ping"}
+  ]
+}

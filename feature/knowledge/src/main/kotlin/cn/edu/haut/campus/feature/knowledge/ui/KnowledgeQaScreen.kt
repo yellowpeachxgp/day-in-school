@@ -158,7 +158,9 @@ fun KnowledgeQaScreen(
     state: KnowledgeQaUiState,
     onAction: (KnowledgeQaUiAction) -> Unit,
     onBack: () -> Unit,
-    profileLabel: String = "当前身份"
+    profileLabel: String = "当前身份",
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null,
+    onStudy: (() -> Unit)? = null
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -196,6 +198,9 @@ fun KnowledgeQaScreen(
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
+            if (onStudy != null) {
+                CampusOutlinedButton(label = "课程空间 · 资料与复习", enabled = state.canImport, onClick = onStudy)
+            }
             if (state.importing) {
                 QaNoticeBanner(text = stringResource(R.string.cis_knowledge_qa_importing_notice))
             }
@@ -208,7 +213,7 @@ fun KnowledgeQaScreen(
                 overlayContentOnPartialAndStale = true,
                 overlayContentOnOffline = true
             ) {
-                KnowledgeQaContent(state = state, onAction = onAction)
+                KnowledgeQaContent(state = state, onAction = onAction, onOpenSource = onOpenSource)
             }
 
             Text(
@@ -261,6 +266,7 @@ private fun QaBackIconButton(onClick: () -> Unit) {
 
 @Composable
 private fun KnowledgeQaContent(
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)?,
     state: KnowledgeQaUiState,
     onAction: (KnowledgeQaUiAction) -> Unit
 ) {
@@ -326,13 +332,14 @@ private fun KnowledgeQaContent(
             QaPreviewBlock(
                 preview = preview,
                 evidence = state.previewEvidence,
+                onOpenSource = onOpenSource,
                 sending = state.sending,
                 onAction = onAction
             )
         }
 
         state.answer?.let { answer ->
-            QaAnswerBlock(answer = answer)
+            QaAnswerBlock(answer = answer, onOpenSource = onOpenSource)
         }
     }
 }
@@ -419,9 +426,9 @@ private fun CourseSelector(
         )
         state.courses.forEach { course ->
             XPeachFilterPill(
-                label = course.name,
-                selected = state.selectedCourseId == course.id,
-                onClick = { onAction(KnowledgeQaUiAction.CourseSelected(course.id)) },
+                label = course.label,
+                selected = state.selectedCourseId == course.id && state.selectedTermId == course.termId,
+                onClick = { onAction(KnowledgeQaUiAction.CourseSelected(course.id, course.termId)) },
                 modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
             )
         }
@@ -434,7 +441,8 @@ internal fun QaPreviewBlock(
     preview: KnowledgeQaPreviewUi,
     evidence: List<KnowledgeQaEvidenceUi>,
     sending: Boolean,
-    onAction: (KnowledgeQaUiAction) -> Unit
+    onAction: (KnowledgeQaUiAction) -> Unit,
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null
 ) {
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
@@ -495,7 +503,13 @@ internal fun QaPreviewBlock(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
-                evidence.forEach { item -> EvidenceSummaryRow(item = item) }
+                evidence.forEach { item ->
+                    EvidenceSummaryRow(item = item)
+                    if (onOpenSource != null) {
+                        CampusTextButton(label = "核对原文 · " + item.locationLabel, enabled = !sending,
+                            onClick = { onOpenSource(item) })
+                    }
+                }
             }
 
             Text(
@@ -623,7 +637,7 @@ private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
+internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null) {
     var openedSource by remember(answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     val sources = answer.evidence.associateBy { it.id }
     val isDark = XPeachTheme.isDark
@@ -719,7 +733,7 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
                                     detailHint = stringResource(R.string.cis_knowledge_qa_quote_detail_hint)
                                 )
                                 ProvenanceBadge(
-                                    kind = ProvenanceBadgeKind.OFFICIAL,
+                                    kind = ProvenanceBadgeKind.USER_REPORTED,
                                     compact = true,
                                     customLabel = stringResource(R.string.cis_knowledge_qa_quote_citation_badge)
                                 )
@@ -752,7 +766,7 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
                                     source.title,
                                     source.locationLabel
                                 ),
-                                onClick = { openedSource = source }
+                                onClick = { if (onOpenSource == null) openedSource = source else onOpenSource(source) }
                             )
                         }
                     }

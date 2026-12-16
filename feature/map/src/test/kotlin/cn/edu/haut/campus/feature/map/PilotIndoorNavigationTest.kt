@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.location.GisIndoorRoom
 import cn.edu.haut.campus.core.location.GisIndoorRoomCategory
 import cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind
 import cn.edu.haut.campus.feature.map.ui.indoor.PilotIndoorNavigation
+import cn.edu.haut.campus.feature.map.ui.indoor.PilotRouteOptions
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -48,6 +49,45 @@ class PilotIndoorNavigationTest {
         assertEquals("haut/lianhuajie/building/b_t5", graph.buildingRef)
         assertEquals(5, graph.levels.size)
         assertEquals(2, graph.entrances().size)
+    }
+
+    @Test
+    fun sameCoordinatesNeverOverrideFloorBuildingOrConflictingDoorplate() = runBlocking {
+        val graph = requireNotNull(PilotIndoorNavigation.load(context).graph)
+        val node = graph.roomNodes().single { it.title == "5501" }
+        val room = GisIndoorRoom(
+            "trial", "5501", "教室", GisIndoorRoomCategory.CLASSROOM, 4, "5F",
+            "1067001020", node.latitude, node.longitude, emptyList()
+        )
+        assertEquals(node, PilotIndoorNavigation.resolveRoomNode(graph, room))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(graph, room.copy(levelIndex = 3, floorLabel = "4F")))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(graph, room.copy(parentPolygonId = "other")))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(graph, room.copy(name = "5599")))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(graph, room.copy(name = "")))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(graph, room.copy(centerLat = node.latitude + 0.01)))
+        val duplicate = graph.copy(nodes = graph.nodes + node.copy(id = "node/room/duplicate"))
+        assertNull(PilotIndoorNavigation.resolveRoomNode(duplicate, room))
+    }
+
+    @Test
+    fun closedEntranceAndUnavailableElevatorsAreExcludedAndMissingStartNeedsSelection() = runBlocking {
+        val graph = requireNotNull(PilotIndoorNavigation.load(context).graph)
+        val target = graph.roomNodes().single { it.title == "5501" }
+        val south = graph.entrances().single { it.id == "node/entrance/south" }
+        val west = graph.entrances().single { it.id != south.id }
+        val options = PilotRouteOptions(closedEntrances = setOf(south.id), skipElevators = true)
+        assertNull(PilotIndoorNavigation.planRoute(graph, target, null, null, null))
+        assertNull(PilotIndoorNavigation.planRoute(graph, target, "invalid", null, null))
+        assertNull(PilotIndoorNavigation.planRoute(graph, target, south.id, null, null, options = options))
+        val route = requireNotNull(
+            PilotIndoorNavigation.planRoute(graph, target, null, south.latitude, south.longitude, options = options)
+        )
+        assertEquals(west.title, route.entranceTitle)
+        assertTrue(route.steps.none { it.kind == IndoorRouteStepKind.ELEVATOR })
+        assertTrue(route.steps.any { it.kind == IndoorRouteStepKind.STAIRS })
+        assertNull(PilotIndoorNavigation.planRoute(
+            graph, target, west.id, null, null, options = options.copy(skipStairs = true)
+        ))
     }
 
     @Test

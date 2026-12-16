@@ -26,28 +26,9 @@ data class ExtensionUiContribution(
     val errorMessage: String? = null,
     val commands: List<PluginCommandDeclaration> = emptyList(),
     val grantedPermissions: Set<String> = emptySet(),
-    val allowedOrigins: Set<String> = emptySet()
+    val allowedOrigins: Set<String> = emptySet(),
+    val signedArtifactPaths: Set<String>? = null
 )
-
-data class ExtensionSlotPolicy(
-    val slotId: String,
-    val maxItems: Int,
-    val maxNodes: Int,
-    val maxHeightDp: Int
-)
-
-object ExtensionSlotPolicies {
-    val all: Map<String, ExtensionSlotPolicy> = listOf(
-        ExtensionSlotPolicy("home.cards", maxItems = 2, maxNodes = 8, maxHeightDp = 220),
-        ExtensionSlotPolicy("campus.services", maxItems = 4, maxNodes = 6, maxHeightDp = 180),
-        ExtensionSlotPolicy("library.actions", maxItems = 3, maxNodes = 5, maxHeightDp = 160),
-        ExtensionSlotPolicy("parcel.cards", maxItems = 2, maxNodes = 6, maxHeightDp = 180),
-        ExtensionSlotPolicy("parcel.providers", maxItems = 4, maxNodes = 5, maxHeightDp = 160),
-        ExtensionSlotPolicy("settings.entries", maxItems = 3, maxNodes = 4, maxHeightDp = 150)
-    ).associateBy { it.slotId }
-
-    fun policyFor(slotId: String): ExtensionSlotPolicy? = all[slotId]
-}
 
 /**
  * 从 W6-01a 签名安装器加载插件 UI。每次读取都会重复验签与摘要校验；
@@ -105,7 +86,8 @@ class ExtensionUiPackageLoader(
             errorMessage = error,
             commands = baseCommands,
             grantedPermissions = granted,
-            allowedOrigins = origins
+            allowedOrigins = origins,
+            signedArtifactPaths = artifactMap?.keys?.toSet()
         )
 
         val oldVersionStillEffective = installation.status == "ENABLED" || installation.status == "PENDING_PERMISSION_REVIEW"

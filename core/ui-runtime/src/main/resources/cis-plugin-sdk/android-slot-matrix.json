@@ -1,0 +1,21 @@
+{
+  "host_api": 2,
+  "non_display_extensions": ["js", "mjs", "cjs", "ts", "jsx", "tsx", "kt", "kts", "java", "dex", "class", "jar", "wasm"],
+  "commands": ["open_url", "show_data", "open_host_route"],
+  "messages": {
+    "unknown_slot": "此处不支持扩展卡片",
+    "unavailable": "当前卡片没有可用的操作按钮",
+    "missing_render": "请在扩展管理中授予卡片展示权限",
+    "route_denied": "当前页面没有提供这个入口，请从宿主菜单打开",
+    "missing_data": "签名包缺少这项校园数据，请更新扩展",
+    "program_file": "此扩展只提供了程序文件，请更新为包含校园服务说明的数据包"
+  },
+  "slots": [
+    {"id": "home.cards", "max_items": 2, "max_nodes": 8, "max_height_dp": 220, "routes": ["parcel.hub", "library.seats", "library.catalog"]},
+    {"id": "campus.services", "max_items": 4, "max_nodes": 6, "max_height_dp": 180, "routes": []},
+    {"id": "library.actions", "max_items": 3, "max_nodes": 5, "max_height_dp": 160, "routes": ["settings.extensions"], "requires_binding": true},
+    {"id": "parcel.cards", "max_items": 2, "max_nodes": 6, "max_height_dp": 180, "routes": []},
+    {"id": "parcel.providers", "max_items": 4, "max_nodes": 5, "max_height_dp": 160, "routes": []},
+    {"id": "settings.entries", "max_items": 3, "max_nodes": 4, "max_height_dp": 150, "routes": ["settings.extensions", "parcel.hub", "library.seats", "library.catalog", "campus.services"]}
+  ]
+}

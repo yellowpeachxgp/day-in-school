@@ -10,7 +10,6 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.SourceRef
 import cn.edu.haut.campus.core.model.VerificationLevel
-import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.core.textextract.TextExtractionContext
 import cn.edu.haut.campus.core.textextract.TextExtractPort
@@ -27,12 +26,9 @@ import cn.edu.haut.campus.core.vault.SearchHitChannel
 import cn.edu.haut.campus.core.vault.SearchQuery
 import cn.edu.haut.campus.core.vault.SearchTextNormalizer
 import cn.edu.haut.campus.core.vault.VaultBlobStore
-import java.io.BufferedOutputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -92,7 +88,7 @@ class VaultKnowledgeRepository internal constructor(
         extraction: PreparedExtraction?,
         contentSha256: String
     ): CourseMaterial {
-        val materialId = stableMaterialId(
+        val previousId = stableMaterialId(
             listOf(
                 scope.schoolId.value,
                 scope.accountId.value,
@@ -103,7 +99,15 @@ class VaultKnowledgeRepository internal constructor(
                 contentSha256
             ).joinToString("|")
         )
+        // 旧版未编码学期。原学期继续使用旧键，其他学期不得覆盖旧版的原件或截止事件。
+        val term = request.course.termId
+        val materialId = if (getMaterial(scope, previousId)?.course?.termId == term) {
+            previousId
+        } else {
+            stableMaterialId("course-term-v2|$previousId|$term")
+        }
         val existing = getMaterial(scope, materialId)
+        require(existing == null || existing.course.termId == term)
         val now = clock()
         val eventId = request.assignmentDueAt?.let { assignmentEventId(materialId) }
         val ref = EntityRef(EntityType.COURSE_MATERIAL, materialId, scope)
@@ -223,6 +227,25 @@ class VaultKnowledgeRepository internal constructor(
         courseId: String?,
         teachingWeek: Int?,
         limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, null, false)
+
+    override suspend fun searchWithinCourse(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String,
+        termId: String?,
+        teachingWeek: Int?,
+        limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, termId, true)
+
+    private suspend fun search(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String?,
+        teachingWeek: Int?,
+        limit: Int,
+        termId: String?,
+        exactTerm: Boolean
     ): List<KnowledgeSearchHit> {
         requireScope(scope)
         require(limit in 1..50) { "知识搜索 limit 必须在 1..50" }
@@ -238,6 +261,7 @@ class VaultKnowledgeRepository internal constructor(
                 text = text,
                 types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE),
                 facetEquals = facetFilters,
+                termId = termId,
                 limit = (limit * 4).coerceAtMost(100)
             )
         )
@@ -246,6 +270,7 @@ class VaultKnowledgeRepository internal constructor(
             val materialId = hit.document.facets["materialId"] ?: continue
             val material = getMaterial(scope, materialId) ?: continue
             if (courseId != null && material.course.courseId != courseId) continue
+            if (exactTerm && material.course.termId != termId) continue
             if (teachingWeek != null && material.course.teachingWeek != teachingWeek) continue
             val indexedPageIndex = hit.document.facets["pageIndex"]?.toIntOrNull()
                 ?.takeIf { hit.document.type == EntityType.COURSE_MATERIAL_PAGE }
@@ -358,6 +383,7 @@ class VaultKnowledgeRepository internal constructor(
             actorDetail = "knowledge-review-task-upsert",
             writeGroupId = writeGroupId
         ) {
+            check(reviewDocuments.readDocument(task.id) == existingDocument) { "复习任务已变更，请刷新再试" }
             reviewDocuments.writeDocument(task.id, encodeReviewTaskDocument(task))
             reconcileReviewSchedule(existing, task, actor, writeGroupId)
             task
@@ -380,42 +406,37 @@ class VaultKnowledgeRepository internal constructor(
     ): KnowledgeExportSummary {
         requireScope(scope)
         val materials = listMaterials(scope, courseId).filter { teachingWeeks.isEmpty() || it.course.teachingWeek in teachingWeeks }
-        var fileCount = 0
-        ZipOutputStream(BufferedOutputStream(output)).use { zip ->
-            val manifest = jsonObjectOf(
-                "format" to JsonValue.Str(EXPORT_FORMAT),
-                "exportedAt" to JsonValue.Str(clock().toString()),
-                "courseId" to JsonValue.Str(courseId),
-                "teachingWeeks" to JsonValue.Arr(teachingWeeks.sorted().map { JsonValue.Num(it.toString()) }),
-                "materials" to JsonValue.Arr(materials.map(::encodeCourseMaterialDocument))
-            )
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(canonicalJson(manifest).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            materials.forEach { material ->
-                val content = blobStore.get(material.contentBlobId, scope)
-                    ?: throw IllegalStateException("导出中止：资料原文 blob 缺失: " + material.id)
-                zip.putNextEntry(ZipEntry("materials/" + material.id + "/" + safeExportFileName(material.fileName, "material.bin")))
-                zip.write(content.content())
-                zip.closeEntry()
-                fileCount++
-                material.extraction?.let { extraction ->
-                    val extracted = blobStore.get(extraction.blobId, scope)
-                        ?: throw IllegalStateException("导出中止：抽取 payload blob 缺失: " + material.id)
-                    zip.putNextEntry(ZipEntry("extractions/" + material.id + ".json"))
-                    zip.write(extracted.content())
-                    zip.closeEntry()
-                    fileCount++
-                }
-            }
-        }
-        return KnowledgeExportSummary(
-            format = EXPORT_FORMAT,
-            materialCount = materials.size,
-            fileCount = fileCount,
-            courseId = courseId
-        )
+        return preparePackage(courseId, teachingWeeks, materials).writeTo { output }
     }
+
+    override suspend fun exportTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        output: OutputStream
+    ): KnowledgeExportSummary = prepareTermPackage(scope, course).writeTo { output }
+
+    override suspend fun prepareTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        materialIds: Set<String>?
+    ): CoursePackageExport {
+        val selected = materialIds?.toSet()
+        val materials = listMaterials(scope, course.courseId).filter {
+            it.course.termId == course.termId && (selected == null || it.id in selected)
+        }
+        require(selected == null || materials.size == selected.size) { "资料已变化，请重新选择" }
+        return preparePackage(course.courseId, emptySet(), materials)
+    }
+
+    private suspend fun preparePackage(
+        courseId: String,
+        teachingWeeks: Set<Int>,
+        materials: List<CourseMaterial>
+    ): CoursePackageExport = prepareCoursePackage(
+        scope, courseId, teachingWeeks, materials, clock(),
+        lookup = { blobStore.getRef(it, scope) },
+        read = { ref -> checkNotNull(blobStore.get(ref.blobId, scope)).content() }
+    )
 
     private suspend fun reconcileDeadline(oldMaterial: CourseMaterial?, material: CourseMaterial, actor: Actor, writeGroupId: String) {
         val assignment = material.assignment

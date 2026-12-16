@@ -94,8 +94,11 @@ import cn.edu.haut.campus.core.location.GisIndoorRoom
 import cn.edu.haut.campus.core.location.GisIndoorRoomCategory
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.feature.map.R
-import cn.edu.haut.campus.feature.map.state.rememberIndoorMapInteractionState
 import cn.edu.haut.campus.feature.map.ui.components.MapHudControlButton
+import cn.edu.haut.campus.feature.map.state.IndoorJourney
+import cn.edu.haut.campus.feature.map.state.MapFloorRequest
+import cn.edu.haut.campus.feature.map.state.MapUiAction
+import cn.edu.haut.campus.feature.map.state.rememberIndoorMapInteractionState
 
 /**
  * 二级独立室内平面地图页（Dedicated Secondary Indoor Floor Plan Viewer）。
@@ -119,10 +122,11 @@ internal fun BuildingIndoorMapDialog(
     outdoorStartLabel: String?,
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
-    onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
+    onConfirmRoomForOutdoorRoute: (MapUiAction.ConfirmIndoorRoomForOutdoorRoute) -> Unit,
     onDismiss: () -> Unit,
     pilotLoadOverride: PilotIndoorGraphLoad? = null,
     pilotRouteOverride: PilotRoutePresentation? = null,
+    confirmedJourney: IndoorJourney? = null,
     stateOverride: CampusViewState? = null
 ) {
     BackHandler(onBack = onDismiss)
@@ -149,6 +153,7 @@ internal fun BuildingIndoorMapDialog(
             onDismiss = onDismiss,
             pilotLoadOverride = pilotLoadOverride,
             pilotRouteOverride = pilotRouteOverride,
+            confirmedJourney = confirmedJourney,
             stateOverride = stateOverride
         )
     }
@@ -171,11 +176,12 @@ internal fun BuildingIndoorMapContent(
     outdoorStartLabel: String?,
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
-    onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
+    onConfirmRoomForOutdoorRoute: (MapUiAction.ConfirmIndoorRoomForOutdoorRoute) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     pilotLoadOverride: PilotIndoorGraphLoad? = null,
     pilotRouteOverride: PilotRoutePresentation? = null,
+    confirmedJourney: IndoorJourney? = null,
     stateOverride: CampusViewState? = null
 ) {
     val interaction = rememberIndoorMapInteractionState(
@@ -188,7 +194,7 @@ internal fun BuildingIndoorMapContent(
     )
 
     val defaultOutdoorStart = stringResource(R.string.cis_indoor_default_outdoor_start)
-    val pilotSupported = remember(building.id, pilotLoadOverride) {
+    val pilotSupported = remember(building.id, building.campusId, pilotLoadOverride) {
         pilotLoadOverride != null || PilotIndoorNavigation.supports(building)
     }
     val context = LocalContext.current
@@ -206,11 +212,19 @@ internal fun BuildingIndoorMapContent(
         }
     }
     val pilotLoad by pilotLoadState
-    var manualStartNodeId by remember(building.id) { mutableStateOf<String?>(null) }
-    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom) {
+    var manualStartNodeId by remember(building.id, footprint.featureId) {
+        mutableStateOf(confirmedJourney?.entrance?.id)
+    }
+    var options by remember(building.id, footprint.featureId) {
+        mutableStateOf(confirmedJourney?.options ?: PilotRouteOptions())
+    }
+    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom, floorPlan, selectedFloorIndex, footprint.featureId) {
         val graph = pilotLoad.graph
         val room = selectedRoom
-        if (graph != null && room != null) {
+        if (graph != null && room != null && room.levelIndex == selectedFloorIndex &&
+            floorPlan != null && floorPlan.buildingFeatureId == footprint.featureId &&
+            floorPlan.levelIndex == selectedFloorIndex && room in floorPlan.rooms
+        ) {
             PilotIndoorNavigation.resolveRoomNode(graph, room)
         } else {
             null
@@ -222,6 +236,7 @@ internal fun BuildingIndoorMapContent(
     val pilotRoute = pilotRouteOverride ?: remember(
         pilotLoad.graph,
         pilotTargetNode,
+        options,
         manualStartNodeId,
         outdoorLatitude,
         outdoorLongitude,
@@ -237,11 +252,26 @@ internal fun BuildingIndoorMapContent(
                 manualStartNodeId = manualStartNodeId,
                 outdoorLatitude = outdoorLatitude,
                 outdoorLongitude = outdoorLongitude,
-                outdoorStartLabel = outdoorStartLabel ?: defaultOutdoorStart
+                outdoorStartLabel = outdoorStartLabel ?: defaultOutdoorStart,
+                options = options
             )
         } else {
             null
         }
+    }
+
+    val journey = remember(
+        pilotLoad.graph, footprint.featureId, selectedRoom, floorPlan, selectedFloorIndex,
+        manualStartNodeId, options, outdoorLatitude, outdoorLongitude, pilotRoute?.entranceId
+    ) {
+        val graph = pilotLoad.graph
+        if (graph != null && selectedRoom != null && floorPlan != null &&
+            floorPlan.buildingFeatureId == footprint.featureId && floorPlan.levelIndex == selectedFloorIndex &&
+            selectedRoom in floorPlan.rooms
+        ) IndoorJourney.prepare(
+            graph, MapFloorRequest(footprint.featureId, selectedFloorIndex), selectedRoom, options,
+            manualStartNodeId ?: pilotRoute?.entranceId, outdoorLatitude, outdoorLongitude
+        ) else null
     }
 
     val currentFloorRooms = remember(floorPlan, interaction.selectedCategoryFilter, interaction.searchQuery) {
@@ -345,7 +375,10 @@ internal fun BuildingIndoorMapContent(
                 isLargeFont = isLargeFont,
                 showSearchAndFilters = !isFullBodyState,
                 bannerState = bannerState,
-                onSearchQueryChange = { interaction.searchQuery = it },
+                onSearchQueryChange = {
+                    interaction.searchQuery = it
+                    onSelectRoom(null)
+                },
                 onSelectCategoryFilter = { interaction.selectedCategoryFilter = it },
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxWidth()
@@ -432,6 +465,13 @@ internal fun BuildingIndoorMapContent(
                     pilotTargetNode = pilotTargetNode,
                     pilotManualStartNode = pilotManualStartNode,
                     pilotRoute = pilotRoute,
+                    options = options,
+                    journey = journey,
+                    onOptionsChanged = {
+                        options = it
+                        if (manualStartNodeId?.let(it.closedEntrances::contains) == true) manualStartNodeId = null
+                    },
+                    needsStart = manualStartNodeId == null && (outdoorLatitude == null || outdoorLongitude == null),
                     isLargeFont = isLargeFont,
                     maxDrawerHeight = screenMaxHeight * if (isLargeFont) 0.42f else 0.36f,
                     onSelectRoom = onSelectRoom,
@@ -906,10 +946,14 @@ private fun IndoorBottomRoomDrawer(
     pilotTargetNode: cn.edu.haut.campus.core.campusgraph.IndoorGraphNode?,
     pilotManualStartNode: cn.edu.haut.campus.core.campusgraph.IndoorGraphNode?,
     pilotRoute: PilotRoutePresentation?,
+    options: PilotRouteOptions,
+    journey: IndoorJourney?,
+    onOptionsChanged: (PilotRouteOptions) -> Unit,
+    needsStart: Boolean,
     isLargeFont: Boolean,
     maxDrawerHeight: androidx.compose.ui.unit.Dp,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
-    onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
+    onConfirmRoomForOutdoorRoute: (MapUiAction.ConfirmIndoorRoomForOutdoorRoute) -> Unit,
     onDismiss: () -> Unit,
     onUseOutdoorStart: () -> Unit,
     onUseEntranceStart: (String) -> Unit,
@@ -978,12 +1022,19 @@ private fun IndoorBottomRoomDrawer(
                             )
                         }
                     }
+                    val entranceOnly = pilotSupported && journey != null && journey.leg == null
                     val goHereButton: @Composable (Modifier) -> Unit = { btnModifier ->
                         CampusPrimaryButton(
-                            label = stringResource(R.string.cis_indoor_action_go_here),
+                            label = if (entranceOnly) "仅到入口" else stringResource(R.string.cis_indoor_action_go_here),
                             leadingIcon = Icons.Default.Navigation,
-                            contentDescription = stringResource(R.string.cis_indoor_a11y_go_here, selectedRoom.name),
-                            onClick = { onConfirmRoomForOutdoorRoute(selectedRoom) },
+                            contentDescription = if (entranceOnly) "仅到" + journey?.entranceName
+                                else stringResource(R.string.cis_indoor_a11y_go_here, selectedRoom.name),
+                            enabled = !isLoadingFloorPlan && (!pilotSupported || journey != null),
+                            onClick = {
+                                onConfirmRoomForOutdoorRoute(
+                                    MapUiAction.ConfirmIndoorRoomForOutdoorRoute(selectedRoom, journey)
+                                )
+                            },
                             modifier = btnModifier.testTag("indoor_confirm_room_btn")
                         )
                     }
@@ -1055,12 +1106,24 @@ private fun IndoorBottomRoomDrawer(
                 }
 
                 if (pilotSupported) {
+                    if (selectedRoom != null && !pilotLoad.loading && !isLoadingFloorPlan &&
+                        (pilotRoute == null || pilotManualStartNode != null)) {
+                        if (journey == null) Text(
+                            "没有可衔接的室外入口。请确认开放入口，或先选取可用入口作为起点。室内手动起点仅用于室内试算。",
+                            modifier = Modifier.testTag("pilot_no_entrance")
+                        ) else if (journey.leg == null) Text(
+                            journey.guidance, modifier = Modifier.testTag("pilot_entrance_only")
+                        )
+                    }
                     PilotIndoorRouteSection(
                         load = pilotLoad,
                         selectedRoom = selectedRoom,
                         targetNode = pilotTargetNode,
                         manualStartNode = pilotManualStartNode,
                         route = pilotRoute,
+                        options = options,
+                        onOptionsChanged = onOptionsChanged,
+                        needsStart = needsStart,
                         onUseOutdoorStart = onUseOutdoorStart,
                         onUseEntranceStart = onUseEntranceStart,
                         onSetSelectedRoomAsStart = onSetSelectedRoomAsStart

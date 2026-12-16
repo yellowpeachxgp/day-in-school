@@ -223,7 +223,8 @@ internal object MapPreviewFixtures {
     )
 
     fun baseState(): MapUiState = MapUiState(
-        dayReplayActive = false,
+        tripMode = null,
+        dayReplayEnabled = false,
         activeSchool = SchoolDirectory.hautProfile(),
         preferences = AppPreferencesState(),
         mapProviderAvailable = true,
@@ -284,6 +285,7 @@ internal object MapPreviewFixtures {
     )
 
     val content = baseState()
+    val replayEnabled = content.copy(dayReplayEnabled = true)
     val needsLocationPermission = baseState().copy(
         isFullScreenMap = true,
         hasLocationPermission = false,

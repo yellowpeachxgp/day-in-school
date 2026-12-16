@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.feature.knowledge.state.CourseBlockUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseDeadlineUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseMaterialCardUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseReviewTaskUi
@@ -53,6 +54,7 @@ object CourseSpacePreviewFixtures {
             title = "第五章课件",
             snippet = "矩阵可对角化的判定：存在 n 个线性无关的特征向量。",
             locationLabel = "第 3 页",
+            pageIndex = 2, lineIndex = 4,
             needsConfirmation = true
         ),
         CourseSearchHitUi(
@@ -78,7 +80,12 @@ object CourseSpacePreviewFixtures {
             title = "复习特征值与特征向量",
             stateLabel = "待做",
             dueLabel = "3 月 11 日前",
-            estimatedLabel = "约 90 分钟"
+            estimatedLabel = "约 90 分钟",
+            pending = true, mastery = 45,
+            blocks = listOf(
+                CourseBlockUi("past", "3 月 8 日 18:00 至 18:30 · 漏做", true),
+                CourseBlockUi("next", "3 月 9 日 18:00 至 18:30 · 待复习", true)
+            )
         ),
         CourseReviewTaskUi(
             id = "review-2",

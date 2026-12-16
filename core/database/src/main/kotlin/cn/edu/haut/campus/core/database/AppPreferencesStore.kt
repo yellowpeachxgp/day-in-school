@@ -1,11 +1,13 @@
 package cn.edu.haut.campus.core.database
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.domain.ReminderRevision
 import cn.edu.haut.campus.core.model.AcademicTermResolver
+import cn.edu.haut.campus.core.model.CampusMomentsSnapshot
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.PresetMirrorNode
@@ -23,6 +25,22 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** 展示和事务内局部更新使用相同的账号投影，收藏与归属从各自的偏好键读取。 */
+internal fun Preferences.readMomentsSnapshot(): CampusMomentsSnapshot {
+    val raw = CampusCloudOidcHelper.parseMomentsSnapshotJsonString(this[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON])
+        ?: CampusMomentsSnapshot()
+    if (this[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN].isNullOrBlank()) {
+        return CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(raw)
+    }
+    return raw.copy(
+        favoritePostIds = decodeCsvSet(this[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS]),
+        favoriteBookIds = decodeCsvSet(this[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS]),
+        myPostIds = decodeCsvSet(this[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS]),
+        myBookIds = decodeCsvSet(this[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS]),
+        myTagCodes = decodeCsvSet(this[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES])
+    )
+}
 
 /**
  * 应用偏好、主题/壁纸、首页卡片、网络代理、提醒外的功能开关、餐饮评价、
@@ -188,24 +206,7 @@ internal class AppPreferencesStore(
             canteenDishReviews = cn.edu.haut.campus.core.domain.CanteenDishReviewCodec.decodeList(
                 prefs[CampusRepositoryPrefKeys.CANTEEN_DISH_REVIEWS]
             ),
-            campusMomentsSnapshot = run {
-                val rawSnap = CampusCloudOidcHelper.parseMomentsSnapshotJsonString(
-                    prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON]
-                ) ?: cn.edu.haut.campus.core.model.CampusMomentsSnapshot()
-                val hasCloudSessionToken = !prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN].isNullOrBlank()
-                val baseSnap = if (hasCloudSessionToken) {
-                    rawSnap
-                } else {
-                    CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(rawSnap)
-                }
-                baseSnap.copy(
-                    favoritePostIds = if (hasCloudSessionToken) decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS]) else emptySet(),
-                    favoriteBookIds = if (hasCloudSessionToken) decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS]) else emptySet(),
-                    myPostIds = if (hasCloudSessionToken) decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS]) else emptySet(),
-                    myBookIds = if (hasCloudSessionToken) decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS]) else emptySet(),
-                    myTagCodes = if (hasCloudSessionToken) decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES]) else emptySet()
-                )
-            },
+            campusMomentsSnapshot = prefs.readMomentsSnapshot(),
             selectedFocusMinutes = (prefs[CampusRepositoryPrefKeys.SELECTED_FOCUS_MINUTES] ?: 25).coerceIn(1, 180),
             networkProxyConfig = extractNetworkProxyConfig(prefs),
             selectedCampusId = prefs[CampusRepositoryPrefKeys.SELECTED_CAMPUS_ID] ?: "auto",

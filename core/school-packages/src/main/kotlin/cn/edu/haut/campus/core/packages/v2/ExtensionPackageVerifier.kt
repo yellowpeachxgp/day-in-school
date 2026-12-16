@@ -55,6 +55,13 @@ object ExtensionPackageVerifier {
         artifactMap: Map<String, ByteArray>,
         keys: PublisherKeyRegistry,
         currentHostApi: Int = 2
+    ): VerifiedExtensionPackage = verifyWith(manifestBytes, artifactMap, currentHostApi) { id, _ -> keys.keyFor(id) }
+
+    internal fun verifyWith(
+        manifestBytes: ByteArray,
+        artifactMap: Map<String, ByteArray>,
+        currentHostApi: Int,
+        resolveKey: (publisherId: String, pluginId: String) -> ByteArray?
     ): VerifiedExtensionPackage {
         val manifestText = String(manifestBytes, StandardCharsets.UTF_8)
         val manifest = try {
@@ -67,7 +74,7 @@ object ExtensionPackageVerifier {
         val signature = manifest.signature
             ?: throw PackageException(PackageError.SIGNATURE_MISSING, "dis-extension/v2 清单缺少 Ed25519 签名")
         val publisherId = signature.keyId
-        val publicKey = keys.keyFor(publisherId)
+        val publicKey = resolveKey(publisherId, manifest.pluginId)
             ?: throw PackageException(
                 PackageError.SIGNATURE_UNTRUSTED_PUBLISHER,
                 "插件发布者不在信任清单：" + publisherId

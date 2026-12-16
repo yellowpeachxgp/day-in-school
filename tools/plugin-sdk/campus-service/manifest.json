@@ -1,0 +1,23 @@
+{
+  "schema_version": "dis-extension/v2",
+  "plugin_id": "org.example.campus-help",
+  "name": "校园借阅指南（模拟）",
+  "version": "1.0.0",
+  "min_host_api": 2,
+  "max_host_api": 2,
+  "permissions": ["ui.slot.render"],
+  "allowed_origins": [],
+  "ui_slots": [
+    {"slot_id": "campus.services", "card_id": "campus-help", "title": "图书馆咨询台（模拟）", "subtitle": "查看开放时段与借阅步骤", "action_command": "ping"},
+    {"slot_id": "home.cards", "card_id": "home-help", "title": "借阅下一步（模拟）", "subtitle": "在馆藏页面自行查询书名", "action_command": "catalog"}
+  ],
+  "commands": [
+    {"name": "ping", "description": "查看模拟校区借阅指南", "required_permission": "ui.slot.render", "type": "show_data", "artifact_path": "assets/service.txt"},
+    {"name": "catalog", "description": "进入宿主馆藏查询", "required_permission": "ui.slot.render", "type": "open_host_route", "route": "library.catalog"}
+  ],
+  "entry_artifacts": [
+    {"path": "assets/service.txt"},
+    {"path": "cards/campus-help.json"},
+    {"path": "cards/home-help.json"}
+  ]
+}

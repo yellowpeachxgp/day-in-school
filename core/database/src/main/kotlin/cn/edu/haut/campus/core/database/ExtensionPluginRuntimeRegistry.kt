@@ -27,7 +27,8 @@ object ExtensionPluginRuntimeRegistry {
         return installers.getOrPut(key) {
             ExtensionPluginInstaller(
                 store = ExtensionPluginFileStore(root.toPath()),
-                keys = ExtensionPublisherTrustRoots.officialExamplesRegistry()
+                keys = ExtensionPublisherTrustRoots.officialExamplesRegistry(),
+                directoryIssuers = ExtensionPublisherTrustRoots.directoryIssuers()
             )
         }
     }
