@@ -94,7 +94,7 @@ fun OnboardingAcademicDataSetupStep(
     onDismissSyncStatus: () -> Unit,
     onTriggerAcademicSync: (studentId: String, passwordPlain: String, xnm: String, xqm: String) -> Unit,
     onOpenAdvancedImporter: () -> Unit,
-    onLoadDemoSeedData: () -> Unit,
+    onPreviewDemo: () -> Unit,
     onSkipToHome: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
@@ -365,7 +365,7 @@ fun OnboardingAcademicDataSetupStep(
                 if (isHautSchool) {
                     CampusOutlinedButton(
                         label = stringResource(R.string.cis_onboarding_other_import_demo_action),
-                        onClick = onLoadDemoSeedData,
+                        onClick = onPreviewDemo,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -382,7 +382,7 @@ fun OnboardingAcademicDataSetupStep(
                 )
                 CampusOutlinedButton(
                     label = stringResource(R.string.cis_onboarding_other_import_demo_action),
-                    onClick = onLoadDemoSeedData,
+                    onClick = onPreviewDemo,
                     modifier = Modifier.weight(1f)
                 )
             }

@@ -27,7 +27,10 @@ import javax.crypto.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class CloudSessionUpgradeTest {
-    companion object { val keys = mutableMapOf<String, Key>() }
+    companion object {
+        val keys = mutableMapOf<String, Key>()
+        var retainedAlias: String? = null
+    }
     class TestKeyStore : KeyStoreSpi() {
         override fun engineGetKey(alias: String, password: CharArray?) = keys[alias]
         override fun engineGetCertificateChain(alias: String): Array<Certificate>? = null
@@ -36,7 +39,7 @@ class CloudSessionUpgradeTest {
         override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) { keys[alias] = key }
         override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) { error("不支持字节密钥") }
         override fun engineSetCertificateEntry(alias: String, cert: Certificate) { error("不支持证书写入") }
-        override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
+        override fun engineDeleteEntry(alias: String) { if (alias != retainedAlias) keys.remove(alias) }
         override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
         override fun engineContainsAlias(alias: String) = keys.containsKey(alias)
         override fun engineSize() = keys.size
@@ -70,6 +73,7 @@ class CloudSessionUpgradeTest {
             ((f.get(repo) as CoroutineScope).coroutineContext[Job])?.cancelAndJoin()
         }
         fixtures.forEach { it.close() }
+        retainedAlias = null
         Security.removeProvider(provider.name); keys.clear()
     }
     private suspend fun fixture(legacy: Boolean, tokenOwner: String = owner): RepairTestFixture {
@@ -82,6 +86,28 @@ class CloudSessionUpgradeTest {
         return f
     }
     private fun syncBody() = """{"ok":true,"data":{"auth_version":1,"user":{"cloud_user_id":"$owner","display_name":"迁移测试"},"wallet":{"peach_balance":2.0},"school_bindings":[],"reservation_jobs":[],"orders":[],"parcels":[]}}"""
+    @Test fun wipeVerifiesCloudAliasAndPreservesOtherProfileKeys() = runBlocking {
+        val first = fixture(false)
+        val other = fixture(false)
+        val context = RuntimeEnvironment.getApplication()
+        val firstVault = CloudTokenSecureVault(context, scopeId = first.profile.id)
+        val otherVault = CloudTokenSecureVault(context, scopeId = other.profile.id)
+        val sealed = firstVault.seal("合成当前档案")
+        retainedAlias = keys.keys.single()
+        val otherSealed = otherVault.seal("合成另一档案")
+        first.dataStore.edit { it[at] = sealed }
+        val wiper = first.repository.profileDataWiper
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertEquals(sealed, first.dataStore.data.first()[at])
+        assertEquals(2, keys.size)
+        retainedAlias = null
+        assertTrue(wiper.resumePendingWipe())
+        assertNull(first.dataStore.data.first()[at])
+        assertEquals(1, keys.size)
+        assertEquals("合成另一档案", otherVault.unseal(otherSealed))
+    }
+
     @Test fun `原有档案的旧令牌可安全升级`() = runBlocking { verifyUpgrade(true) }
     @Test fun `后来添加的档案也可通过实际同步入口升级旧格式令牌`() = runBlocking { verifyUpgrade(false) }
     private suspend fun verifyUpgrade(legacy: Boolean) {

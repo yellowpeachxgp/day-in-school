@@ -312,8 +312,8 @@ internal class FileE2eeSyncStateStore(
     }
 
     override suspend fun wipe(): Unit = mutex.withLock {
-        runCatching { stateFile.delete() }
-        runCatching { File(rootDir, "state.json.tmp").delete() }
+        deleteSyncFile(stateFile)
+        deleteSyncFile(File(rootDir, "state.json.tmp"))
     }
 
     fun rootDirectory(): File = rootDir

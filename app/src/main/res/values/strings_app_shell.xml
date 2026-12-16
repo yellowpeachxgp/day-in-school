@@ -148,6 +148,11 @@
     <string name="cis_onboarding_academic_credential_boundary">凭据仅用于向学校教务只读拉取本人课表与成绩，加密存于本机且不上传第三方。</string>
     <string name="cis_onboarding_other_import_title">其他导入方式</string>
     <string name="cis_onboarding_other_import_file_action">网页 / 文件导入</string>
-    <string name="cis_onboarding_other_import_demo_action">加载演示课表</string>
+    <string name="cis_onboarding_other_import_demo_action">预览示例课表</string>
+    <string name="cis_onboarding_demo_title">示例课表 · 第 %1$d 周</string>
+    <string name="cis_onboarding_demo_notice">仅供预览，不会更改你的课表、发送提醒或同步到云端。退出后自动清除示例。</string>
+    <string name="cis_onboarding_demo_class">第 %1$d–%2$d 节　%3$s\n%4$s–%5$s · %6$s</string>
+    <string name="cis_onboarding_demo_exit">退出预览</string>
+    <string name="cis_onboarding_demo_failed">示例课表暂时无法打开，请重试或选择其他导入方式。</string>
     <string name="cis_onboarding_other_import_skip_home">暂不导入，直接进入首页 ›</string>
 </resources>

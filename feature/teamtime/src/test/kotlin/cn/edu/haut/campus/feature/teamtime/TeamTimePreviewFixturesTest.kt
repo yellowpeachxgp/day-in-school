@@ -18,6 +18,19 @@ class TeamTimePreviewFixturesTest {
     }
 
     @Test
+    fun confirmedFixtureCoversEachPersonalScheduleResult() {
+        TeamTimeScheduleState.entries.forEach { status ->
+            val state = TeamTimePreviewFixtures.scheduleStates.getValue(status)
+            val poll = requireNotNull(state.poll)
+            assertEquals(status, state.polls.single().schedule)
+            assertEquals(status, poll.schedule)
+            assertFalse(poll.canVote)
+            assertFalse(poll.canConfirm)
+            assertEquals(status in setOf(TeamTimeScheduleState.PENDING, TeamTimeScheduleState.UNKNOWN), poll.canAddToSchedule)
+        }
+    }
+
+    @Test
     fun contentFixtureShowsAggregateOnlyAndPersonalComparison() {
         val content = TeamTimePreviewFixtures.stateFor(TeamTimeStatus.CONTENT)
         assertTrue(content.candidates.isNotEmpty())

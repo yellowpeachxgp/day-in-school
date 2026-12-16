@@ -83,6 +83,17 @@ class OpportunityAcademicFactsTest {
     }
 
     @Test
+    fun nearThresholdDoesNotRoundIntoEligibility() {
+        val item = itemWithRequirements(listOf(OpportunityRequirement("gpa-3", "绩点达到 3.0", computable = true)))
+        for ((gradePoint, result) in listOf("2.99999" to RequirementSatisfaction.NOT_SATISFIED,
+            "3.0" to RequirementSatisfaction.SATISFIED)) {
+            val row = grade("MATH", academicYear = "2025-2026", gradePoint = gradePoint)
+            val facts = OpportunityAcademicFactComputer.compute(item, listOf(row), null, clock)
+            assertEquals(result, facts.getValue("gpa-3").satisfaction)
+        }
+    }
+
+    @Test
     fun unknownComputableRequirementIdGetsNoComputedFact() {
         val item = itemWithRequirements(listOf(OpportunityRequirement("future-expression", "未来机器规则", computable = true)))
         val facts = OpportunityAcademicFactComputer.compute(

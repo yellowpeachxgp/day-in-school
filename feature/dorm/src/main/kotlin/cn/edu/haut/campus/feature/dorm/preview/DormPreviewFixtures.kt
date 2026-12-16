@@ -185,14 +185,14 @@ object DormPreviewFixtures {
         snapshot = contentSnapshot,
         utilityReminders = utility,
         currentCloudUserId = cloudUser1,
-        ledgerDraft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00"),
+        ledgerDraft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00", equalMemberIds = members.map { it.memberId }),
     )
     private val staleSnapshot = DormSnapshot(
         groups = listOf(group),
         selectedGroupId = groupId,
         staleness = Staleness.STALE,
         cachedAtEpochMillis = 1763700000000L,
-        partialWarnings = listOf("群组元数据来自本地缓存；成员、账本、值日和报修明细不可用"),
+        partialWarnings = listOf("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。"),
     )
     private val emptySnapshot = DormSnapshot(groups = emptyList(), selectedGroupId = null)
     private val empty = DormUiState(
@@ -209,7 +209,6 @@ object DormPreviewFixtures {
         DormScreenStatus.PARTIAL to content.copy(status = DormScreenStatus.PARTIAL, statusDetail = "部分协作列表超过首屏分页，已明确标注为不完整"),
         DormScreenStatus.STALE to content.copy(
             status = DormScreenStatus.STALE,
-            statusDetail = "群组元数据来自本地缓存；协作明细未伪装成新数据",
             snapshot = staleSnapshot,
         ),
         DormScreenStatus.ERROR_RETRYABLE to content.copy(status = DormScreenStatus.ERROR_RETRYABLE, statusDetail = "云端暂时不可用，可重试", statusRetryable = true),
@@ -246,6 +245,22 @@ object DormPreviewFixtures {
             ),
         ),
     )
+
+    val repairUnavailable = content.copy(
+        status = DormScreenStatus.PARTIAL,
+        selectedTab = DormTab.REPAIRS,
+        statusDetail = "报修未能完整加载",
+        snapshot = contentSnapshot.copy(
+            repairs = emptyList(),
+            failedParts = setOf(cn.edu.haut.campus.feature.dorm.DormPart.REPAIRS),
+            partialWarnings = listOf("报修未能完整加载"),
+        ),
+    )
+    val loginReturn = DormUiState(
+        loading = false, status = DormScreenStatus.NEEDS_LOGIN, loginAvailable = true,
+        statusDetail = "请登录校园云，回来后会重新核对宿舍成员身份。",
+    )
+    val monthly = content.copy(zone = java.time.ZoneId.of("Asia/Shanghai"))
 
     /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级预览夹具（纯中文诚实提示）。 */
     val cloudGracefulDegradeUnsupported: DormUiState = content.copy(

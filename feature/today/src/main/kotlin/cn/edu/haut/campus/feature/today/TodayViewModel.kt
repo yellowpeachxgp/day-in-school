@@ -2,6 +2,11 @@ package cn.edu.haut.campus.feature.today
 
 import androidx.lifecycle.ViewModel
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.ParcelSyncStatus
+import cn.edu.haut.campus.core.database.StationPickup
+import cn.edu.haut.campus.core.database.refreshParcels
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationState
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ReminderEventOverride
@@ -18,12 +23,15 @@ import cn.edu.haut.campus.feature.today.state.TodayWriteOperation
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +60,7 @@ class TodayViewModel internal constructor(
     private val expectedProfileId: String = repository.profileId
     private val expectedSessionGeneration: Long? = repository.sessionGeneration
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val refreshingParcels = AtomicBoolean(false)
     private val writeSequence = AtomicLong(0L)
 
     private val _uiState = MutableStateFlow(TodayUiState())
@@ -109,26 +118,34 @@ class TodayViewModel internal constructor(
             TodayUiAction.OpenGrades -> emit(TodayUiEffect.NavigateToGrades)
             TodayUiAction.OpenTimetable -> emit(TodayUiEffect.NavigateToTimetable)
             is TodayUiAction.MarkParcelPickedUp -> launchOperation {
-                repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
+                val result = repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
                 ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
+                if (result.updatedCount > 0) emit(TodayUiEffect.RefreshWidgets)
+                _uiState.update {
+                    it.copy(dynamicSyncBanner = if (result.updatedCount > 0) "已标记取件 1 件，可在快递中心撤销" else "包裹状态已变化，跳过 1 件")
+                }
             }
-            is TodayUiAction.MarkStationParcelsPickedUp -> launchOperation {
-                repository.parcelHubRepository.markAllStationParcelsPickedUp(action.stationName)
-                ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
+            is TodayUiAction.MarkStationParcelsPickedUp -> {
+                // 今日卡片每站最多展示四件。仅转交候选列表，交由快递中心逐件确认。
+                val selection = StationPickup.fromVisible(action.stationName, _uiState.value.parcelItems, limit = 4)
+                repository.parcelHubRepository.requestPickupConfirmation(selection)
+                emit(TodayUiEffect.NavigateToParcelHub)
             }
             TodayUiAction.SyncParcels -> launchOperation {
-                _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
-                runCatching { repository.parcelHubRepository.syncXiaomiExpressPackages() }
-                runCatching { repository.syncOrchestrator.syncWithCampusCloud() }
-                ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
-                _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
+                if (!refreshingParcels.compareAndSet(false, true)) return@launchOperation
+                try {
+                    _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
+                    val results = repository.refreshParcels()
+                    ensureSessionCurrent()
+                    if (results.any { it.status == ParcelSyncStatus.SUCCESS }) emit(TodayUiEffect.RefreshWidgets)
+                    val message = results.joinToString("\n") { it.summary() }
+                    _uiState.update { it.copy(dynamicSyncBanner = message) }
+                } finally {
+                    refreshingParcels.set(false)
+                }
             }
-            is TodayUiAction.StopSeatDelegation -> launchOperation {
-                repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(action.planId)
-            }
+            is TodayUiAction.StopSeatDelegation -> stopSeatDelegation(action.plan)
+            TodayUiAction.DismissSeatStopFeedback -> _uiState.update { it.copy(seatStopFeedback = null) }
             is TodayUiAction.SaveHomeCardLayout -> launchOperation {
                 repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
             }
@@ -280,6 +297,50 @@ class TodayViewModel internal constructor(
                     }
                 }
             )
+        }
+    }
+
+    @Synchronized
+    private fun stopSeatDelegation(plan: LibraryBookingPlanEntity) {
+        if (_uiState.value.stoppingSeatPlanId != null) return
+        val notSent = "停止请求未发出，请核对账号和预约计划"
+        val unknown = "停止结果待查，请到选座页核实，请勿重复提交"
+        if (plan !in _uiState.value.bookingPlans ||
+            plan.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING", "NEEDS_RECONFIRMATION")
+        ) {
+            _uiState.update { it.copy(seatStopFeedback = notSent) }
+            return
+        }
+        _uiState.update { it.copy(stoppingSeatPlanId = plan.id, seatStopFeedback = null) }
+        launchOperation {
+            val feedback = try {
+                val result = repository.libraryBookingExecutionEngine.stopBookingDelegation(plan)
+                val latest = result.plan
+                when (result.state) {
+                    LibraryDelegationState.NOT_SENT -> notSent
+                    LibraryDelegationState.PROCESSING -> "云端任务处理中，请到选座页核实停止结果"
+                    LibraryDelegationState.RESULT_UNKNOWN -> when (latest?.status) {
+                        "CANCEL_RESULT_UNKNOWN" -> "退座结果待查，请到选座页核实"
+                        "CONFIRMED" -> if (latest.externalBookingId?.startsWith("haut_mock_") == true) {
+                            "模拟预约已确认，后续委托是否停止仍待查"
+                        } else "预约已确认，后续委托是否停止仍待查"
+                        else -> unknown
+                    }
+                    LibraryDelegationState.STOPPED -> when {
+                        latest == null || latest.id != plan.id -> unknown
+                        latest.externalBookingId?.startsWith("haut_mock_") == true -> "模拟委托已停止"
+                        latest.status == "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停止，学校已确认预约，未发起退座"
+                        latest.status == "SCHOOL_CANCELLED" -> "已查到原预约的学校退座回执"
+                        latest.status == "CANCELLED" -> "委托已停止，未发起学校退座"
+                        else -> unknown
+                    }
+                }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                unknown
+            }
+            ensureSessionCurrent()
+            _uiState.update { it.copy(stoppingSeatPlanId = null, seatStopFeedback = feedback) }
         }
     }
 

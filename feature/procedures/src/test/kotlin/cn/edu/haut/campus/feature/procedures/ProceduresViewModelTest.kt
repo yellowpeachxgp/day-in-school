@@ -239,6 +239,9 @@ class ProceduresViewModelTest {
 
             assertEquals(source.url, vm.uiState.value.linkOpenFailure?.url)
             assertNull(vm.uiState.value.feedbackDraft)
+            val copy = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+            vm.onAction(ProceduresUiAction.CopySource(item.id, source.url))
+            assertEquals(source.url, (withTimeout(3_000) { copy.await() } as ProceduresUiEffect.CopyText).text)
             vm.onAction(ProceduresUiAction.FeedbackOnLinkFailure)
             val draft = requireNotNull(vm.uiState.value.feedbackDraft)
             assertEquals(ProcedureFeedbackKind.SOURCE_UNAVAILABLE, draft.kind)
@@ -349,9 +352,32 @@ class ProceduresViewModelTest {
         }
     }
 
-    private fun createViewModel(store: InMemoryGuideProgressStore): ProceduresViewModel = ProceduresViewModel(
+    @Test
+    fun unavailableGuideStillShowsLocalMaterialsAndAppointments() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val runner = FlowRunner(store, clock)
+        runner.start(scope, pack, item.id)
+        runner.setMaterialCompleted(scope, pack, item.id, 0, true)
+        runner.setMaterialNote(scope, pack, item.id, 0, "纸质材料")
+        runner.scheduleStep(scope, pack, item.id, "confirm-scope", Instant.parse("2026-12-01T09:00:00Z"))
+        for (catalog in listOf(null, pack.copy(items = emptyList(), itemMetadata = emptyMap()))) {
+            val vm = createViewModel(store, catalog)
+            try {
+                waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+                val state = vm.uiState.value
+                assertTrue(state.items.isEmpty())
+                val history = state.history.single()
+                assertTrue(history.contains("门诊收费票据") && history.contains("纸质材料"))
+                assertTrue(history.contains("09:00") && history.contains("重新确认"))
+            } finally {
+                vm.closeForSessionEnd()
+            }
+        }
+    }
+
+    private fun createViewModel(store: InMemoryGuideProgressStore, catalog: GuidePackage? = pack): ProceduresViewModel = ProceduresViewModel(
         accountScope = scope,
-        guidePackage = pack,
+        guidePackage = catalog,
         flowRunner = FlowRunner(store, clock),
         progressStore = store,
         zone = zone,

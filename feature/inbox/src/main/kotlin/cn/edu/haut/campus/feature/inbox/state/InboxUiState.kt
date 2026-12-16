@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.inbox.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
+import cn.edu.haut.campus.core.inbox.ExtractedTextLine
 import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.vault.StoredBlob
@@ -57,7 +58,8 @@ data class InboxProposalUiModel(
     val applyError: String? = null,
     val confirmation: InboxConfirmation? = null,
     val previewUpdating: Boolean = false,
-    val sourceSpans: List<TextSpan> = emptyList()
+    val sourceSpans: List<TextSpan> = emptyList(),
+    val modelGenerated: Boolean = false
 ) {
     val applicable: Boolean get() = blockingIssues.isEmpty()
     val pending: Boolean get() = statusName == "PENDING"
@@ -65,6 +67,11 @@ data class InboxProposalUiModel(
 
 @Immutable
 data class InboxOriginalUiModel(val blobId: String, val label: String)
+
+/** 仅在本次预览期间展示。使用对象身份校验确认动作，不进入保存状态。 */
+class InboxAiPreviewUi(val host: String, val model: String, val messages: List<String>)
+
+enum class InboxAiProgress { PREPARING, SENDING }
 
 @Immutable
 data class InboxDetailUiModel(
@@ -77,8 +84,18 @@ data class InboxDetailUiModel(
     val proposals: List<InboxProposalUiModel>,
     val loading: Boolean = false,
     val reparseInFlight: Boolean = false,
-    val openOriginal: StoredBlob? = null
-)
+    val openOriginal: StoredBlob? = null,
+    val sourceLines: List<ExtractedTextLine> = emptyList(),
+    val canRetryOriginal: Boolean = false,
+    val retryingOriginal: Boolean = false,
+    val offerAi: Boolean = false,
+    val aiProgress: InboxAiProgress? = null,
+    val aiPreview: InboxAiPreviewUi? = null,
+    val aiFeedback: String? = null
+) {
+    val canPreviewAi: Boolean get() = offerAi && aiProgress == null && aiPreview == null &&
+        !retryingOriginal && !reparseInFlight && proposals.none { it.applying || it.statusName == "APPLIED" }
+}
 
 @Immutable
 data class InboxUiState(
@@ -108,6 +125,11 @@ sealed interface InboxUiAction {
     data class SelectTab(val tab: InboxTab) : InboxUiAction
     data class OpenItem(val itemId: String) : InboxUiAction
     data class OpenOriginal(val blobId: String) : InboxUiAction
+    data object PreviewAi : InboxUiAction
+    data class CancelAi(val preview: InboxAiPreviewUi) : InboxUiAction
+    data class SendAi(val preview: InboxAiPreviewUi) : InboxUiAction
+    data class WithdrawAi(val proposalId: String) : InboxUiAction
+    data object RetryOriginal : InboxUiAction
     data object CloseOriginal : InboxUiAction
     data class UpdateReferenceDateEdit(val text: String) : InboxUiAction
     data object ReparseWithReferenceDate : InboxUiAction

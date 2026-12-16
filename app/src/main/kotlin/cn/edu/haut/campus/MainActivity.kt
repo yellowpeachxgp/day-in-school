@@ -42,15 +42,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
+import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
+import cn.edu.haut.campus.core.database.contentPackIdentityEpoch
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.facility.FacilityDirectory
+import cn.edu.haut.campus.core.model.Building
+import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.ReminderNotificationFactory
@@ -60,10 +67,12 @@ import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import cn.edu.haut.campus.feature.automation.AutomationRoute
 import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.inbox.InboxRoute
 import cn.edu.haut.campus.feature.map.CampusMapScreen
+import cn.edu.haut.campus.feature.map.state.verifiedMapBuildingRef
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
 import cn.edu.haut.campus.feature.search.GlobalSearchRoute
@@ -93,7 +102,9 @@ import cn.edu.haut.campus.ui.campusRootTransitionSpec
 import cn.edu.haut.campus.ui.campusTabTransitionSpec
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import java.io.File
+import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class PrimaryBottomTab(
@@ -126,96 +137,145 @@ class MainActivity : ComponentActivity() {
         pendingAccountIntent = intent?.let(::Intent)?.takeUnless(::consumeCloudCallbackIntent)
         val sessions = AccountSessionCoordinator.getInstance(applicationContext)
 
-        setContent {
-            val sessionState by sessions.states.collectAsState()
-            LaunchedEffect(sessions) {
-                runCatching { sessions.initialize() }
+        setContent { AccountSessionContent(sessions) }
+    }
+
+    @Composable
+    private fun AccountSessionContent(sessions: AccountSessionCoordinator) {
+        val sessionState by sessions.states.collectAsState()
+        LaunchedEffect(sessions) {
+            runCatching { sessions.initialize() }
+        }
+        when (val state = sessionState) {
+            is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
+                ProfileWipeGate(state, sessions)
             }
-            when (val state = sessionState) {
-                is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
-                    val active = state.active
-                    val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
-                    val readyPrefs = prefs
-                    SideEffect {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                    LaunchedEffect(active.profileId, active.generation) {
-                        pendingAccountIntent?.let { pending ->
-                            extractWidgetIntent(pending, active)
-                            pendingAccountIntent = null
-                        }
-                        FocusCoordinator.getInstance(applicationContext).restoreOrCompleteActiveSessionAsync()
-                    }
-                    if (readyPrefs == null) {
-                        HautCampusTheme {
-                            AccountSessionStatusScreen(
-                                message = stringResource(R.string.cis_shell_loading_preferences)
-                            )
-                        }
-                    } else {
-                        HautCampusTheme(
-                            themeMode = readyPrefs.themeMode,
-                            uiDesignStyleKey = readyPrefs.uiDesignStyle,
-                            dynamicColor = readyPrefs.useDynamicColor,
-                            themePaletteKey = readyPrefs.themePaletteKey,
-                            customSeedArgb = readyPrefs.customThemeSeedArgb,
-                            customWallpaperPath = readyPrefs.customWallpaperPath,
-                            wallpaperAlpha = readyPrefs.wallpaperAlpha,
-                            wallpaperBlurDp = readyPrefs.wallpaperBlurDp,
-                            wallpaperCardAlpha = readyPrefs.wallpaperCardAlpha
-                        ) {
-                            HautCampusRootApp(
-                                repository = active.repository,
-                                prefs = readyPrefs,
-                                readySession = state,
-                                sessions = sessions,
-                                onSwitchProfile = { profileId ->
-                                    pendingAccountIntent = null
-                                    deepLinkTab = null
-                                    deepLinkRoomQuery = null
-                                    deepLinkOverlayRoute = null
-                                    cloudBrowserCallback = null
-                                    lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
-                                },
-                                externalTabRequest = deepLinkTab,
-                                externalRoomQuery = deepLinkRoomQuery,
-                                externalOverlayRequest = deepLinkOverlayRoute,
-                                externalCloudBrowserCallback = cloudBrowserCallback,
-                                onConsumeCloudBrowserCallback = { callback ->
-                                    if (cloudBrowserCallback === callback) cloudBrowserCallback = null
-                                },
-                                onConsumeExternalRequest = {
-                                    deepLinkTab = null
-                                    deepLinkRoomQuery = null
-                                    deepLinkOverlayRoute = null
-                                }
-                            )
-                        }
+            else -> {
+                SideEffect {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (state is AccountSessionState.Switching) {
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                        cloudBrowserCallback = null
                     }
                 }
-                else -> {
-                    SideEffect {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        if (state is AccountSessionState.Switching) {
-                            deepLinkTab = null
-                            deepLinkRoomQuery = null
-                            deepLinkOverlayRoute = null
-                            cloudBrowserCallback = null
-                        }
-                    }
-                    HautCampusTheme {
-                        AccountSessionStatusScreen(
-                            message = when (state) {
-                                is AccountSessionState.Failure -> state.message
-                                is AccountSessionState.Switching -> stringResource(R.string.cis_shell_switching_account)
-                                else -> stringResource(R.string.cis_shell_preparing_data)
-                            },
-                            onRetry = if (state is AccountSessionState.Failure) {
-                                { lifecycleScope.launch { runCatching { sessions.initialize() } }; Unit }
-                            } else null
-                        )
-                    }
+                HautCampusTheme {
+                    AccountSessionStatusScreen(
+                        message = when (state) {
+                            is AccountSessionState.Failure -> state.message
+                            is AccountSessionState.Switching -> stringResource(R.string.cis_shell_switching_account)
+                            else -> stringResource(R.string.cis_shell_preparing_data)
+                        },
+                        onRetry = if (state is AccountSessionState.Failure) {
+                            { lifecycleScope.launch { runCatching { sessions.initialize() } }; Unit }
+                        } else null
+                    )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun ProfileWipeGate(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
+        val active = state.active
+        val wipe by active.repository.profileDataWiper.wipeState.collectAsState()
+        // 保留已打开设置页的清除协程，冷启动续清和失败后的重试则只显示恢复页。
+        val mounted = remember(active) { mutableStateOf(false) }
+        val keepSettings = mounted.value && wipe.phase == ProfileDataWipePhase.WIPING
+        if (wipe.allowsAccess || keepSettings) {
+            SideEffect { mounted.value = true }
+            ActiveProfileContent(state, sessions)
+        } else {
+            SideEffect {
+                mounted.value = false
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                pendingAccountIntent = null
+                deepLinkTab = null
+                deepLinkRoomQuery = null
+                deepLinkOverlayRoute = null
+                cloudBrowserCallback = null
+            }
+            HautCampusTheme {
+                ProfileWipeRecoveryScreen(wipe) { generation ->
+                    retryProfileWipe(sessions, active, generation)
+                }
+            }
+        }
+    }
+
+    private fun retryProfileWipe(sessions: AccountSessionCoordinator, active: ActiveSession, generation: Long) {
+        lifecycleScope.launch {
+            val current = (sessions.states.value as? AccountSessionState.Ready)?.active
+            if (current === active) {
+                try {
+                    active.repository.profileDataWiper.retryPendingWipe(generation)
+                } catch (_: IOException) {
+                    // 失败已由擦除器登记，保持本页可重试。
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ActiveProfileContent(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
+        val active = state.active
+        val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
+        val readyPrefs = prefs
+        SideEffect {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        LaunchedEffect(active.profileId, active.generation) {
+            pendingAccountIntent?.let { pending ->
+                extractWidgetIntent(pending, active)
+                pendingAccountIntent = null
+            }
+            FocusCoordinator.getInstance(applicationContext).restoreOrCompleteActiveSessionAsync()
+        }
+        if (readyPrefs == null) {
+            HautCampusTheme {
+                AccountSessionStatusScreen(
+                    message = stringResource(R.string.cis_shell_loading_preferences)
+                )
+            }
+        } else {
+            HautCampusTheme(
+                themeMode = readyPrefs.themeMode,
+                uiDesignStyleKey = readyPrefs.uiDesignStyle,
+                dynamicColor = readyPrefs.useDynamicColor,
+                themePaletteKey = readyPrefs.themePaletteKey,
+                customSeedArgb = readyPrefs.customThemeSeedArgb,
+                customWallpaperPath = readyPrefs.customWallpaperPath,
+                wallpaperAlpha = readyPrefs.wallpaperAlpha,
+                wallpaperBlurDp = readyPrefs.wallpaperBlurDp,
+                wallpaperCardAlpha = readyPrefs.wallpaperCardAlpha
+            ) {
+                HautCampusRootApp(
+                    repository = active.repository,
+                    prefs = readyPrefs,
+                    readySession = state,
+                    sessions = sessions,
+                    onSwitchProfile = { profileId ->
+                        pendingAccountIntent = null
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                        cloudBrowserCallback = null
+                        lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
+                    },
+                    externalTabRequest = deepLinkTab,
+                    externalRoomQuery = deepLinkRoomQuery,
+                    externalOverlayRequest = deepLinkOverlayRoute,
+                    externalCloudBrowserCallback = cloudBrowserCallback,
+                    onConsumeCloudBrowserCallback = { callback ->
+                        if (cloudBrowserCallback === callback) cloudBrowserCallback = null
+                    },
+                    onConsumeExternalRequest = {
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                    }
+                )
             }
         }
     }
@@ -349,6 +409,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+internal fun ProfileWipeRecoveryScreen(wipe: ProfileDataWipeState, retry: (Long) -> Unit) {
+    val busy = wipe.phase == ProfileDataWipePhase.WIPING
+    AccountSessionStatusScreen(
+        message = stringResource(if (busy) R.string.cis_profile_wipe_busy else R.string.cis_profile_wipe_pending),
+        onRetry = if (busy) null else ({ retry(wipe.generation) })
+    )
+}
+
+@Composable
 fun HautCampusRootApp(
     repository: CampusRepository,
     prefs: AppPreferencesState,
@@ -406,8 +475,9 @@ fun HautCampusRootApp(
     var downloadedStartupApkFile by remember { mutableStateOf<File?>(null) }
 
     // 打开应用时若已绑定教务凭据且开启了自动同步，后台自动静默更新最新课表、期初/期中/期末考试与成绩
-    LaunchedEffect(prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
-        if (isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
+    val wipe by repository.profileDataWiper.wipeState.collectAsState()
+    LaunchedEffect(wipe.allowsAccess, prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
+        if (wipe.allowsAccess && isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
             val res = repository.syncOrchestrator.performDynamicAcademicSync(force = false)
             res?.onSuccess {
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
@@ -416,20 +486,22 @@ fun HautCampusRootApp(
     }
 
     // 打开应用时静默双向同步 XPeach 云端快照（🍑 余额、云端抢座、跨端包裹）及已绑定的小米快递取件码
-    LaunchedEffect(repository, prefs.hasCompletedOnboarding) {
-        if (prefs.hasCompletedOnboarding) {
+    LaunchedEffect(repository, wipe.allowsAccess, prefs.hasCompletedOnboarding) {
+        if (wipe.allowsAccess && prefs.hasCompletedOnboarding) {
             runCatching {
                 val xiaomiAccounts = repository.parcelHubRepository.getXiaomiAccounts()
                 if (xiaomiAccounts.any { it.enabled && it.phones.isNotEmpty() }) {
                     repository.parcelHubRepository.syncXiaomiExpressPackages()
                 }
             }
+            if (!repository.profileDataWiper.wipeState.value.allowsAccess) return@LaunchedEffect
             runCatching {
                 repository.campusServicesRepository.refreshCampusCommunityContent()
             }
             runCatching {
                 repository.syncOrchestrator.syncWithCampusCloud()
             }
+            if (!repository.profileDataWiper.wipeState.value.allowsAccess) return@LaunchedEffect
             runCatching {
                 repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }
@@ -458,6 +530,7 @@ fun HautCampusRootApp(
     BackHandler(enabled = overlayScreen != null || searchReturn != null || currentTab != PrimaryBottomTab.TODAY) {
         when {
             overlayScreen == "global_search" -> closeGlobalSearch()
+            overlayScreen == "degree_course_sandbox" -> overlayScreen = "degree"
             overlayScreen != null -> overlayScreen = null
             searchReturn != null -> overlayScreen = "global_search"
             else -> currentTab = PrimaryBottomTab.TODAY
@@ -662,24 +735,58 @@ fun HautCampusRootApp(
                 )
             }
             "facility_radar" -> {
+                val epochs = remember(activeSession) { repository.contentPackIdentityEpoch }
+                val catalogEpoch by epochs.collectAsState(initial = -1L)
+                var pendingMap by remember(activeSession, catalogEpoch) { mutableStateOf<FacilityMapTarget?>(null) }
+                LaunchedEffect(activeSession, catalogEpoch, pendingMap) {
+                    val target = pendingMap ?: return@LaunchedEffect
+                    if (sessions.currentSnapshot() !== activeSession) return@LaunchedEffect
+                    val ref = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            facilityMapReference(activeSession.school, target, repository.timetableRepository.buildingsFlow.first())
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (sessions.currentSnapshot() !== activeSession || overlayScreen != "facility_radar" ||
+                        pendingMap != target
+                    ) return@LaunchedEffect
+                    pendingMap = null
+                    if (ref == null) {
+                        android.widget.Toast.makeText(
+                            context, "未能核对该地点所属的校区和楼宇，请刷新设施目录后重试。", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        mapRoomQuery = ref
+                        searchReturn = null
+                        currentTab = PrimaryBottomTab.CAMPUS
+                        overlayScreen = null
+                    }
+                }
                 FacilityRadarRoute(
                     activeSession = activeSession,
                     onBack = { overlayScreen = null },
-                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" },
+                    onNavigateToMap = if (isHautCampus && catalogEpoch >= 0) {
+                        { target -> pendingMap = target }
+                    } else null
                 )
             }
             "degree" -> {
                 AccountDegreeRoute(
                     activeSession = activeSession,
                     sessions = sessions,
-                    onBack = { overlayScreen = null }
+                    onBack = { overlayScreen = null },
+                    onNavigateToSandbox = { overlayScreen = "degree_course_sandbox" }
                 )
             }
-            "course_sandbox" -> {
+            "course_sandbox", "degree_course_sandbox" -> {
                 CourseSandboxRoute(
                     coordinator = sessions,
                     session = activeSession,
-                    onBack = { overlayScreen = null }
+                    onBack = { overlayScreen = if (routeKey == "degree_course_sandbox") "degree" else null }
                 )
             }
             "xpeach_cloud" -> {
@@ -789,7 +896,8 @@ fun HautCampusRootApp(
                                     overlayScreen = "community"
                                 },
                                 resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0,
-                                onNavigateToDegree = { overlayScreen = "degree" }
+                                onNavigateToDegree = { overlayScreen = "degree" },
+                                onNavigateToSandbox = { overlayScreen = "course_sandbox" }
                             )
                             PrimaryBottomTab.CAMPUS -> CampusMapScreen(
                                 repository = repository,
@@ -990,4 +1098,26 @@ internal fun XPeachBottomDock(
         onSelectTab = onSelectTab,
         modifier = modifier
     )
+}
+
+// 只缓存内置目录中的编号关系，用户安装的包和当前楼宇列表不能跨档案缓存。
+private val radarBuildingBindings by lazy {
+    FacilityDirectory.hautBaseline(LegacyCampusGraphMigration.migrateHautLegacySnapshot())
+        .groupBy { it.placeRef }
+        .mapValues { (_, rows) -> rows.singleOrNull()?.buildingRef }
+}
+
+internal fun facilityMapReference(
+    school: SchoolProfile,
+    target: FacilityMapTarget,
+    buildings: List<Building>
+): String? {
+    if (school.id != SchoolDirectory.HAUT_SCHOOL_ID || target.schoolId != school.id.value) return null
+    val parts = target.placeRef.split('/')
+    if (parts.size != 4 || parts[0] != target.schoolId || parts[1] != target.campusId || parts[3].isBlank()) return null
+    // 已知地点必须与目录中的所属楼宇相同。额外的已验签设施由雷达提供关联，仍须校验地图中的楼宇。
+    if (target.placeRef in radarBuildingBindings) {
+        if (radarBuildingBindings[target.placeRef] != target.buildingRef) return null
+    } else if (parts[2] != "facility") return null
+    return verifiedMapBuildingRef(school, target.campusId, target.buildingRef, buildings)
 }

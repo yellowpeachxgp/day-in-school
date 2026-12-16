@@ -84,7 +84,8 @@ import cn.edu.haut.campus.core.plan.AuditStep
 import cn.edu.haut.campus.core.plan.GroupProgress
 import cn.edu.haut.campus.core.plan.PlanSource
 import cn.edu.haut.campus.core.plan.Provenance
-import cn.edu.haut.campus.core.plan.TrainingPlanImporter
+import cn.edu.haut.campus.core.plan.toPlanningCsv
+import cn.edu.haut.campus.core.designsystem.components.SaveLocalTableButton
 import cn.edu.haut.campus.feature.degree.R
 import cn.edu.haut.campus.feature.degree.state.DegreeStatus
 import cn.edu.haut.campus.feature.degree.state.DegreeUiAction
@@ -133,7 +134,8 @@ fun DegreeScreen(
     state: DegreeUiState,
     onAction: (DegreeUiAction) -> Unit,
     onBack: () -> Unit,
-    stateOverride: CampusViewState? = null
+    stateOverride: CampusViewState? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     val resolvedState = stateOverride ?: state.toCampusViewState(onAction)
     var showSummaryBasisDialog by remember { mutableStateOf(false) }
@@ -183,6 +185,7 @@ fun DegreeScreen(
                 overlayContentOnOffline = true
             ) {
                 ReadyContent(
+                    onNavigateToSandbox = onNavigateToSandbox,
                     state = state,
                     onAction = onAction,
                     onOpenSummaryBasis = { showSummaryBasisDialog = true },
@@ -310,6 +313,7 @@ private fun DegreeNoticeBanner(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadyContent(
+    onNavigateToSandbox: (() -> Unit)?,
     state: DegreeUiState,
     onAction: (DegreeUiAction) -> Unit,
     onOpenSummaryBasis: () -> Unit,
@@ -365,6 +369,19 @@ private fun ReadyContent(
                     activeImport = activeImport,
                     onOpenBasisDialog = onOpenSummaryBasis
                 )
+            }
+
+            item(key = "section:planning") {
+                Column {
+                    SaveLocalTableButton("导出毕业要求与认定依据", "毕业要求.csv") { report.toPlanningCsv() }
+                    if (report.gaps.isNotEmpty()) {
+                        if (onNavigateToSandbox != null) {
+                            CampusTonalButton(label = "带入选课沙盘", onClick = onNavigateToSandbox)
+                        } else {
+                            Text("在课表的选课沙盘中可查看同一方案的缺口并选择教学班。")
+                        }
+                    }
+                }
             }
 
             if (report.trust == Provenance.ESTIMATED) {
@@ -1186,61 +1203,6 @@ private fun GroupBasisDialog(
             CampusPrimaryButton(
                 label = stringResource(R.string.cis_degree_action_close),
                 onClick = onDismiss
-            )
-        }
-    )
-}
-
-@Composable
-private fun ImportDialog(state: DegreeUiState, onAction: (DegreeUiAction) -> Unit) {
-    XPeachAlertDialog(
-        onDismissRequest = { onAction(DegreeUiAction.CloseImportDialog) },
-        title = { Text(stringResource(R.string.cis_degree_import_dialog_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-            ) {
-                Text(
-                    text = "粘贴 univ-training-plan/v1 JSON（以 { 开头）或扁平 CSV 文本。CSV 列：" +
-                        "group_path,kind,required_credits,course_code,course_name,offering,prerequisites。" +
-                        "CSV 硬上限：" + TrainingPlanImporter.CSV_MAX_INPUT_CHARS + " 字符、" +
-                        TrainingPlanImporter.CSV_MAX_ROWS + " 行、路径 " + TrainingPlanImporter.CSV_MAX_GROUP_DEPTH +
-                        " 层；引号字段必须闭合",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = state.importText,
-                    onValueChange = { onAction(DegreeUiAction.ImportTextChanged(it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                    maxLines = 8,
-                    placeholder = { Text(stringResource(R.string.cis_degree_import_dialog_placeholder)) }
-                )
-                state.importError?.let { error ->
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            CampusPrimaryButton(
-                label = stringResource(
-                    if (state.busy) R.string.cis_degree_action_importing else R.string.cis_degree_action_submit_import
-                ),
-                onClick = { onAction(DegreeUiAction.SubmitImport) },
-                enabled = !state.busy
-            )
-        },
-        dismissButton = {
-            CampusTextButton(
-                label = stringResource(R.string.cis_degree_action_cancel),
-                onClick = { onAction(DegreeUiAction.CloseImportDialog) }
             )
         }
     )

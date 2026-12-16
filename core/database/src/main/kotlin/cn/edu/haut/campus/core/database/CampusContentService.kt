@@ -13,6 +13,7 @@ internal class CampusContentService(
     private val runtimePort: CampusServicesRuntimePort
 ) {
     private val preferences = environment.preferences
+        .guardCampusCatalog(environment.accountProfile.schoolId, manualRefresh = true)
     private val schoolId: String get() = environment.accountProfile.schoolId
     private val preferencesFlow get() = runtimePort.preferencesFlow
 
