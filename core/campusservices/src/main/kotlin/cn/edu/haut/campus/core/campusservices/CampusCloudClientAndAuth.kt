@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.model.MomentsTextbookListing
 import cn.edu.haut.campus.core.model.PresetCampusCommunityCatalog
 import cn.edu.haut.campus.core.model.PresetCampusMomentsCatalog
 import cn.edu.haut.campus.core.model.PresetQqChannelItem
+import cn.edu.haut.campus.core.model.visibleAt
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -3055,7 +3056,7 @@ object CampusCloudOidcHelper {
 
             val parcels = parseCloudParcels(parcelsArr)
             val campusContentObj = data.optJSONObject("campus_content")
-            val parsedCampusContent = campusContentObj?.let { parseCampusContentJson(it) }
+            val parsedCampusContent = campusContentObj?.let { readPublishedCatalog(it) }
             val serverReconfirmCount = syncReportObj?.optInt("plans_needing_reconfirmation_count", 0) ?: 0
             val totalReconfirmCount = needsReconfirmationPlans.size + needsReconfirmationBindings.size + serverReconfirmCount
             val syncStatus = when {
@@ -3091,7 +3092,7 @@ object CampusCloudOidcHelper {
                 parcels = parcels,
                 parcelSnapshotComplete = data.optJSONArray("parcels")?.length() == parcels.size,
                 campusContent = parsedCampusContent,
-                campusContentRawJson = campusContentObj?.toString(),
+                campusContentRawJson = campusContentObj?.takeIf { parsedCampusContent != null }?.toString(),
                 authVersion = data.optInt("auth_version", 1).coerceAtLeast(1),
                 syncStatus = syncStatus,
                 syncSummaryMessage = syncSummaryMessage,
@@ -3108,59 +3109,75 @@ object CampusCloudOidcHelper {
      */
     fun fetchPublicCampusContent(
         schoolId: String = "haut",
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL
+        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Pair<CampusCommunityCloudCatalog, String>? {
         return runCatching {
             val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = httpJsonRequest(
-                method = "GET",
-                url = "$cleanBase/api/v1/campus-content?school_id=$schoolId",
-                bodyJson = null,
-                bearerToken = null
-            )
+            val transport = httpTransport ?: ::httpJsonRequest
+            val raw = transport("GET", "$cleanBase/api/v1/campus-content?school_id=$schoolId", null, null, emptyMap())
             val root = JSONObject(raw)
             if (!root.optBoolean("ok", false)) return null
             val data = root.optJSONObject("data") ?: return null
-            val catalog = parseCampusContentJson(data) ?: return null
+            val catalog = readPublishedCatalog(data)?.takeIf { it.schoolId == schoolId } ?: return null
             catalog to data.toString()
         }.getOrNull()
     }
 
-    fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? {
+    internal fun readPublishedCatalog(data: JSONObject): CampusCommunityCloudCatalog? =
+        data.readCompleteCatalog(::parseCampusContentJson)
+
+    fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? =
+        campusContentObject(rawJson)?.let(::parseCampusContentJson)
+
+    private fun campusContentObject(rawJson: String?): JSONObject? {
         if (rawJson.isNullOrBlank()) return null
-        return runCatching {
-            parseCampusContentJson(JSONObject(rawJson))
-        }.getOrNull()
+        return runCatching { JSONObject(rawJson) }.getOrNull()
     }
 
-    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? {
+    /** 离线缓存只保留实际收到的条目和原始时段。残缺的旧快照仍可读取已有社团。 */
+    fun decodeCampusContentSource(rawJson: String?): CampusCommunityCloudCatalog? =
+        campusContentObject(rawJson)?.let { decodeCampusContent(it, useLegacyLists = false) }?.takeIf { it.isFromCloud }
+
+    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? =
+        decodeCampusContent(data, useLegacyLists = true)?.visibleAt(System.currentTimeMillis())
+
+    private fun decodeCampusContent(data: JSONObject, useLegacyLists: Boolean): CampusCommunityCloudCatalog? {
         return runCatching {
-            val schoolId = data.optCleanString("school_id", "haut").ifBlank { "haut" }
-            val version = data.optLong("version", 1L).coerceAtLeast(1L)
+            for (field in listOf("channels", "clubs", "competitions")) {
+                require(!data.has(field) || data.optJSONArray(field) != null)
+            }
+            require(!data.has("bulletin") || data.optJSONObject("bulletin") != null)
+            val schoolId = if (data.has("school_id")) data.optCleanString("school_id") else "haut"
+            require(schoolId.isNotEmpty())
+            val version = data.opt("version")?.toString()?.toLongOrNull() ?: return@runCatching null
             if (version < 2L) return@runCatching null
             val updatedAt = data.optCleanString("updated_at", "")
             val bObj = data.optJSONObject("bulletin")
-            val bulletin = if (bObj != null) {
+            val bulletin = if (bObj != null && bObj.contentEnabled()) {
+                val title = bObj.optCleanString("title")
+                require(title.isNotBlank())
                 CampusCommunityBulletin(
-                    enabled = bObj.optBoolean("enabled", true),
-                    title = bObj.optCleanString("title", "河工大合作社团与交流群云端直通车"),
+                    enabled = true,
+                    availability = bObj.contentAvailability(),
+                    title = title,
                     content = bObj.optCleanString("content", ""),
                     tag = bObj.optCleanString("tag", "云端实时同步").ifBlank { "云端实时同步" },
                     actionUrl = bObj.optCleanString("action_url", "")
                 )
             } else {
-                CampusCommunityBulletin()
+                CampusCommunityBulletin(enabled = false, title = "", content = "", tag = "")
             }
 
             val chArr = data.optJSONArray("channels")
             val parsedChannels = buildList {
                 if (chArr != null) {
                     for (i in 0 until chArr.length()) {
-                        val ch = chArr.optJSONObject(i) ?: continue
-                        if (!ch.optBoolean("enabled", true)) continue
+                        val ch = chArr.getJSONObject(i)
+                        if (!ch.contentEnabled()) continue
                         val id = ch.optCleanString("id")
                         val title = ch.optCleanString("title")
-                        if (id.isEmpty() || title.isEmpty()) continue
+                        require(id.isNotEmpty() && title.isNotEmpty())
                         add(
                             PresetQqChannelItem(
                                 id = id,
@@ -3169,6 +3186,7 @@ object CampusCloudOidcHelper {
                                 tagLabel = ch.optCleanString("tag_label", ch.optCleanString("tagLabel", "频道")).ifBlank { "频道" },
                                 defaultInviteUrl = ch.optCleanString("invite_url", ch.optCleanString("defaultInviteUrl", "https://pd.qq.com/s/hautcampus")),
                                 channelNumberHint = ch.optCleanString("channel_number_hint", "点击加入").ifBlank { "点击加入" },
+                                availability = ch.contentAvailability(),
                                 enabled = true,
                                 pinned = ch.optBoolean("pinned", false),
                                 sortOrder = ch.optInt("sort_order", (i + 1) * 10)
@@ -3182,11 +3200,11 @@ object CampusCloudOidcHelper {
             val parsedClubs = buildList {
                 if (clArr != null) {
                     for (i in 0 until clArr.length()) {
-                        val cl = clArr.optJSONObject(i) ?: continue
-                        if (!cl.optBoolean("enabled", true)) continue
+                        val cl = clArr.getJSONObject(i)
+                        if (!cl.contentEnabled()) continue
                         val id = cl.optCleanString("id")
                         val name = cl.optCleanString("name")
-                        if (id.isEmpty() || name.isEmpty()) continue
+                        require(id.isNotEmpty() && name.isNotEmpty())
                         val hlArr = cl.optJSONArray("highlights")
                         val highlights = buildList {
                             if (hlArr != null) {
@@ -3202,6 +3220,7 @@ object CampusCloudOidcHelper {
                             cl.optCleanString("activityVenue", presetClub?.activityVenue ?: "大学生活动中心")
                         ).ifBlank { "大学生活动中心" }
                         val isLegacyComputerServiceVenue = id == "club_partner_computer_service" &&
+                            !cl.has("valid_from") && !cl.has("valid_until") &&
                             (rawVenue.contains("8号") || rawVenue.contains("活动中心"))
                         val normalizedVenue = if (isLegacyComputerServiceVenue) {
                             "莲花街校区 学生宿舍F01 W111"
@@ -3210,8 +3229,10 @@ object CampusCloudOidcHelper {
                         }
                         val normalizedCampusName = if (isLegacyComputerServiceVenue) {
                             "莲花街校区"
+                        } else if (cl.has("campus_name")) {
+                            cl.optCleanString("campus_name")
                         } else {
-                            cl.optCleanString("campus_name", cl.optCleanString("campusName", presetClub?.campusName.orEmpty()))
+                            cl.optCleanString("campusName", presetClub?.campusName.orEmpty())
                         }
                         val normalizedBuildingName = if (isLegacyComputerServiceVenue) {
                             "学生宿舍F01"
@@ -3236,6 +3257,9 @@ object CampusCloudOidcHelper {
                                 summary = cl.optCleanString("summary", ""),
                                 qqGroupNumber = cl.optCleanString("qq_group_number", cl.optCleanString("qqGroupNumber", "")),
                                 highlights = highlights,
+                                availability = if (isLegacyComputerServiceVenue) {
+                                    cl.contentAvailability().copy(campusName = normalizedCampusName)
+                                } else cl.contentAvailability(),
                                 enabled = true,
                                 pinned = cl.optBoolean("pinned", false),
                                 sortOrder = cl.optInt("sort_order", (i + 1) * 10)
@@ -3249,11 +3273,11 @@ object CampusCloudOidcHelper {
             val parsedCompetitions = buildList {
                 if (compArr != null) {
                     for (i in 0 until compArr.length()) {
-                        val cp = compArr.optJSONObject(i) ?: continue
-                        if (!cp.optBoolean("enabled", true)) continue
+                        val cp = compArr.getJSONObject(i)
+                        if (!cp.contentEnabled()) continue
                         val id = cp.optCleanString("id")
                         val title = cp.optCleanString("title", cp.optCleanString("name"))
-                        if (id.isEmpty() || title.isEmpty()) continue
+                        require(id.isNotEmpty() && title.isNotEmpty())
                         val presetFallback = PresetCampusCommunityCatalog.defaultCompetitions.firstOrNull { it.id == id }
                         val majorArr = cp.optJSONArray("recommended_major_tracks")
                             ?: cp.optJSONArray("recommendedMajorTracks")
@@ -3265,8 +3289,8 @@ object CampusCloudOidcHelper {
                                 }
                             }
                         }.distinct().ifEmpty {
-                            presetFallback?.recommendedMajorTracks ?: listOf(CampusMajorTrack.ALL_MAJORS)
-                        }
+                            if (majorArr == null) presetFallback?.recommendedMajorTracks.orEmpty() else emptyList()
+                        }.ifEmpty { listOf(CampusMajorTrack.ALL_MAJORS) }
                         val tagsArr = cp.optJSONArray("interest_tags")
                             ?: cp.optJSONArray("interestTags")
                         val interestTags = buildList {
@@ -3276,16 +3300,11 @@ object CampusCloudOidcHelper {
                                     if (t.isNotEmpty()) add(t)
                                 }
                             }
-                        }.ifEmpty { presetFallback?.interestTags.orEmpty() }
-                        val rawUrl = cp.optCleanString(
-                            "official_website_url",
-                            cp.optCleanString("officialWebsiteUrl", presetFallback?.officialWebsiteUrl.orEmpty())
+                        }.ifEmpty { if (tagsArr == null) presetFallback?.interestTags.orEmpty() else emptyList() }
+                        val rawUrl = cp.contentText(
+                            "official_website_url", "officialWebsiteUrl", presetFallback?.officialWebsiteUrl.orEmpty()
                         )
-                        val safeWebsiteUrl = if (rawUrl.startsWith("https://", ignoreCase = true)) {
-                            rawUrl
-                        } else {
-                            presetFallback?.officialWebsiteUrl.orEmpty()
-                        }
+                        val safeWebsiteUrl = rawUrl.takeIf { it.startsWith("https://", ignoreCase = true) }.orEmpty()
                         add(
                             CampusCompetitionItem(
                                 id = id,
@@ -3294,54 +3313,45 @@ object CampusCloudOidcHelper {
                                     "short_title",
                                     cp.optCleanString("shortTitle", presetFallback?.shortTitle ?: title)
                                 ).ifBlank { title },
-                                tierBadge = cp.optCleanString(
-                                    "tier_badge",
-                                    cp.optCleanString("tierBadge", presetFallback?.tierBadge ?: "教育部白名单 A 类赛事")
-                                ).ifBlank { "教育部白名单 A 类赛事" },
+                                tierBadge = cp.contentText("tier_badge", "tierBadge", presetFallback?.tierBadge.orEmpty())
+                                    .ifBlank { "级别待核实" },
                                 category = CampusCompetitionCategory.fromWireName(
                                     cp.optCleanString("category", presetFallback?.category?.name.orEmpty())
                                 ),
                                 recommendedMajorTracks = majorTracks,
                                 interestTags = interestTags,
-                                organizer = cp.optCleanString("organizer", presetFallback?.organizer.orEmpty()),
-                                hautHostCollege = cp.optCleanString(
-                                    "haut_host_college",
-                                    cp.optCleanString("hautHostCollege", presetFallback?.hautHostCollege ?: "创新创业学院")
+                                organizer = cp.contentText("organizer", fallback = presetFallback?.organizer.orEmpty()),
+                                hautHostCollege = cp.contentText(
+                                    "haut_host_college", "hautHostCollege", presetFallback?.hautHostCollege.orEmpty()
                                 ),
-                                registrationWindow = cp.optCleanString(
-                                    "registration_window",
-                                    cp.optCleanString("registrationWindow", presetFallback?.registrationWindow ?: "关注赛事官网通知")
+                                registrationWindow = cp.contentText(
+                                    "registration_window", "registrationWindow", presetFallback?.registrationWindow.orEmpty()
                                 ),
-                                teamMode = cp.optCleanString(
-                                    "team_mode",
-                                    cp.optCleanString("teamMode", presetFallback?.teamMode ?: "1–5人组队")
+                                teamMode = cp.contentText(
+                                    "team_mode", "teamMode", presetFallback?.teamMode.orEmpty()
                                 ),
-                                difficultyLabel = cp.optCleanString(
-                                    "difficulty_label",
-                                    cp.optCleanString("difficultyLabel", presetFallback?.difficultyLabel ?: "大一友好")
+                                difficultyLabel = cp.contentText(
+                                    "difficulty_label", "difficultyLabel", presetFallback?.difficultyLabel.orEmpty()
                                 ),
                                 beginnerFriendly = cp.optBoolean(
                                     "beginner_friendly",
                                     cp.optBoolean("beginnerFriendly", presetFallback?.beginnerFriendly ?: true)
                                 ),
-                                summary = cp.optCleanString("summary", presetFallback?.summary.orEmpty()),
-                                skillRoadmap = cp.optCleanString(
-                                    "skill_roadmap",
-                                    cp.optCleanString("skillRoadmap", presetFallback?.skillRoadmap.orEmpty())
+                                summary = cp.contentText("summary", fallback = presetFallback?.summary.orEmpty()),
+                                skillRoadmap = cp.contentText(
+                                    "skill_roadmap", "skillRoadmap", presetFallback?.skillRoadmap.orEmpty()
                                 ),
                                 officialWebsiteUrl = safeWebsiteUrl,
-                                partnerClubId = cp.optCleanString(
-                                    "partner_club_id",
-                                    cp.optCleanString("partnerClubId", presetFallback?.partnerClubId.orEmpty())
+                                partnerClubId = cp.contentText(
+                                    "partner_club_id", "partnerClubId", presetFallback?.partnerClubId.orEmpty()
                                 ),
-                                partnerClubName = cp.optCleanString(
-                                    "partner_club_name",
-                                    cp.optCleanString("partnerClubName", presetFallback?.partnerClubName.orEmpty())
+                                partnerClubName = cp.contentText(
+                                    "partner_club_name", "partnerClubName", presetFallback?.partnerClubName.orEmpty()
                                 ),
-                                partnerClubQq = cp.optCleanString(
-                                    "partner_club_qq",
-                                    cp.optCleanString("partnerClubQq", presetFallback?.partnerClubQq.orEmpty())
+                                partnerClubQq = cp.contentText(
+                                    "partner_club_qq", "partnerClubQq", presetFallback?.partnerClubQq.orEmpty()
                                 ),
+                                availability = cp.contentAvailability(),
                                 enabled = true,
                                 pinned = cp.optBoolean("pinned", presetFallback?.pinned ?: false),
                                 sortOrder = cp.optInt("sort_order", cp.optInt("sortOrder", (i + 1) * 10))
@@ -3350,12 +3360,6 @@ object CampusCloudOidcHelper {
                     }
                 }
             }.sortedWith(compareByDescending<CampusCompetitionItem> { it.pinned }.thenBy { it.sortOrder })
-
-            val effectiveCompetitions = if (compArr != null && (parsedCompetitions.isNotEmpty() || version >= 3L)) {
-                parsedCompetitions.ifEmpty { PresetCampusCommunityCatalog.defaultCompetitions }
-            } else {
-                PresetCampusCommunityCatalog.defaultCompetitions
-            }
 
             val offObj = data.optJSONObject("official_channels") ?: data.optJSONObject("officialChannels")
             val officialChannels = if (offObj != null) {
@@ -3393,10 +3397,10 @@ object CampusCloudOidcHelper {
                 updatedAtIso = updatedAt,
                 bulletin = bulletin,
                 officialChannels = officialChannels,
-                channels = if (chArr != null) parsedChannels else PresetCampusCommunityCatalog.defaultQqChannels,
-                clubs = if (clArr != null) parsedClubs else PresetCampusCommunityCatalog.defaultCampusClubs,
-                competitions = effectiveCompetitions,
-                isFromCloud = chArr != null || clArr != null || compArr != null || offObj != null
+                channels = if (useLegacyLists && chArr == null) PresetCampusCommunityCatalog.defaultQqChannels else parsedChannels,
+                clubs = if (useLegacyLists && clArr == null) PresetCampusCommunityCatalog.defaultCampusClubs else parsedClubs,
+                competitions = if (useLegacyLists && compArr == null) PresetCampusCommunityCatalog.defaultCompetitions else parsedCompetitions,
+                isFromCloud = bObj != null || chArr != null || clArr != null || compArr != null || offObj != null
             )
         }.getOrNull()
     }

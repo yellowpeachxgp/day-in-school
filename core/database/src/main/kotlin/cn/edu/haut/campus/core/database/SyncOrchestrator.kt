@@ -72,6 +72,7 @@ class SyncOrchestrator internal constructor(
 ) {
     private val database = environment.database
     private val preferences = environment.preferences
+        .guardCampusCatalog(environment.accountProfile.schoolId, manualRefresh = false)
     private val dao = environment.dao
     private val cloudAndParcelDao = database.cloudAndParcelDao()
 
