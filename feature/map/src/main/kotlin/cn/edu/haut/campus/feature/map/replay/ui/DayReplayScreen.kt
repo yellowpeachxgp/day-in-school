@@ -158,7 +158,8 @@ internal fun DayReplayScreen(
     state: DayReplayUiState,
     onAction: (DayReplayUiAction) -> Unit,
     onClose: () -> Unit,
-    stateOverride: CampusViewState? = null
+    stateOverride: CampusViewState? = null,
+    simulation: (@Composable (DayReplayUiState, (DayReplayUiAction) -> Unit) -> Unit)? = null
 ) {
     val resolvedState: CampusViewState = stateOverride ?: if (state.loading) {
         CampusViewState.Loading(
@@ -251,6 +252,7 @@ internal fun DayReplayScreen(
                         DayReplayPlaybackControls(state = state, onAction = onAction)
                         DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
                         DayReplayDateSection(state = state, onAction = onAction)
+                        simulation?.invoke(state, onAction)
                         DayReplayStopsSection(state = state)
                         Spacer(modifier = Modifier.height(SpacingTokens.Xl))
                     }

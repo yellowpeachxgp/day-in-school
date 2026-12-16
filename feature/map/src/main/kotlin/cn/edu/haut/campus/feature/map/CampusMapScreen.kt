@@ -121,6 +121,16 @@ fun CampusMapScreen(
     if (assembly.state.dayReplayActive) {
         cn.edu.haut.campus.feature.map.replay.DayReplayRoute(
             repository = repository,
+            simulation = { day, dispatch ->
+                if (repository.supportsHautServices && assembly.state.isLianhuajieActive) {
+                    cn.edu.haut.campus.feature.map.simulation.SimulationPanel(
+                        state = day,
+                        comparisonOnly = day.comparisonOnly,
+                        onAction = dispatch,
+                        dataset = assembly.state.gisDataset
+                    )
+                }
+            },
             onClose = { assembly.onAction(MapUiAction.CloseDayReplay) }
         )
     } else {

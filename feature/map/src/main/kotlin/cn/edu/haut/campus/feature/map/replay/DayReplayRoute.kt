@@ -9,6 +9,7 @@ import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
 @Composable
 internal fun DayReplayRoute(
     repository: CampusRepository,
+    simulation: (@Composable (DayReplayUiState, (DayReplayUiAction) -> Unit) -> Unit)? = null,
     onClose: () -> Unit
 ) {
     val assembly = rememberDayReplayAssembly(repository = repository)
@@ -21,6 +22,7 @@ internal fun DayReplayRoute(
                 else -> assembly.onAction(action)
             }
         },
+        simulation = simulation,
         onClose = onClose
     )
 }

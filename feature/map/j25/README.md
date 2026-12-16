@@ -2,17 +2,9 @@
 
 ## 接入位置
 
-本分支从 71036f79 新增独立的 simulation 源码和用例。未改共享地图入口，未合并其他分支。主线程集成地图分支 1079d189 与本分支后，在集成工作树根目录按顺序执行以下轻量操作。补丁仅接三处界面参数，应用前检查基线是否仍一致。
-
-```sh
-git apply --check feature/map/j25/entry.patch
-git apply feature/map/j25/entry.patch
-git diff --check
-```
-
-- `feature/map/src/main/kotlin/cn/edu/haut/campus/feature/map/CampusMapScreen.kt` 在工大莲花街的行程页面传入已加载的地图矢量数据和当前入口模式。只在地图分支已有的模式打开时装配。
+- `CampusMapScreen.kt` 已在工大莲花街的一日回放入口接入模拟面板，复用当前地图矢量数据。
 - `replay/DayReplayRoute.kt` 和 `replay/ui/DayReplayScreen.kt` 将可选内容接到日期栏下，传入当前两套计划及原播放动作。其他调用保持缺省空内容。三个路径都在同一个地图包。
-- 保留原有 `MapTripAccess`。回放默认隐藏，彻底关闭时退出回放，独立通勤可单独打开转场对比。独立通勤没有三维、引导或播放控制。模拟不另订阅时间流、不访问定位或网络，不写入课表、考试、个人进度和实况。收起、退出页面后清除模拟选择。
+- 本分支沿用一日回放入口。`DayReplayUiState.comparisonOnly` 默认为假，组合版由地图入口的独立通勤模式置为真，此时模拟面板只提供转场对比。模拟不另订阅时间流、不访问定位或网络，不写入课表、考试、个人进度和实况。收起、退出页面后清除模拟选择。
 - 如需撤回，先移除这三处接线，再撤回独立文件。既有地图、课表、回放设置和通勤方案均不需迁移。
 
 ## 资料与计算范围
