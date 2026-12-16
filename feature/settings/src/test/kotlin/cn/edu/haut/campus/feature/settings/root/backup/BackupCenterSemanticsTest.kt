@@ -25,6 +25,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
+import cn.edu.haut.campus.core.vault.BackupCategory
+import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -90,6 +92,61 @@ class BackupCenterSemanticsTest {
         composeRule.onNodeWithTag("backup-export-choose-target")
             .assertIsNotEnabled()
             .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun exportPickerReceivesOnlySelectedCategoriesAndRejectsEmptySelection() {
+        val targetUri = Uri.parse("content://preview/selected.disbackup")
+        val pickerOwner = FakeDocumentPickerOwner { targetUri }
+        val exports = mutableListOf<BackupSelection>()
+        val actions = object : BackupCenterUiAction by PreviewNoopBackupActions {
+            override fun exportBackup(target: Uri, passphrase: CharArray, selection: BackupSelection) {
+                passphrase.fill('\u0000')
+                assertEquals(targetUri, target)
+                exports += selection
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickerOwner) {
+                BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.exportWizard, actions = actions)
+            }
+        }
+        composeRule.onNodeWithTag("backup-export-passphrase").performScrollTo().performTextInput("test-document")
+        composeRule.onNodeWithTag("backup-export-confirm").performScrollTo().performTextInput("test-document")
+        composeRule.onNodeWithTag("backup-export-choose-target").assertIsEnabled()
+        composeRule.onNodeWithTag("backup-export-categories").performScrollTo().performClick()
+        BackupCategory.entries.forEach {
+            composeRule.onNodeWithTag("backup-category-" + it.name).performScrollTo().performClick()
+        }
+        composeRule.onNodeWithTag("backup-export-choose-target").assertIsNotEnabled()
+        composeRule.onNodeWithTag("backup-category-PERSONAL_EVENTS").performScrollTo().performClick()
+        composeRule.onNodeWithTag("backup-export-choose-target").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(BackupSelection(setOf(BackupCategory.PERSONAL_EVENTS))), exports)
+    }
+
+    @Test
+    fun scopeDialogAndLastRestoreTableRemainReachable() {
+        var state by mutableStateOf(BackupCenterPreviewFixtures.content.copy(identityLabel = "示例校 · 乙档案"))
+        composeRule.setContent { BackupCenterStageNPreviewHarness(state = state) }
+        composeRule.onNodeWithTag("backup-owner").assertTextEquals("当前档案 · 示例校 · 乙档案")
+        composeRule.onNodeWithTag("backup-coverage").performScrollTo().performClick()
+        composeRule.onNodeWithText("专注会话（含运行记录）").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已安装资料包").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("关闭").performClick()
+        val preview = BackupCenterPreviewFixtures.samplePreview.copy(
+            tables = (backupScopeRows.take(6).map { it.table } + "library_booking_plans").map {
+                BackupTableSummary(it, 1, 0, 1, 0, 2)
+            }
+        )
+        composeRule.runOnUiThread {
+            state = state.copy(restoreWizard = RestoreWizardUiState(visible = true, preview = preview))
+        }
+        composeRule.onNodeWithText("恢复目标 · 示例校 · 乙档案").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("备份含预约或专注运行记录", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("backup-tables-next").performScrollTo().performClick()
+        composeRule.onNodeWithText("预约计划（含执行记录）：1 条，新增 1，不变 0，冲突 0，替换时移除 2")
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test

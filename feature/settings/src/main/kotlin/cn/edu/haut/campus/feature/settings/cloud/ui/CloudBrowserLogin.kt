@@ -101,10 +101,20 @@ object CloudBrowserLogin {
         } as? AccountSessionState.Ready)?.active ?: return
         withContext(Dispatchers.IO) {
             state.sessions.withActiveSession(active.profileId, active.generation) { current ->
+                if (current !== active) return@withActiveSession
                 val wiper = current.repository.profileDataWiper
                 wiper.withProfileDataAccess(wiper.wipeState.value.generation, requireConfiguration = false) {
                     synchronized(lock) {
                         if (process !== state || state.loadedFor === current) return@synchronized
+                        val previous = state.loadedFor
+                        // 同一进程切档失败，旧世代号可复用，旧会话的浏览器结果不能交给新实例。
+                        if (previous != null && previous.profileId == current.profileId &&
+                            previous.generation == current.generation
+                        ) {
+                            state.pending?.let { discardLocked(it) }
+                            state.loadedFor = current
+                            return@synchronized
+                        }
                         state.pending?.callbackTicket = null
                         received.value = null
                         state.pending = state.storeFor(current.profileId).restore(System.currentTimeMillis())
@@ -208,7 +218,10 @@ object CloudBrowserLogin {
     }
 
     private fun isPendingLocked(login: OwnedBrowserLogin): Boolean {
-        if (process?.pending !== login || login.revoking) return false
+        val state = process ?: return false
+        if (state.pending !== login || login.revoking || state.loadedFor == null ||
+            state.loadedFor !== state.sessions.currentSnapshot()
+        ) return false
         if (System.currentTimeMillis() < login.persisted.expiresAtEpochMillis) return true
         discardLocked(login)
         return false

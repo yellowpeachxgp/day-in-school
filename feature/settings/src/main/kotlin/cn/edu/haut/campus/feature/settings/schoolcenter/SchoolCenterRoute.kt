@@ -98,7 +98,9 @@ fun SchoolCenterRoute(
         },
         onSelectSchool = onSelectSchool,
         activeSession = activeSession,
-        onSwitchProfile = onSwitchProfile,
+        onSwitchProfile = if (sessions != null && activeSession != null && onSwitchProfile != null) {
+            { target -> ProfileSwitchOrigin.request(sessions, activeSession, target, onSwitchProfile) }
+        } else onSwitchProfile,
         onAction = viewModel::onAction,
         extensionSlotContent = extensionSlotContent
     )

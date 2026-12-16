@@ -51,7 +51,6 @@ import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
@@ -183,6 +182,7 @@ internal fun RestoreWizardDialog(
                     activeIndex = currentStep,
                 )
                 BackupSecurityNoticeWell()
+                if (preview == null) Text("恢复目标 · " + state.identityLabel)
 
                 if (wizard.resultMessage == null && (preview == null || showSourceEditorInPreview)) {
                     RestoreSourcePickerBlock(
@@ -250,6 +250,7 @@ internal fun RestoreWizardDialog(
                         showSourceToggle = !showSourceEditorInPreview && !wizard.running,
                         onToggleSourceEditor = { showSourceEditorInPreview = !showSourceEditorInPreview },
                     )
+                    Text("恢复目标 · " + state.identityLabel)
                     RestoreModeChoice(
                         selected = wizard.mode,
                         enabled = !wizard.running,
@@ -482,17 +483,22 @@ private fun RestorePreviewSummaryBlock(
             )
             RestorePlanCounts(plan)
             if (preview.tables.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                ) {
-                    preview.tables.take(6).forEach { table ->
-                        XPeachStatusBadge(
-                            text = stringResource(R.string.settings_backup_restore_table_chip, table.table, table.incomingRows),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                if (preview.tables.any { row ->
+                        row.incomingRows > 0 && (row.table == "library_booking_plans" || row.table == "focus_sessions")
+                    }) {
+                    XPeachFeedbackBanner(
+                        message = "备份含预约或专注运行记录。恢复会核对本机提醒。请先核对原设备的任务状态，避免在两台设备重复执行。",
+                        tone = XPeachFeedbackTone.WARNING
+                    )
+                }
+                PagedBackupRows(preview.tables, 6, "backup-tables") { table ->
+                    Text(
+                        text = stringResource(
+                            R.string.settings_backup_restore_table_chip, backupTableLabel(table.table), table.incomingRows
+                        ) + "，新增 " + table.newRows + "，不变 " + table.unchangedRows + "，冲突 " + table.conflictRows +
+                            "，替换时移除 " + table.removableRowsInReplace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
             if (showSourceToggle) {

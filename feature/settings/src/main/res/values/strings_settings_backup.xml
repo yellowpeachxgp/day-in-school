@@ -135,13 +135,13 @@
     <string name="settings_backup_sync_status_enabled">已启用</string>
     <string name="settings_backup_sync_status_device_segment"> · 设备 %1$s</string>
     <string name="settings_backup_sync_status_space_segment"> · 同步空间 %1$s</string>
-    <string name="settings_backup_sync_status_disabled">尚未开启。请登录 XPeach Cloud，阅读说明并同意端到端加密同步。</string>
+    <string name="settings_backup_sync_status_disabled">本机未启用同步。登录云账号并明确同意后才能开启。</string>
     <string name="settings_backup_sync_last_run">最近运行：%1$s</string>
     <string name="settings_backup_sync_pending_writes">还有 %1$d 项同步结果待确认。</string>
     <string name="settings_backup_sync_open_consent">开启同步</string>
     <string name="settings_backup_sync_run_now">立即同步</string>
     <string name="settings_backup_sync_running_button">同步中…</string>
-    <string name="settings_backup_sync_disable">停用并撤销</string>
+    <string name="settings_backup_sync_disable">停止本机同步并申请撤回</string>
 
     <!-- UCR-003 与同步状态矩阵 -->
     <string name="settings_backup_sync_matrix_loading_title">正在处理跨设备同步…</string>
@@ -169,9 +169,7 @@
     <string name="settings_backup_sync_device_current_suffix">（本机）</string>
     <string name="settings_backup_sync_device_revoke">撤销</string>
     <string name="settings_backup_sync_device_revoke_cd">撤销同步设备 %1$s</string>
-    <string name="settings_backup_sync_devices_overflow">共 %1$d 台登记设备；其余请在云端账户安全页面核查</string>
     <string name="settings_backup_sync_conflicts_heading">同步冲突（不会静默覆盖）</string>
-    <string name="settings_backup_sync_conflicts_overflow">其余 %1$d 条将在前序冲突解决后显示</string>
     <string name="settings_backup_sync_conflict_local_label">本机版本</string>
     <string name="settings_backup_sync_conflict_local_deleted">（本机选择删除）</string>
     <string name="settings_backup_sync_conflict_local_missing">（本机无该行）</string>

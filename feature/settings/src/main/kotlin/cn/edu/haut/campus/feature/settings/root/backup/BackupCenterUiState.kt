@@ -105,7 +105,10 @@ data class E2eeSyncPanelUiState(
     val running: Boolean = false,
     val conflicts: List<E2eeSyncConflictSummary> = emptyList(),
     val devices: List<E2eeSyncDeviceSummary> = emptyList(),
-    val consentDialog: E2eeSyncConsentDialogUiState = E2eeSyncConsentDialogUiState()
+    val consentDialog: E2eeSyncConsentDialogUiState = E2eeSyncConsentDialogUiState(),
+    val stopping: Boolean = false,
+    val localStateUnknown: Boolean = false,
+    val stopReceipt: SyncStopReceipt? = null
 )
 
 @Immutable
@@ -120,6 +123,7 @@ data class RestoreRefreshUiState(
 data class BackupCenterUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
     val serviceAvailable: Boolean = true,
+    val identityLabel: String = "本机档案",
     val exportWizard: ExportWizardUiState = ExportWizardUiState(),
     val restoreWizard: RestoreWizardUiState = RestoreWizardUiState(),
     val restoreRefresh: RestoreRefreshUiState = RestoreRefreshUiState(),
