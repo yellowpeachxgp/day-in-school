@@ -69,6 +69,16 @@ data class FacilityReportUi(
     val canFlag: Boolean,
 )
 
+/** 宿主地图使用稳定编号定向，楼名仅作为展示与搜索提示。 */
+@Immutable
+data class FacilityMapTarget(
+    val schoolId: String,
+    val campusId: String,
+    val placeRef: String,
+    val buildingRef: String,
+    val query: String,
+)
+
 @Immutable
 data class FacilityRadarItemUi(
     val placeRef: String,
@@ -91,6 +101,7 @@ data class FacilityRadarItemUi(
     val activeTimer: FacilityTimerUi?,
     val mapX: Float?,
     val mapY: Float?,
+    val mapTarget: FacilityMapTarget? = null,
 )
 
 @Immutable
@@ -121,6 +132,17 @@ data class FacilityRadarUiState(
     val timers: List<FacilityTimerUi> = emptyList(),
     val timerDraft: FacilityTimerDraft? = null,
     val reminderAvailability: FacilityReminderAvailability = FacilityReminderAvailability.READY,
+    val writesEnabled: Boolean = false,
+    val verifiedOnly: Boolean = false,
+    val favoritesOnly: Boolean = false,
+    val selectedCampus: String? = null,
+    val campuses: List<Pair<String, String>> = emptyList(),
+    val visibleLimit: Int = 12,
+    val supportsIndoor: Boolean = false,
+    val indoorRoom: String = "",
+    val indoorAdvice: String? = null,
+    val subscriptionFresh: Boolean = false,
+    val missingSubscriptions: List<Pair<String, String>> = emptyList(),
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,

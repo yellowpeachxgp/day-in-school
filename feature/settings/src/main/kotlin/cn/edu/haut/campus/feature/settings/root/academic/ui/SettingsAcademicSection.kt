@@ -56,6 +56,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import cn.edu.haut.campus.core.model.ReminderEventType
 import cn.edu.haut.campus.core.model.ReminderGlobalConfig
 import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.reminder.ReminderPermissionSnapshot
@@ -210,14 +211,33 @@ internal fun SettingsAcademicSectionContent(
                         runCatching { context.startActivity(ReminderPermissions.buildExactAlarmSettingsIntent(context)) }
                     },
                     onReconcileNow = onRetryReconcile,
-                    onTriggerTestReminder = { sentMsg, failedMsg ->
-                        scope.launch { onFeedback(if (actions.triggerTestReminder()) sentMsg else failedMsg) }
+                    onTriggerTestReminder = {
+                        val current = ReminderPermissions.inspect(context)
+                        permSnapshot = current
+                        when {
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !current.notificationPermissionGranted ->
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            !current.canPostNotifications(ReminderEventType.CLASS) ->
+                                onFeedback(current.courseTestFailureMessage())
+                            else -> scope.launch {
+                                val submitted = actions.triggerTestReminder()
+                                permSnapshot = ReminderPermissions.inspect(context)
+                                onFeedback(if (submitted) "课程测试通知已提交系统" else permSnapshot.courseTestFailureMessage())
+                            }
+                        }
                     },
                     onFeedback = onFeedback
                 )
             }
         }
     }
+}
+
+private fun ReminderPermissionSnapshot.courseTestFailureMessage(): String = when {
+    !notificationPermissionGranted -> "未授予通知权限，无法测试课程提醒"
+    !systemNotificationsEnabled -> "系统通知总开关已关闭，无法测试课程提醒"
+    !classChannelEnabled -> "上课提醒渠道已关闭，无法测试课程提醒"
+    else -> "课程测试通知提交系统失败"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -231,20 +251,36 @@ private fun SettingsReminderConfigCard(
     onOpenNotifSettings: () -> Unit,
     onOpenExactSettings: () -> Unit,
     onReconcileNow: () -> Unit,
-    onTriggerTestReminder: (sentMsg: String, failedMsg: String) -> Unit,
+    onTriggerTestReminder: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
     val stackLayout = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val rCfg = prefs.reminderConfig
     var expandDiagnostics by remember { mutableStateOf(false) }
 
+    val notificationWarning = when {
+        !permSnapshot.notificationPermissionGranted -> stringResource(R.string.cis_settings_academic_reminder_perm_notif_warn)
+        !permSnapshot.systemNotificationsEnabled -> "系统通知总开关已关闭，课程和考试均无法提醒"
+        !permSnapshot.classChannelEnabled && !permSnapshot.examChannelEnabled -> "上课提醒和考试提醒渠道均已关闭"
+        !permSnapshot.classChannelEnabled -> "上课提醒渠道已关闭，考试提醒渠道仍开启"
+        !permSnapshot.examChannelEnabled -> "考试提醒渠道已关闭，上课提醒渠道仍开启"
+        else -> null
+    }
     val statusText = when {
         !rCfg.enabled -> stringResource(R.string.cis_settings_academic_reminder_status_off)
-        !permSnapshot.canPostNotifications -> stringResource(R.string.cis_settings_academic_reminder_status_no_perm)
+        !permSnapshot.notificationPermissionGranted -> stringResource(R.string.cis_settings_academic_reminder_status_no_perm)
+        !permSnapshot.systemNotificationsEnabled -> "系统通知已关闭"
+        !permSnapshot.classChannelEnabled && !permSnapshot.examChannelEnabled -> "渠道均已关闭"
+        !permSnapshot.classChannelEnabled -> "上课渠道已关闭"
+        !permSnapshot.examChannelEnabled -> "考试渠道已关闭"
         permSnapshot.exactAlarmAllowed && rCfg.preciseReminderPreferred -> stringResource(R.string.cis_settings_academic_reminder_status_exact)
         else -> stringResource(R.string.cis_settings_academic_reminder_status_inexact)
     }
-    val statusDotColor = if (rCfg.enabled && permSnapshot.canPostNotifications) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.outline
+    val statusDotColor = when {
+        !rCfg.enabled -> MaterialTheme.colorScheme.outline
+        notificationWarning != null -> MaterialTheme.colorScheme.error
+        else -> XPeachTheme.readablePrimary
+    }
 
     XPeachCard(modifier = Modifier.fillMaxWidth().testTag("settings_academic_reminder_card")) {
         AcademicAdaptiveHeader(
@@ -268,10 +304,10 @@ private fun SettingsReminderConfigCard(
             testTag = "settings_academic_switch_reminder_enabled"
         )
 
-        if (rCfg.enabled && (!permSnapshot.canPostNotifications || (!permSnapshot.exactAlarmAllowed && rCfg.preciseReminderPreferred))) {
+        if (rCfg.enabled && (notificationWarning != null || (!permSnapshot.exactAlarmAllowed && rCfg.preciseReminderPreferred))) {
             XPeachInsetDivider(verticalPadding = SpacingTokens.Sm)
-            if (!permSnapshot.canPostNotifications) {
-                PermissionGuideRow(stringResource(R.string.cis_settings_academic_reminder_perm_notif_warn), MaterialTheme.colorScheme.error, onOpenNotifSettings)
+            if (notificationWarning != null) {
+                PermissionGuideRow(notificationWarning, MaterialTheme.colorScheme.error, onOpenNotifSettings)
             }
             if (!permSnapshot.exactAlarmAllowed && rCfg.preciseReminderPreferred) {
                 PermissionGuideRow(stringResource(R.string.cis_settings_academic_reminder_perm_exact_warn), MaterialTheme.colorScheme.onSurfaceVariant, onOpenExactSettings)
@@ -356,8 +392,6 @@ private fun SettingsReminderConfigCard(
         }
 
         Spacer(modifier = Modifier.height(SpacingTokens.Md))
-        val testSentMsg = stringResource(R.string.cis_settings_academic_reminder_test_sent)
-        val testFailedMsg = stringResource(R.string.cis_settings_academic_reminder_test_failed)
         AcademicAdaptiveActionPair(
             stackVertically = stackLayout,
             rowTag = "settings_academic_reminder_actions_row",
@@ -371,14 +405,8 @@ private fun SettingsReminderConfigCard(
             },
             second = { mod ->
                 CampusTonalButton(
-                    label = stringResource(R.string.cis_settings_academic_reminder_action_test),
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permSnapshot.notificationPermissionGranted) {
-                            onRequestNotifPerm()
-                        } else {
-                            onTriggerTestReminder(testSentMsg, testFailedMsg)
-                        }
-                    },
+                    label = "测试课程通知",
+                    onClick = onTriggerTestReminder,
                     modifier = mod.testTag("settings_academic_test_reminder_button")
                 )
             }

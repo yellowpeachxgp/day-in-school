@@ -421,7 +421,7 @@ class UiRuntimeAccessibilitySemanticsTest {
             SemanticsMatcher("static downgrade detail hint") { node ->
                 node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
                     .orEmpty()
-                    .any { it.contains("第三方插件内容，已按未核验降级展示") }
+                    .any { it.contains("内容来自第三方插件，尚未核验。") }
             }
         ).fetchSemanticsNodes()
         assertEquals(2, downgradedA11yNodes.size)

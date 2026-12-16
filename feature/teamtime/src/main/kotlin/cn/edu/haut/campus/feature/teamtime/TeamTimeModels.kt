@@ -70,11 +70,21 @@ enum class TeamTimePollStatus {
     CONFIRMED,
 }
 
+/** 云端的确认事件标识与当前档案下的日程共同决定补写状态。 */
+enum class TeamTimeScheduleState {
+    PENDING,
+    ADDED,
+    UNKNOWN,
+    CONFLICT,
+}
+
 data class TeamTimePollSummary(
     val pollId: String,
     val title: String,
     val status: TeamTimePollStatus,
     val lastConflictDetectedAt: Instant?,
+    val confirmedEventId: String? = null,
+    val schedule: TeamTimeScheduleState? = null,
 )
 
 data class TeamTimePollPage(
@@ -106,9 +116,19 @@ data class TeamTimePoll(
     val confirmedEventId: String?,
     val myVoteOptionId: String?,
     val lastConflictDetectedAt: Instant? = null,
+    val schedule: TeamTimeScheduleState? = null,
 )
 
-internal fun TeamTimePoll.summary() = TeamTimePollSummary(pollId, title, status, lastConflictDetectedAt)
+internal fun TeamTimePoll.summary() = TeamTimePollSummary(
+    pollId, title, status, lastConflictDetectedAt, confirmedEventId, schedule,
+)
+
+internal fun TeamTimePoll.confirmedOption(): TeamTimePollOption {
+    require(status == TeamTimePollStatus.CONFIRMED && !confirmedEventId.isNullOrBlank() && confirmedAt != null)
+    return requireNotNull(options.singleOrNull { it.optionId == confirmedOptionId }).also {
+        require(it.endAt > it.startAt)
+    }
+}
 
 data class ConfirmedGroupEvent(
     val eventId: String,

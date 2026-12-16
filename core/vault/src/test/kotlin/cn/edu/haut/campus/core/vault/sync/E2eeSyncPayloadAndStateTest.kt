@@ -8,7 +8,11 @@ import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.vault.BackupCell
 import cn.edu.haut.campus.core.vault.BackupRow
 import cn.edu.haut.campus.core.vault.BackupTableCatalog
+import java.io.File
+import java.io.IOException
 import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,6 +117,104 @@ class E2eeSyncPayloadAndStateTest {
         assertFalse(after.enabled)
         assertNull(after.cursor)
         assertTrue(after.pendingWrites.isEmpty())
+    }
+
+    @Test
+    fun wipeWaitsForStoppedWorkAndRetriesRealFileFailuresEvenWhenOffline() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val profile = "prof-sync-wipe-retry"
+        val store = FileE2eeSyncStateStore(context, profile)
+        val other = FileE2eeSyncStateStore(context, "prof-sync-wipe-other")
+        val keys = AndroidE2eeSyncKeyStore(context, profile, wrappingKeyOverride = {
+            SecretKeySpec(ByteArray(32) { 3 }, "AES")
+        })
+        val root = store.rootDirectory()
+        var stopped = false
+        var attempts = 0
+        suspend fun wipe() = E2eeSyncRuntimeRegistration.wipeProfile(
+            store, keys,
+            stopWork = { if (!stopped) throw IOException("合成停工失败") },
+            withdraw = { attempts++; throw IOException("合成断网") }
+        )
+        try {
+            val before = E2eeSyncState(enabled = true, cursor = "未清游标", keyId = "合成引用")
+            before.pendingWrites["pending"] = E2eeSyncPendingWrite(
+                logicalKey = "pending", kind = "DELETE", blobId = UUID.randomUUID().toString(),
+                payloadJson = null, encryption = null, ciphertextBase64 = null, ciphertextSha256 = null,
+                baseVector = emptyList(), writerCounter = 1, idempotencyKey = "retry", logicalClock = 1L,
+                rowSha256 = null
+            )
+            store.save(before)
+            keys.createNew()
+            other.save(before.copy(cursor = "另一档案"))
+            assertTrue(runCatching { wipe() }.exceptionOrNull() is IOException)
+            assertEquals(0, attempts)
+            assertTrue(keys.exists())
+            assertEquals(1, store.load().pendingWrites.size)
+            stopped = true
+            val running = E2eeSyncEngine.mutexFor(FileE2eeSyncStateStore(context, profile))
+            running.lock()
+            try {
+                assertTrue(runCatching { wipe() }.exceptionOrNull() is IOException)
+                assertEquals("未清游标", store.load().cursor)
+            } finally {
+                running.unlock()
+            }
+            // 在原子临时文件的位置放非空目录。普通删除必失败，不能递归覆盖本项失败。
+            val blocker = File(root, "state.json.tmp")
+            assertTrue(blocker.mkdir())
+            File(blocker, "busy").writeText("占用")
+            assertTrue(runCatching { wipe() }.exceptionOrNull() is IOException)
+            assertTrue(keys.exists())
+            assertTrue(blocker.deleteRecursively())
+            val keyBlocker = File(root, "device-key.json.tmp")
+            assertTrue(keyBlocker.mkdir())
+            File(keyBlocker, "busy").writeText("占用")
+            assertTrue(runCatching { wipe() }.exceptionOrNull() is IOException)
+            assertTrue(keyBlocker.deleteRecursively())
+            wipe()
+            wipe()
+            assertTrue(attempts > 0)
+            assertFalse(root.exists())
+            assertFalse(keys.exists())
+            assertNull(store.load().cursor)
+            assertNull(store.load().keyId)
+            assertTrue(store.load().pendingWrites.isEmpty())
+            assertEquals("另一档案", other.load().cursor)
+            assertEquals(1, other.load().pendingWrites.size)
+        } finally {
+            root.deleteRecursively()
+            other.rootDirectory().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun wipeDoesNotSwallowCancellationOrKeyFailure() = runBlocking {
+        val store = FileE2eeSyncStateStore(RuntimeEnvironment.getApplication(), "prof-sync-cancel")
+        val keys = InMemoryE2eeSyncKeyStore()
+        keys.createNew()
+        val failing = object : E2eeSyncKeyStore by keys {
+            override suspend fun wipe() { throw IOException("合成密钥库拒绝删除") }
+        }
+        try {
+            store.save(E2eeSyncState(cursor = "保留至重试"))
+            val cancellation = runCatching {
+                E2eeSyncRuntimeRegistration.wipeProfile(store, keys, {}, { throw CancellationException() })
+            }.exceptionOrNull()
+            assertTrue(cancellation is CancellationException)
+            assertEquals("保留至重试", store.load().cursor)
+            val failure = runCatching {
+                E2eeSyncRuntimeRegistration.wipeProfile(store, failing, {}, {})
+            }.exceptionOrNull()
+            assertTrue(failure is IOException)
+            assertTrue(keys.exists())
+            E2eeSyncRuntimeRegistration.wipeProfile(store, keys, {}, {})
+            assertFalse(keys.exists())
+            assertFalse(store.rootDirectory().exists())
+        } finally {
+            keys.wipe()
+            store.rootDirectory().deleteRecursively()
+        }
     }
 
     @Test

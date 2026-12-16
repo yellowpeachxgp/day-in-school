@@ -34,6 +34,7 @@ class FlowRunner(
                 artifactSha256 = guidePackage.artifactSha256,
                 createdAt = now,
                 updatedAt = now,
+                personal = guidePackage.recordFor(item.id),
                 revision = 1
             ).also { store.saveProcedureRun(it) }
         } else {
@@ -73,7 +74,13 @@ class FlowRunner(
         val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds, snapshot.completedMaterials, snapshot.materialNotes)
         return ProcedureRunState(
             snapshot = snapshot,
-            path = evaluation.path,
+            path = evaluation.path.copy(materials = item.materials.mapIndexedNotNull { index, material ->
+                when (guidePackage.materialApplicability(item, index, snapshot.answers)) {
+                    MaterialApplicability.EXCLUDED, MaterialApplicability.PENDING -> null
+                    MaterialApplicability.REQUIRED -> material.copy(required = true)
+                    MaterialApplicability.OPTIONAL -> material
+                }
+            }),
             stepStates = evaluation.stepStates,
             currentStep = evaluation.currentStep,
             pendingQuestion = evaluation.pendingQuestion,
@@ -135,9 +142,7 @@ class FlowRunner(
     ): ProcedureRunState {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireProcedure(guidePackage, itemId)
-        if (materialIndex !in item.materials.indices) {
-            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
-        }
+        requireApplicableMaterial(guidePackage, item, snapshot, materialIndex)
         val alreadyCompleted = snapshot.completedMaterials.containsKey(materialIndex)
         if (alreadyCompleted == completed) return evaluate(guidePackage, itemId, snapshot)
         val updatedMaterials = if (completed) {
@@ -160,9 +165,7 @@ class FlowRunner(
     ): ProcedureRunState {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireProcedure(guidePackage, itemId)
-        if (materialIndex !in item.materials.indices) {
-            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
-        }
+        requireApplicableMaterial(guidePackage, item, snapshot, materialIndex)
         val normalized = note?.trim()?.takeIf { it.isNotEmpty() }
         if (normalized != null && normalized.length > 500) {
             throw GuideOperationException("材料备注不能超过 500 字符")
@@ -252,16 +255,29 @@ class FlowRunner(
         return evaluate(guidePackage, itemId, updated)
     }
 
-    /** 显式重新开始：删除持久快照后创建空进度。调用方必须先获得用户确认。 */
+    /** 先校验用户确认时的修订与新定义，再由同一次存储事务替换旧记录。 */
     suspend fun restart(
         scope: SchoolAccountScope,
         guidePackage: GuidePackage,
-        itemId: String
+        itemId: String,
+        expectedRevision: Long? = null
     ): ProcedureRunState {
         requireProcedure(guidePackage, itemId)
         requireScopeSchool(scope, guidePackage)
-        store.deleteProcedureRun(scope, guidePackage.packId, itemId)
-        return start(scope, guidePackage, itemId)
+        val old = store.loadProcedureRun(scope, guidePackage.packId, itemId)
+        if (old?.scope?.let { it != scope } == true || (expectedRevision != null && old?.revision != expectedRevision)) {
+            throw GuideOperationException("清单已更新，请重新核对进度后确认")
+        }
+        val now = clock.instant()
+        val replacement = ProcedureRunSnapshot(
+            scope = scope, packId = guidePackage.packId, itemId = itemId,
+            packVersion = guidePackage.version, artifactSha256 = guidePackage.artifactSha256,
+            createdAt = now, updatedAt = now, revision = (old?.revision ?: 0L) + 1L,
+            personal = guidePackage.recordFor(itemId)
+        )
+        val state = evaluate(guidePackage, itemId, replacement)
+        store.saveProcedureRun(replacement)
+        return state
     }
 
     /**
@@ -285,6 +301,22 @@ class FlowRunner(
         }
     }
 
+    private fun requireApplicableMaterial(
+        guidePackage: GuidePackage,
+        item: DisDatapackItem.ProcedureGuide,
+        snapshot: ProcedureRunSnapshot,
+        materialIndex: Int
+    ) {
+        if (materialIndex !in item.materials.indices) {
+            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
+        }
+        when (guidePackage.materialApplicability(item, materialIndex, snapshot.answers)) {
+            MaterialApplicability.EXCLUDED, MaterialApplicability.PENDING ->
+                throw GuideOperationException("请先核对办理情形和对应的材料清单")
+            else -> Unit
+        }
+    }
+
     private suspend fun loadCompatible(
         scope: SchoolAccountScope,
         guidePackage: GuidePackage,
@@ -293,8 +325,9 @@ class FlowRunner(
         requireScopeSchool(scope, guidePackage)
         val snapshot = store.loadProcedureRun(scope, guidePackage.packId, itemId)
             ?: throw GuideOperationException("流程进度不存在：" + itemId)
+        if (snapshot.scope != scope) throw GuideOperationException("清单不属于当前档案")
         ensureCompatible(snapshot, guidePackage, itemId)
-        return snapshot
+        return if (snapshot.personal == null) snapshot.copy(personal = guidePackage.recordFor(itemId)) else snapshot
     }
 
     private fun requireProcedure(guidePackage: GuidePackage, itemId: String): DisDatapackItem.ProcedureGuide =

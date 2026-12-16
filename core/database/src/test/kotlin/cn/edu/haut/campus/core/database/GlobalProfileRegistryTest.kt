@@ -96,6 +96,34 @@ class GlobalProfileRegistryTest {
         assertTrue(runCatching { decodeAdoptionTableCounts("courses=1\n") }.isFailure)
     }
 
+    @Test
+    fun sharedCloudAccountCannotBeErasedAsExclusiveProfileCache() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val factory = AccountDatabaseFactory(context)
+        val active = nonLegacyProfile("wipe-active")
+        val other = nonLegacyProfile("wipe-other")
+        val profiles = listOf(active, other)
+        val database = Room.databaseBuilder(context, HautDatabase::class.java, other.databaseName).build()
+        try {
+            val dao = database.cloudAndParcelDao()
+            val binding = CloudIdentityBindingEntity(
+                profileId = other.id, cloudUserId = "same-cloud-user", ssoIssuer = "issuer",
+                ssoSubject = "subject", displayName = "另一档案", peachBalanceMicropeach = 0L,
+                linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L
+            )
+            dao.upsertCloudIdentityBinding(binding)
+            assertFalse(factory.ownsAuthCacheExclusively(active.id, binding.cloudUserId, profiles))
+            assertFalse(factory.ownsAuthCacheExclusively("unknown", binding.cloudUserId, profiles))
+            assertEquals(binding, dao.getCloudIdentityBindingSnapshot())
+            dao.upsertCloudIdentityBinding(binding.copy(cloudUserId = "different-cloud-user"))
+            assertTrue(factory.ownsAuthCacheExclusively(active.id, binding.cloudUserId, profiles))
+            assertEquals("different-cloud-user", dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
+        } finally {
+            database.close()
+            context.deleteDatabase(other.databaseName)
+        }
+    }
+
     private fun nonLegacyProfile(id: String): AccountProfileEntity {
         val storage = isolatedAccountStoragePartition(id)
         return AccountProfileEntity(

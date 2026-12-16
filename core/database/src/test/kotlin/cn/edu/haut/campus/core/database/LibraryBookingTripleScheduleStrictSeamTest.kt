@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.database
 
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.datastore.preferences.core.edit
@@ -32,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 /**
  * W0-11 剩余接缝验收：receiver/PendingIntent/repository strict seam。
@@ -938,6 +941,23 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         })
     }
 
+    @Test
+    @Config(sdk = [31], shadows = [RejectedBookingAlarmManager::class])
+    fun restoreReportsAndroidAlarmRejectionWithoutAdvancingOrDuplicatingPlans() = runBlocking {
+        val plan = coherentPlan("restore_alarm_failure")
+        bookingDao.upsertLibraryBookingPlan(plan)
+        val now = plan.precheckAtEpochMillis - 1_000L
+        RejectedBookingAlarmManager.attempts = 0
+        val failure = runCatching { engine.restoreBookingReminders(now) }.exceptionOrNull()
+        assertTrue(failure is SecurityException)
+        assertEquals(3, RejectedBookingAlarmManager.attempts)
+        assertEquals(plan, persisted(plan.id))
+        // 普通启动保留原来的尽力调度行为。
+        engine.rescheduleActiveLocalBookingPlans(now)
+        assertEquals(6, RejectedBookingAlarmManager.attempts)
+        assertEquals(listOf(plan), bookingDao.getLibraryBookingPlansSnapshot())
+    }
+
     private fun stageCommand(plan: LibraryBookingPlanEntity, stage: TripleScheduleStage) =
         LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
             plan.id, stage, fixture.profile.id, checkNotNull(repo.sessionGeneration),
@@ -955,5 +975,23 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
         assertNull(LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(legacy))
         assertNull(LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(Intent("cn.edu.haut.campus.action.WRONG")))
+    }
+}
+
+/** 仅替换系统闹钟服务，让测试经过真实的预约归属、窗口和注册调用。 */
+@Implements(AlarmManager::class)
+class RejectedBookingAlarmManager {
+    companion object {
+        var attempts = 0
+    }
+
+    @Implementation
+    fun canScheduleExactAlarms(): Boolean = false
+
+    @Implementation
+    @Suppress("UNUSED_PARAMETER")
+    fun setAndAllowWhileIdle(type: Int, triggerAtMillis: Long, operation: PendingIntent) {
+        attempts++
+        throw SecurityException("合成闹钟注册失败")
     }
 }

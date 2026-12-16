@@ -237,6 +237,7 @@ internal fun CampusCompetitionCard(
                         .semantics { heading() }
                 )
 
+                CampusContentPeriod(comp.availability)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
@@ -418,7 +419,7 @@ internal fun CampusCompetitionCard(
                         modifier = Modifier.size(TouchTargetTokens.IconSm)
                     )
                     Text(
-                        text = "官方网站：${comp.officialWebsiteUrl}",
+                        text = if (comp.officialWebsiteUrl.isBlank()) "暂未提供赛事官网" else "官方网站：${comp.officialWebsiteUrl}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = XPeachTheme.readablePrimary,
@@ -444,13 +445,15 @@ internal fun CampusCompetitionCard(
                 modifier = Modifier.minimumInteractiveComponentSize(),
                 onClick = onOpenDetail
             )
-            XPeachFilterPill(
-                label = "复制链接",
-                selected = false,
-                compact = true,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-                onClick = onCopyWebsite
-            )
+            if (comp.officialWebsiteUrl.isNotBlank()) {
+                XPeachFilterPill(
+                    label = "复制链接",
+                    selected = false,
+                    compact = true,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    onClick = onCopyWebsite
+                )
+            }
             if (comp.partnerClubName.isNotBlank() && effectivePartnerQq.isNotBlank()) {
                 XPeachFilterPill(
                     label = "加入社团群",
@@ -460,13 +463,15 @@ internal fun CampusCompetitionCard(
                     onClick = onJoinPartnerClub
                 )
             }
-            XPeachFilterPill(
-                label = "打开官网",
-                selected = true,
-                compact = false,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-                onClick = onOpenWebsite
-            )
+            if (comp.officialWebsiteUrl.isNotBlank()) {
+                XPeachFilterPill(
+                    label = "打开官网",
+                    selected = true,
+                    compact = false,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    onClick = onOpenWebsite
+                )
+            }
         }
     }
 }
@@ -524,6 +529,7 @@ internal fun CompetitionDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
+                CampusContentPeriod(comp.availability)
                 XPeachWell(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
@@ -616,7 +622,7 @@ internal fun CompetitionDetailDialog(
                             )
                         }
                         Text(
-                            text = "官方网站：${comp.officialWebsiteUrl}",
+                            text = if (comp.officialWebsiteUrl.isBlank()) "暂未提供赛事官网" else "官方网站：${comp.officialWebsiteUrl}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = XPeachTheme.readablePrimary
@@ -629,13 +635,15 @@ internal fun CompetitionDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
-                    XPeachFilterPill(
-                        label = "复制链接",
-                        selected = false,
-                        compact = true,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                        onClick = onCopyWebsite
-                    )
+                    if (comp.officialWebsiteUrl.isNotBlank()) {
+                        XPeachFilterPill(
+                            label = "复制链接",
+                            selected = false,
+                            compact = true,
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            onClick = onCopyWebsite
+                        )
+                    }
                     if (comp.partnerClubName.isNotBlank() && effectivePartnerQq.isNotBlank()) {
                         XPeachFilterPill(
                             label = "加社团群",
@@ -649,10 +657,12 @@ internal fun CompetitionDetailDialog(
             }
         },
         confirmButton = {
-            CampusPrimaryButton(
-                label = "打开官网",
-                onClick = onOpenWebsite
-            )
+            if (comp.officialWebsiteUrl.isNotBlank()) {
+                CampusPrimaryButton(
+                    label = "打开官网",
+                    onClick = onOpenWebsite
+                )
+            }
         },
         dismissButton = {
             CampusTextButton(

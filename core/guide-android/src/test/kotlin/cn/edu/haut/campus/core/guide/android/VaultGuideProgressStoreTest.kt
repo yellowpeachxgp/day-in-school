@@ -3,6 +3,9 @@ package cn.edu.haut.campus.core.guide.android
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.GuidePersonalRecord
+import cn.edu.haut.campus.core.guide.OpportunityTask
+import cn.edu.haut.campus.core.guide.MaterialRevision
 import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.ManualEligibilityOverride
@@ -131,6 +134,29 @@ class VaultGuideProgressStoreTest {
                     snapshot(revision = 1).copy(updatedAt = Instant.parse("2026-11-28T12:31:00Z"))
                 )
             }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun personalPlanFollowsBaseRevisionScopeAndDeletion() = runTest {
+        val database = inMemoryDatabase()
+        try {
+            val store = VaultGuideProgressStore.forDatabase(database)
+            val first = snapshot(1).copy(personal = GuidePersonalRecord(
+                title = "示例计划", materialNames = listOf("申请表"), stepNames = emptyMap(), fingerprints = emptyMap(),
+                tasks = listOf(OpportunityTask("demo", "登记报名", Instant.parse("2026-12-20T01:00:00Z"), "模拟凭证")),
+                versions = mapOf(0 to MaterialRevision("第二版", null))
+            ))
+            store.saveOpportunityProgress(first)
+            val next = first.copy(revision = 2, applicationStatus = OpportunityApplicationStatus.SUBMITTED)
+            store.saveOpportunityProgress(next)
+            assertEquals(2, database.vaultDao().countBlobStore())
+            assertEquals(next, store.loadOpportunityProgress(scope(), first.packId, first.itemId))
+            assertEquals(emptyList<OpportunityProgressSnapshot>(), store.observeOpportunityProgress(scope("other")).first())
+            store.deleteOpportunityProgress(scope(), first.packId, first.itemId)
+            assertEquals(0, database.vaultDao().countBlobStore())
         } finally {
             database.close()
         }

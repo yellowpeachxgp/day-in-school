@@ -27,7 +27,8 @@ import kotlinx.coroutines.flow.first
 internal fun AccountDegreeRoute(
     activeSession: ActiveSession,
     sessions: AccountSessionCoordinator,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToSandbox: () -> Unit
 ) {
     val owner = remember(DegreeSessionIdentity(activeSession)) {
         object : ViewModelStoreOwner {
@@ -53,6 +54,7 @@ internal fun AccountDegreeRoute(
             },
             sessionKey = activeSession.profileId + ":" + activeSession.generation,
             onBack = onBack,
+            onNavigateToSandbox = onNavigateToSandbox,
             nowProvider = { LocalDate.now(campus.timeZone) }
         )
     }
