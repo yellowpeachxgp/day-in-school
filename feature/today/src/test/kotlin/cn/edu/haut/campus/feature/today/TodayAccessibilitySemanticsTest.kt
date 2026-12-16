@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -390,5 +391,36 @@ class TodayAccessibilitySemanticsTest {
             "$dayDescSubstring 应完整落于日期条视口内: day=$dayBounds, viewport=[${prevBounds.right}, ${nextBounds.left}]",
             dayBounds.left >= prevBounds.right - 1.dp && dayBounds.right <= nextBounds.left + 1.dp
         )
+    }
+
+    @Test
+    fun quickWeekChoiceRetainsWeekdayAndCanReturnToToday() {
+        composeRule.setContent {
+            TodayStageNPreviewHarness(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+        }
+        composeRule.onNodeWithText("选周").performScrollTo().performClick()
+        composeRule.onNodeWithText("第 2 周 ·", substring = true).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月14日 周三")
+        composeRule.onNodeWithText("回今天").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月7日 周三，今天")
+    }
+
+    @Test
+    fun courseDetailSavesOnlySelectedRoom() {
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent {
+            TodayStageNPreviewHarness(
+                state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("示例高等数学").performScrollTo().performClick()
+        composeRule.onNodeWithTag("today_once_room").performScrollTo().performTextReplacement("新教室")
+        composeRule.onNodeWithText("保存本次").performScrollTo().performClick()
+        val edit = actions.filterIsInstance<TodayUiAction.ChangeRoomOnce>().single()
+        assertEquals("新教室", edit.room)
+        assertEquals(TodayPreviewFixtures.fixedNow.toLocalDate(), edit.detailState.occurrence.date)
     }
 }

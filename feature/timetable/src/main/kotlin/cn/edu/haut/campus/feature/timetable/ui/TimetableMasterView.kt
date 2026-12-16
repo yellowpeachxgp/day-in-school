@@ -77,7 +77,7 @@ internal fun RawMasterTimetableView(
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val termRules = remember(rules, termId) {
-        if (termId != null) rules.filter { it.termId == termId } else rules
+        rules.filter { it.termId == termId }
     }
     val courseMap = remember(courses) { courses.associateBy { it.id } }
     val sortedRules = remember(termRules, courseMap) {
@@ -330,7 +330,7 @@ internal fun RawMasterTimetableView(
                 ) {
                     if (canceledOverridesCount > 0) {
                         XPeachFilterPill(
-                            label = "已停课($canceledOverridesCount)",
+                            label = "单次调整 ($canceledOverridesCount)",
                             selected = false,
                             compact = true,
                             onClick = onOpenCanceledCourses
@@ -357,6 +357,9 @@ internal fun RawMasterTimetableView(
                     sortedRules.forEachIndexed { idx, rule ->
                         val course = courseMap[rule.courseId]
                         val weeksText = WeeksSetParser.format(rule.weeks)
+                        val time = if (rule.customStartTime != null && rule.customEndTime != null) {
+                            "${rule.customStartTime}–${rule.customEndTime}"
+                        } else "第${rule.startPeriod}-${rule.endPeriod}节"
                         val isUserEdited = course?.source == CourseSource.MANUAL ||
                             course?.userModified == true ||
                             rule.userModified
@@ -405,7 +408,7 @@ internal fun RawMasterTimetableView(
                                     )
                                 }
                                 Text(
-                                    text = "${rule.weekday.ChineseLabel} 第${rule.startPeriod}-${rule.endPeriod}节 · $weeksText",
+                                    text = "${rule.weekday.ChineseLabel} $time · $weeksText",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = XPeachTheme.readablePrimary
                                 )

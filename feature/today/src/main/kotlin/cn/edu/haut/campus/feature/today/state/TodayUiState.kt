@@ -42,6 +42,7 @@ enum class TodayWriteKind {
     RestoreCanceledOccurrence,
     DeleteLegacyOccurrenceOverride,
     SelectCurrentTerm,
+    ChangeRoomOnce,
     CancelClassOccurrence
 }
 
@@ -72,6 +73,9 @@ data class TodayUiState(
     val status: TodayScreenStatus = TodayScreenStatus.CONTENT,
     val terms: List<Term> = emptyList(),
     val currentTerm: Term? = null,
+    /** 仅此页面的查看选择，退出会话丢弃，不改教务同步目标。 */
+    val viewedTermId: String? = null,
+    val lockedTermId: String? = null,
     val courses: List<Course> = emptyList(),
     val scheduleRules: List<CourseScheduleRule> = emptyList(),
     val periodTimes: List<PeriodTime> = emptyList(),
@@ -106,3 +110,16 @@ data class TodayUiState(
     val pendingWrites: List<TodayWriteOperation> = emptyList(),
     val writeCompletions: Map<String, TodayWriteCompletion> = emptyMap()
 )
+
+/** 同一快照中选择和标注学期。手选学期被删除时跟随仓库，不保留失效标识。 */
+internal fun TodayUiState.withTerms(rows: List<Term>, selection: String? = viewedTermId): TodayUiState {
+    val selected = rows.firstOrNull { it.id == selection }
+    val default = rows.firstOrNull { it.current } ?: rows.firstOrNull()
+    val active = selected ?: default
+    return copy(
+        terms = rows,
+        currentTerm = active,
+        viewedTermId = selected?.id?.takeUnless { it == default?.id },
+        timelineEvents = if (currentTerm == active) timelineEvents else emptyList()
+    )
+}

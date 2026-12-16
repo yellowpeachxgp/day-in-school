@@ -34,6 +34,8 @@ enum class TimetableWriteKind {
     UpdateTermStartDate,
     ResetSingleDayOccurrenceEdit,
     CancelClassOccurrence,
+    AddMakeup,
+    DeleteMakeup,
     DeleteCourseScheduleRules,
     SaveSingleDayOccurrenceEdit,
     SaveMergedCourseRuleEdit,
@@ -87,6 +89,10 @@ data class TimetableUiState(
     val status: TimetableScreenStatus = TimetableScreenStatus.CONTENT,
     val terms: List<Term> = emptyList(),
     val currentTerm: Term? = null,
+    /** 仅此页面的查看选择，退出会话丢弃，不改教务同步目标。 */
+    val viewedTermId: String? = null,
+    val lockedTermId: String? = null,
+    val examsByTerm: Map<String, Int> = emptyMap(),
     val courses: List<Course> = emptyList(),
     val scheduleRules: List<CourseScheduleRule> = emptyList(),
     val periodTimes: List<PeriodTime> = emptyList(),
@@ -110,3 +116,16 @@ data class TimetableUiState(
 /** 只有 projection 携带的学期快照与当前渲染学期完全一致时才允许消费事件。 */
 internal fun TimetableUiState.timelineEventsForTerm(term: Term?): List<TimelineEvent> =
     if (timelineEventsTerm == term) timelineEvents else emptyList()
+
+/** 同一快照中选择和标注学期。手选学期被删除时跟随仓库，不保留失效标识。 */
+internal fun TimetableUiState.withTerms(rows: List<Term>, selection: String? = viewedTermId): TimetableUiState {
+    val selected = rows.firstOrNull { it.id == selection }
+    val default = rows.firstOrNull { it.current } ?: rows.firstOrNull()
+    val active = selected ?: default
+    return copy(
+        terms = rows,
+        currentTerm = active,
+        viewedTermId = selected?.id?.takeUnless { it == default?.id },
+        timelineEvents = if (currentTerm == active) timelineEvents else emptyList()
+    )
+}

@@ -60,7 +60,8 @@ sealed interface TodayUiAction {
         val overrideId: String?,
         val mergedRuleIds: List<String>,
         val occurrenceOverrides: List<OccurrenceOverride>,
-        val writeToken: String? = null
+        val writeToken: String? = null,
+        val undoAdjustment: Boolean = false
     ) : TodayUiAction
     data class DeleteLegacyOccurrenceOverride(
         val overrideId: String,
@@ -95,6 +96,12 @@ sealed interface TodayUiAction {
         val detailState: TimelineOccurrenceState,
         val termId: String,
         val choice: SnoozeChoice
+    ) : TodayUiAction
+    data class ChangeRoomOnce(
+        val detailState: TimelineOccurrenceState,
+        val termId: String,
+        val room: String,
+        val writeToken: String
     ) : TodayUiAction
     data class CancelClassOccurrence(
         val detailState: TimelineOccurrenceState,

@@ -85,7 +85,7 @@ internal fun TimetableWeekListView(
         }
 
         for (date in weekDates) {
-            val dayList = weekOccurrencesMap[date].orEmpty().sortedBy { it.startPeriod }
+            val dayList = weekOccurrencesMap[date].orEmpty().sortedBy { it.startTime }
             if (dayList.isEmpty()) continue
             val isToday = date == today
 
@@ -133,6 +133,9 @@ internal fun TimetableWeekListView(
                 Column {
                     dayList.forEachIndexed { idx, occ ->
                         val accentColor = XPeachTheme.courseAccent(occ.colorArgb)
+                        val conflict = dayList.any { occ.conflictsWith(it) }
+                        val timeLabel = occ.formatTimeOrPeriodRange(PERIOD_TIME_FMT) +
+                            if (conflict) " · 时间冲突" else if (occ.overrideId != null) " · 已调整" else ""
                         XPeachInsetDivider(verticalPadding = if (idx == 0) SpacingTokens.Xs else SpacingTokens.Md)
                         if (isLargeFont) {
                             Column(
@@ -160,15 +163,15 @@ internal fun TimetableWeekListView(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${occ.periodRangeText} · ${occ.formatTimeOrPeriodRange(PERIOD_TIME_FMT)}",
+                                    text = timeLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
-                                    color = accentColor,
+                                    color = if (conflict) MaterialTheme.colorScheme.error else accentColor,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${occ.rawRoom}${occ.teacher?.let { " · $it" } ?: ""}",
+                                    text = occ.rawRoom.ifBlank { "地点待定" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -219,15 +222,15 @@ internal fun TimetableWeekListView(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${occ.periodRangeText} · ${occ.formatTimeOrPeriodRange(PERIOD_TIME_FMT)}",
+                                        text = timeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Medium,
-                                        color = accentColor,
-                                        maxLines = 1,
+                                        color = if (conflict) MaterialTheme.colorScheme.error else accentColor,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${occ.rawRoom}${occ.teacher?.let { " · $it" } ?: ""}",
+                                        text = occ.rawRoom.ifBlank { "地点待定" },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,

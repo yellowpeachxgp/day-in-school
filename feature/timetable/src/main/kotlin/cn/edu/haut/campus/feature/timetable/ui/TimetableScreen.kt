@@ -11,6 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
@@ -75,12 +79,12 @@ import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
-import cn.edu.haut.campus.core.designsystem.tokens.TypographyTokens
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.domain.ScheduleEngine
 import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
 import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.model.ClassOccurrence
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.feature.timetable.R
 import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
@@ -88,6 +92,7 @@ import cn.edu.haut.campus.feature.timetable.state.TimetableUiState
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
 import cn.edu.haut.campus.feature.timetable.state.timelineEventsForTerm
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 @Composable
 fun TimetableScreen(
@@ -137,6 +142,9 @@ private fun TimetableLegacyContent(
     val calendarOverrides = state.calendarOverrides
     val occurrenceOverrides = state.occurrenceOverrides
     val timelineEvents = state.timelineEventsForTerm(term)
+    val eventsByDate = remember(timelineEvents) {
+        timelineEvents.groupBy { it.start.atZone(it.zone).toLocalDate() }
+    }
     val buildings = state.buildings
     val unscheduledCourses = state.unscheduledCourses
     val pendingLegacyReviewTargets = state.pendingLegacyReviewTargets
@@ -148,11 +156,25 @@ private fun TimetableLegacyContent(
     val onNavigateToMapWithRoom: (String) -> Unit = { room -> onAction(TimetableUiAction.OpenMapRoom(room)) }
 
     val timetableClock = LocalTimetableClock.current
-    val today = remember { timetableClock.today() }
-    val currentActualWeek = remember(term, today, calendarOverrides) {
-        term?.let { TeachingWeekCalculator.resolveDate(today, it, calendarOverrides).teachingWeek } ?: 1
+    var today by remember(timetableClock) { mutableStateOf(timetableClock.today()) }
+    var now by remember(timetableClock) { mutableStateOf(timetableClock.now()) }
+    LaunchedEffect(timetableClock) {
+        while (now != null) {
+            delay((60L - (now?.second ?: 0)) * 1000L)
+            today = timetableClock.today()
+            now = timetableClock.now()
+        }
     }
-
+    // 网格按实际日期翻页，调休只改变当天课程，不能把「回本周」带到被借用的教学周。
+    val calendarWeek = term?.let { TeachingWeekCalculator.calculateRawTeachingWeek(today, it) }
+    val currentActualWeek = calendarWeek ?: 1
+    var showWeekPicker by remember { mutableStateOf(false) }
+    var compact by remember { mutableStateOf(true) }
+    var enlarged by remember { mutableStateOf(false) }
+    val textScale = if (enlarged) fontScale * 1.2f else fontScale
+    val naturalId = cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId(today)
+    val naturalTerm = terms.firstOrNull { it.id == naturalId }
+    val viewingOtherTerm = term != null && term.id != naturalId
     val interactionState = rememberTimetableInteractionState(currentActualWeek)
     var showUnscheduled by interactionState.showUnscheduled
     var selectedWeek by interactionState.selectedWeek
@@ -184,41 +206,29 @@ private fun TimetableLegacyContent(
         }
     }
 
-    // 已取消分组语义（与恢复一致）：
-    // - 新版跨日调课（moveId != null）按 moveId 折叠为一个原子恢复动作；
-    // - 普通停课（无 moveId、非「已调至」reason）按 日期+真实课程 折叠；
-    // - 旧版模糊调课（无 moveId、reason 为「已调至 …」）逐项单列并标注「待核对」，
-    //   避免同日同课程的独立调课被错误合并，也避免误删可能不相关的调入目标。
-    val termCanceledGroups = remember(occurrenceOverrides, term?.id, rules) {
-        val ruleMap = rules.associateBy { it.id }
-        val canceledRows = occurrenceOverrides
-            .filter {
-                (term == null || it.termId == term?.id) &&
-                    it.canceled &&
-                    it.reason?.startsWith("MERGED_INTO:") != true
+    val termCanceledGroups = remember(occurrenceOverrides, term, timelineEvents) {
+        val rows = occurrenceOverrides.filter { it.termId == term?.id }
+        val canceled = timelineEvents.filter { it.status == cn.edu.haut.campus.core.timeline.EventStatus.CANCELLED_TODAY }
+            .map { cn.edu.haut.campus.core.timeline.CourseOccurrenceTimelineMetadata.decode(it) }
+        // 连堂只按投影的成员恢复，同一门课在同一天的独立时段不能一起删除。
+        val stops = rows.filter {
+            it.canceled && it.moveId.isNullOrBlank() && it.reason?.startsWith("MERGED_INTO:") != true
+        }.groupBy { row ->
+            val occurrence = canceled.firstOrNull {
+                it.date == row.date && row.courseRuleId?.let { id -> id in it.mergedRuleIds } == true
             }
-        val movedGroups = canceledRows
-            .filter { !it.moveId.isNullOrBlank() }
-            .groupBy { it.moveId!! }
-            .values
-            .map { rows ->
-                rows.sortedBy { ov ->
-                    ov.courseRuleId?.let { rId -> ruleMap[rId]?.startPeriod } ?: ov.startPeriod ?: 99
-                }
+            if (row.reason?.startsWith("已调至 ") == true) row.id else occurrence?.occurrenceId ?: row.id
+        }.values
+        val moves = rows.filter {
+            !it.moveId.isNullOrBlank() && it.moveRole == OccurrenceOverride.MOVE_ROLE_SOURCE
+        }.groupBy { it.moveId }.values
+        val edits = rows.filter { !it.canceled && it.moveId.isNullOrBlank() && it.courseRuleId != null }.map { main ->
+            listOf(main) + rows.filter {
+                it.date == main.date && it.canceled && it.courseRuleId != null &&
+                    it.reason == "MERGED_INTO:${main.courseRuleId}"
             }
-        val legacyMoveRows = canceledRows
-            .filter { it.moveId.isNullOrBlank() && it.reason?.startsWith("已调至 ") == true }
-            .map { listOf(it) }
-        val plainGroups = canceledRows
-            .filter { it.moveId.isNullOrBlank() && it.reason?.startsWith("已调至 ") != true }
-            .groupBy { ov ->
-                val resolvedCourseId = ov.courseId ?: ov.courseRuleId?.let { ruleMap[it]?.courseId } ?: ov.id
-                ov.date to resolvedCourseId
-            }
-            .values
-            .map { it.sortedBy { ov -> ov.courseRuleId?.let { rId -> ruleMap[rId]?.startPeriod } ?: ov.startPeriod ?: 99 } }
-        (movedGroups + legacyMoveRows + plainGroups)
-            .sortedByDescending { it.first().date }
+        }
+        (stops + moves + edits).sortedByDescending { it.first().date }
     }
     val termCanceledOverrides = remember(termCanceledGroups) {
         termCanceledGroups.map { it.first() }
@@ -226,7 +236,19 @@ private fun TimetableLegacyContent(
 
     val prevWeekLabel = stringResource(R.string.cis_timetable_action_prev_week)
     val nextWeekLabel = stringResource(R.string.cis_timetable_action_next_week)
-    val maxWeekCount = term?.weekCount ?: 20
+    val maxWeekCount = term?.weekCount?.coerceAtLeast(1) ?: 1
+    if (showWeekPicker && term != null) {
+        WeekPicker(
+            term, selectedWeek, calendarWeek, compact, enlarged,
+            onCompact = { compact = it },
+            onEnlarged = { enlarged = it },
+            onSelect = {
+                selectedWeek = it
+                showWeekPicker = false
+            },
+            onDismiss = { showWeekPicker = false }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -240,17 +262,22 @@ private fun TimetableLegacyContent(
             } else {
                 stringResource(R.string.cis_timetable_week_title, selectedWeek)
             },
-            subtitle = term?.displayName ?: "选择学期",
+            subtitle = if (term == null || viewMode == 2) term?.displayName ?: "选择学期" else {
+                val dates = TeachingWeekCalculator.datesOfTeachingWeek(term, selectedWeek)
+                "${term.displayName} · ${dates.first().format(SHORT_DATE_FMT)}–${dates.last().format(SHORT_DATE_FMT)}"
+            },
             badgeText = if (viewMode == 2) {
                 stringResource(R.string.cis_timetable_badge_all_term)
-            } else if (selectedWeek == currentActualWeek) {
+            } else if (selectedWeek == calendarWeek) {
                 stringResource(R.string.cis_timetable_badge_current_week)
+            } else if (term != null && calendarWeek == null) {
+                if (today < term.startDate) "未开学" else "非教学周"
             } else {
                 null
             },
             onSubtitleClick = { showTermSwitcherDialog = true },
             actions = {
-                if (viewMode != 2 && selectedWeek != currentActualWeek) {
+                if (viewMode != 2 && calendarWeek != null && selectedWeek != currentActualWeek) {
                     XPeachFilterPill(
                         label = stringResource(R.string.cis_timetable_action_back_current_week),
                         selected = true,
@@ -284,7 +311,8 @@ private fun TimetableLegacyContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xxs)
-                .semantics { isTraversalGroup = true },
+                .semantics { isTraversalGroup = true }
+                .then(if (viewMode == 2) Modifier else Modifier.swipeWeek(selectedWeek, maxWeekCount) { selectedWeek = it }),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
@@ -322,11 +350,17 @@ private fun TimetableLegacyContent(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.cis_timetable_week_title, selectedWeek),
+                        text = if (term == null) "选择学期" else "选周 ▾",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = SpacingTokens.Xs)
+                        modifier = Modifier
+                            .testTag("timetable_week_picker")
+                            .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive, minWidth = TouchTargetTokens.MinInteractive)
+                            .clickable(role = Role.Button) {
+                                if (term == null) showTermSwitcherDialog = true else showWeekPicker = true
+                            }
+                            .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Md)
                     )
                     Box(
                         modifier = Modifier
@@ -377,6 +411,19 @@ private fun TimetableLegacyContent(
             modifier = Modifier.padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xs)
         )
 
+        if (viewingOtherTerm && term != null) {
+            CampusTextButton(
+                label = when {
+                    naturalTerm == null -> "本学期暂无数据，前往导入"
+                    term.id == state.lockedTermId -> "已锁定其他学期 · 回本学期"
+                    else -> "正在查看其他学期 · 回本学期"
+                },
+                onClick = {
+                    if (naturalTerm != null) onAction(TimetableUiAction.SelectCurrentTerm(naturalId))
+                    else onNavigateToImporter()
+                }
+            )
+        }
         val pendingCourses = unscheduledCourses.filter { it.termId == term?.id }
         ReducedAnimatedVisibility(
             visible = pendingCourses.isNotEmpty(),
@@ -396,7 +443,10 @@ private fun TimetableLegacyContent(
                         Modifier
                     }
                 )
-                .clickable(role = Role.Button) { showUnscheduled = true }
+                .clickable(role = Role.Button) {
+                    if (pendingCourses.size == 1) schedulingPracticalCourse = pendingCourses.single()
+                    else showUnscheduled = true
+                }
                 .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
             FlowRow(
                 modifier = practicalBannerMod,
@@ -404,12 +454,12 @@ private fun TimetableLegacyContent(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
-                    text = "${pendingCourses.size} 门实践课时间待定（可自定义排课时间）",
+                    text = "${pendingCourses.size} 门实践课待排",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "设置时间 ▸",
+                    text = "全屏排课 ▸",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = XPeachTheme.readablePrimary
@@ -434,17 +484,33 @@ private fun TimetableLegacyContent(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
-                    text = "本学期有 ${termCanceledOverrides.size} 节课已设为单日停课",
+                    text = "停课与单次调整 · ${termCanceledOverrides.size} 条",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = "恢复上课 ▸",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = XPeachTheme.readablePrimary
-                )
+                val only = termCanceledGroups.singleOrNull()
+                if (only != null) {
+                    val quickUndo = rememberTimetableWriteLifecycle(
+                        key = "quick-undo",
+                        writeCompletions = state.writeCompletions,
+                        onConsumeCompletion = { onAction(TimetableUiAction.ConsumeWriteCompletion(it)) }
+                    )
+                    CampusTextButton(
+                        label = if (only.first().canceled && only.first().moveId.isNullOrBlank()) "恢复上课" else "撤销本次调整",
+                        enabled = !quickUndo.pending && !restoreWritePending,
+                        onClick = {
+                            val token = quickUndo.begin(TimetableWriteKind.RestoreCanceledGroup)
+                            onAction(TimetableUiAction.RestoreCanceledGroup(term?.id, only, occurrenceOverrides, token))
+                        }
+                    )
+                    quickUndo.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                } else {
+                    Text("查看与撤销 ▸", style = MaterialTheme.typography.labelMedium, color = XPeachTheme.readablePrimary)
+                }
             }
+        }
+        if (!showCanceledCoursesDialog && restoreNotice != null) {
+            Text(restoreNotice, color = MaterialTheme.colorScheme.error)
         }
         if (showUnscheduled) {
             XPeachAlertDialog(
@@ -532,7 +598,7 @@ private fun TimetableLegacyContent(
                 onDismissRequest = { if (!restoreWritePending) showCanceledCoursesDialog = false },
                 title = {
                     Text(
-                        text = "单日停课记录 (${termCanceledOverrides.size})",
+                        text = "停课与单次调整 (${termCanceledOverrides.size})",
                         style = MaterialTheme.typography.titleLarge
                     )
                 },
@@ -543,13 +609,13 @@ private fun TimetableLegacyContent(
                     ) {
                         if (termCanceledOverrides.isEmpty()) {
                             Text(
-                                text = "当前没有已设单日停课的记录",
+                                text = "暂无停课和调整记录",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Text(
-                                text = "点击「恢复上课」可立即恢复该日排课、桌面小组件与课前提醒",
+                                text = "以下为恢复后的时间和教室，其他周保持不变。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -575,6 +641,12 @@ private fun TimetableLegacyContent(
                                 val maxEp = groupRules.maxOfOrNull { it.endPeriod } ?: ov.endPeriod
                                 val c = (ov.courseId ?: r?.courseId)?.let { courseById[it] }
                                 val isMoveGroup = !ov.moveId.isNullOrBlank()
+                                val originalTime = if (term != null && minSp != null && maxEp != null) {
+                                    val map = ScheduleEngine.periodMapForDate(ov.date, term, periodTimes)
+                                    val start = groupRules.minByOrNull { it.startPeriod }?.customStartTime ?: map[minSp]?.startLocalTime
+                                    val end = groupRules.maxByOrNull { it.endPeriod }?.customEndTime ?: map[maxEp]?.endLocalTime
+                                    if (start != null && end != null) "${start.format(PERIOD_TIME_FMT)}–${end.format(PERIOD_TIME_FMT)}" else null
+                                } else null
                                 val isLegacyMove = ov.moveId.isNullOrBlank() &&
                                     ov.reason?.startsWith("已调至 ") == true
                                 XPeachWell(modifier = Modifier.fillMaxWidth()) {
@@ -598,6 +670,7 @@ private fun TimetableLegacyContent(
                                                     if (minSp != null && maxEp != null) {
                                                         append(" · 第${minSp}-${maxEp}节")
                                                     }
+                                                    originalTime?.let { append(" · $it") }
                                                     val roomLabel = r?.rawRoom ?: ov.room
                                                     if (!roomLabel.isNullOrBlank()) {
                                                         append(" · $roomLabel")
@@ -617,7 +690,12 @@ private fun TimetableLegacyContent(
                                             )
                                         }
                                         XPeachFilterPill(
-                                            label = if (restoreWriteLifecycle.pending) "恢复中…" else "恢复上课",
+                                            label = when {
+                                                restoreWriteLifecycle.pending -> "恢复中…"
+                                                isMoveGroup -> "撤销本次调课"
+                                                !ov.canceled -> "撤销本次调整"
+                                                else -> "恢复上课"
+                                            },
                                             selected = true,
                                             compact = true,
                                             modifier = Modifier.alpha(if (restoreWriteLifecycle.pending) 0.58f else 1f),
@@ -757,7 +835,7 @@ private fun TimetableLegacyContent(
         }
 
         ReducedAnimatedVisibility(
-            visible = currentTermRuleCount == 0 && otherTermsWithCourses.isNotEmpty(),
+            visible = term != null && currentTermRuleCount == 0 && otherTermsWithCourses.isNotEmpty(),
             enter = expandVertically(tween(MotionTokens.MediumMs)) + fadeIn(tween(MotionTokens.ToggleMs)),
             exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs))
         ) {
@@ -798,7 +876,7 @@ private fun TimetableLegacyContent(
                 ) {
                     Text(
                         text = quickTermWriteLifecycle.errorMessage
-                            ?: "当前学期无课，可切至 ${targetOtherTerm.displayName}",
+                            ?: "所选学期无排课 · ${state.examsByTerm[term?.id] ?: 0} 场考试",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (quickTermWriteLifecycle.errorMessage != null) {
                             MaterialTheme.colorScheme.error
@@ -807,7 +885,7 @@ private fun TimetableLegacyContent(
                         }
                     )
                     Text(
-                        text = if (quickTermWriteLifecycle.pending) "写入中…" else "切换 ▸",
+                        text = if (quickTermWriteLifecycle.pending) "切换中…" else "查看其他学期 ▸",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = XPeachTheme.readablePrimary
@@ -816,508 +894,378 @@ private fun TimetableLegacyContent(
             }
         }
 
-        ReducedAnimatedContent(
-            targetState = viewMode to selectedWeek,
-            transitionSpec = {
-                val (initMode, initWeek) = initialState
-                val (targetMode, targetWeek) = targetState
-                val forward = if (initMode != targetMode) {
-                    targetMode >= initMode
-                } else {
-                    targetWeek >= initWeek
-                }
-                val direction = if (forward) {
-                    AnimatedContentTransitionScope.SlideDirection.Start
-                } else {
-                    AnimatedContentTransitionScope.SlideDirection.End
-                }
-                (slideIntoContainer(
-                    towards = direction,
-                    animationSpec = tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)
-                ) { it / 10 } + fadeIn(tween(MotionTokens.ToggleMs))) togetherWith
-                    (slideOutOfContainer(
+        val density = LocalDensity.current
+        val displayDensity = remember(density, textScale) { Density(density.density, textScale) }
+        CompositionLocalProvider(LocalDensity provides displayDensity) {
+            ReducedAnimatedContent(
+                targetState = viewMode to selectedWeek,
+                transitionSpec = {
+                    val (initMode, initWeek) = initialState
+                    val (targetMode, targetWeek) = targetState
+                    val forward = if (initMode != targetMode) {
+                        targetMode >= initMode
+                    } else {
+                        targetWeek >= initWeek
+                    }
+                    val direction = if (forward) {
+                        AnimatedContentTransitionScope.SlideDirection.Start
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.End
+                    }
+                    (slideIntoContainer(
                         towards = direction,
-                        animationSpec = tween(MotionTokens.ToggleMs, easing = FastOutSlowInEasing)
-                    ) { it / 12 } + fadeOut(tween(MotionTokens.FastMs)))
-            },
-            label = "timetableViewWeekTransition",
-            modifier = Modifier.fillMaxSize()
-        ) { (activeMode, activeWeek) ->
-            val activeWeekDates = remember(term, activeWeek) {
-                term?.let { TeachingWeekCalculator.datesOfTeachingWeek(it, activeWeek) }
-                    ?: (0L..6L).map { today.plusDays(it) }
-            }
-            val activeWeekOccurrencesMap = remember(
-                activeWeek,
-                term,
-                timelineEvents,
-                courses,
-                rules,
-                periodTimes,
-                calendarOverrides,
-                occurrenceOverrides,
-                buildings
-            ) {
-                val activeTerm = term ?: return@remember emptyMap<LocalDate, List<ClassOccurrence>>()
-                activeWeekDates.associateWith { date ->
-                    TimelineScheduleAdapter.resolveOccurrencesForDateFromEvents(
-                        date = date,
-                        events = timelineEvents,
-                        term = activeTerm,
-                        periodTimes = periodTimes,
-                        courses = courses,
-                        rules = rules,
-                        calendarOverrides = calendarOverrides,
-                        occurrenceOverrides = occurrenceOverrides,
-                        buildings = buildings
-                    )
+                        animationSpec = tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)
+                    ) { it / 10 } + fadeIn(tween(MotionTokens.ToggleMs))) togetherWith
+                        (slideOutOfContainer(
+                            towards = direction,
+                            animationSpec = tween(MotionTokens.ToggleMs, easing = FastOutSlowInEasing)
+                        ) { it / 12 } + fadeOut(tween(MotionTokens.FastMs)))
+                },
+                label = "timetableViewWeekTransition",
+                modifier = Modifier.fillMaxSize().testTag("timetable_week_body").then(
+                    if (viewMode == 2) Modifier else Modifier.swipeWeek(selectedWeek, maxWeekCount) { selectedWeek = it }
+                )
+            ) { (activeMode, activeWeek) ->
+                val activeWeekDates = remember(term, activeWeek, today) {
+                    term?.let { TeachingWeekCalculator.datesOfTeachingWeek(it, activeWeek) }
+                        ?: (0L..6L).map { today.plusDays(it) }
                 }
-            }
-
-            when (activeMode) {
-                1 -> {
-                    TimetableWeekListView(
-                        weekDates = activeWeekDates,
-                        today = today,
-                        weekOccurrencesMap = activeWeekOccurrencesMap,
-                        onEditOccurrence = openOccurrenceEditor,
-                        onNavigateToMapWithRoom = onNavigateToMapWithRoom
-                    )
-                }
-                2 -> {
-                    RawMasterTimetableView(
-                        termDisplayName = term?.displayName ?: "当前学期",
-                        termId = term?.id,
-                        courses = courses,
-                        rules = rules,
-                        unscheduledCourses = pendingCourses,
-                        canceledOverridesCount = termCanceledOverrides.size,
-                        onAddManualCourse = { showAddCourseDialog = true },
-                        onEditRule = { editingMasterRule = it },
-                        onScheduleUnscheduledCourse = { schedulingPracticalCourse = it },
-                        onOpenCanceledCourses = { showCanceledCoursesDialog = true },
-                        onNavigateToImporter = onNavigateToImporter,
-                        onNavigateToMapWithRoom = onNavigateToMapWithRoom
-                    )
-                }
-                else -> {
-                    val hasWeekendClasses = remember(activeWeekDates, activeWeekOccurrencesMap) {
-                        activeWeekDates.drop(5).any { activeWeekOccurrencesMap[it].orEmpty().isNotEmpty() }
-                    }
-                    val showSevenDays = manualSevenDayOverride ?: hasWeekendClasses
-                    val visibleDates = remember(activeWeekDates, showSevenDays) {
-                        if (showSevenDays) activeWeekDates else activeWeekDates.take(5)
-                    }
-                    val periodAxisWidth = if (isLargeFont) {
-                        SizeTokens.Size64
-                    } else {
-                        TouchTargetTokens.MinInteractive
-                    }
-                    val toggleDaysA11y = stringResource(
-                        if (showSevenDays) {
-                            R.string.cis_timetable_toggle_to_5_days_a11y
-                        } else {
-                            R.string.cis_timetable_toggle_to_7_days_a11y
-                        }
-                    )
-
-                    // 宽阔课表卡片容器（自适应 5日/7日 + 课程名与底部教室胶囊分层解耦 + Liquid Glass 磨砂折射支持）
-                    val sheetShape = RoundedCornerShape(
-                        topStart = RadiusTokens.LiquidCard,
-                        topEnd = RadiusTokens.LiquidCard
-                    )
-                    val sheetBgColor = if (XPeachTheme.isLiquidGlass || XPeachTheme.hasActiveBackdrop) {
-                        MaterialTheme.colorScheme.surface.copy(
-                            alpha = (XPeachTheme.glassCardAlpha * 0.90f).coerceIn(0.62f, 0.94f)
+                val activeWeekOccurrencesMap = remember(
+                    activeWeekDates,
+                    term,
+                    timelineEvents,
+                    courses,
+                    rules,
+                    periodTimes,
+                    calendarOverrides,
+                    occurrenceOverrides,
+                    buildings
+                ) {
+                    val activeTerm = term ?: return@remember emptyMap<LocalDate, List<ClassOccurrence>>()
+                    activeWeekDates.associateWith { date ->
+                        TimelineScheduleAdapter.resolveOccurrencesForDateFromEvents(
+                            date = date,
+                            events = eventsByDate[date].orEmpty(),
+                            term = activeTerm,
+                            periodTimes = periodTimes,
+                            courses = courses,
+                            rules = rules,
+                            calendarOverrides = calendarOverrides,
+                            occurrenceOverrides = occurrenceOverrides,
+                            buildings = buildings
                         )
-                    } else {
-                        MaterialTheme.colorScheme.surface
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Xs)
-                            .clip(sheetShape)
-                            .background(sheetBgColor)
-                            .then(
-                                if (XPeachTheme.isLiquidGlass) {
-                                    Modifier.border(
-                                        BorderTokens.LiquidCardRim,
-                                        XPeachTheme.specularRimBrush(intensity = 1.0f),
-                                        sheetShape
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        // 顶部星期栏（左上角 48dp 无障碍热区一键切换 5日/7日，无周末课时自动展开 5 列大宽格）
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = SpacingTokens.Sm, horizontal = SpacingTokens.Xs),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .testTag("timetable_day_count_toggle")
-                                    .width(periodAxisWidth)
-                                    .defaultMinSize(
-                                        minWidth = TouchTargetTokens.MinInteractive,
-                                        minHeight = TouchTargetTokens.MinInteractive
-                                    )
-                                    .clip(RoundedCornerShape(RadiusTokens.Sm))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                    .semantics(mergeDescendants = true) {
-                                        contentDescription = toggleDaysA11y
-                                    }
-                                    .clickable(role = Role.Button) { manualSevenDayOverride = !showSevenDays }
-                                    .padding(vertical = SpacingTokens.Xs),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = dateMonthLabel(activeWeekDates.firstOrNull()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = XPeachTheme.readablePrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = if (showSevenDays) "7日▾" else "5日▾",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                }
 
-                            for (date in visibleDates) {
-                                val isToday = date == today
-                                val dayCount = activeWeekOccurrencesMap[date].orEmpty().size
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = SpacingTokens.Hairline)
-                                        .clip(RoundedCornerShape(RadiusTokens.Md))
-                                        .background(
-                                            if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
-                                        )
-                                        .padding(vertical = SpacingTokens.Xs),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = date.dayOfWeek.ChineseLabel.replace("周", ""),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Text(
-                                        text = if (isLargeFont) "${date.dayOfMonth}" else date.format(SHORT_DATE_FMT),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isToday) {
-                                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
-                                        } else if (dayCount > 0) {
-                                            XPeachTheme.readablePrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                when (activeMode) {
+                    1 -> {
+                        TimetableWeekListView(
+                            weekDates = activeWeekDates,
+                            today = today,
+                            weekOccurrencesMap = activeWeekOccurrencesMap,
+                            onEditOccurrence = openOccurrenceEditor,
+                            onNavigateToMapWithRoom = onNavigateToMapWithRoom
+                        )
+                    }
+                    2 -> {
+                        RawMasterTimetableView(
+                            termDisplayName = term?.displayName ?: "当前学期",
+                            termId = term?.id,
+                            courses = courses,
+                            rules = rules,
+                            unscheduledCourses = pendingCourses,
+                            canceledOverridesCount = termCanceledOverrides.size,
+                            onAddManualCourse = { showAddCourseDialog = true },
+                            onEditRule = { editingMasterRule = it },
+                            onScheduleUnscheduledCourse = { schedulingPracticalCourse = it },
+                            onOpenCanceledCourses = { showCanceledCoursesDialog = true },
+                            onNavigateToImporter = onNavigateToImporter,
+                            onNavigateToMapWithRoom = onNavigateToMapWithRoom
+                        )
+                    }
+                    else -> {
+                        val hasWeekendClasses = remember(activeWeekDates, activeWeekOccurrencesMap) {
+                            activeWeekDates.drop(5).any { activeWeekOccurrencesMap[it].orEmpty().isNotEmpty() }
                         }
-                        XPeachInsetDivider(verticalPadding = SpacingTokens.None)
-
-                        // 1-10/12 节高透气网格（行高随 fontScale 自适应增大 + 午休/晚间视觉分段线 + 底部 Dock 避让）
-                        val baseSlotHeight = if (showSevenDays) {
-                            SizeTokens.Size64 + SpacingTokens.Xs
-                        } else {
-                            SizeTokens.Size72
+                        val showSevenDays = manualSevenDayOverride ?: hasWeekendClasses
+                        val visibleDates = remember(activeWeekDates, showSevenDays) {
+                            if (showSevenDays) activeWeekDates else activeWeekDates.take(5)
                         }
-                        val slotHeightDp = if (isLargeFont) {
-                            baseSlotHeight * fontScale.coerceIn(1f, 1.6f)
-                        } else {
-                            baseSlotHeight
-                        }
-                        val maxOccEndPeriod = remember(activeWeekOccurrencesMap) {
-                            activeWeekOccurrencesMap.values.flatten().maxOfOrNull { it.endPeriod } ?: 10
-                        }
-                        val displayedPeriodMap = remember(activeWeekDates, term, periodTimes) {
-                            val weekStart = activeWeekDates.firstOrNull()
-                            val activeTerm = term
-                            if (activeTerm == null || weekStart == null) {
-                                emptyMap()
+                        val periodAxisWidth = TouchTargetTokens.MinInteractive * textScale.coerceAtLeast(1f)
+                        val toggleDaysA11y = stringResource(
+                            if (showSevenDays) {
+                                R.string.cis_timetable_toggle_to_5_days_a11y
                             } else {
-                                ScheduleEngine.periodMapForDate(weekStart, activeTerm, periodTimes)
+                                R.string.cis_timetable_toggle_to_7_days_a11y
                             }
-                        }
-                        val maxPeriods = maxOf(
-                            10,
-                            displayedPeriodMap.keys.maxOrNull() ?: 10,
-                            maxOccEndPeriod
                         )
-                        val periodByNo = displayedPeriodMap
 
+                        // 窄屏和大字号保留最小列宽，避免课程与教室互相挤压。
+                        val sheetShape = RoundedCornerShape(
+                            topStart = RadiusTokens.LiquidCard,
+                            topEnd = RadiusTokens.LiquidCard
+                        )
+                        val sheetBgColor = if (XPeachTheme.isLiquidGlass || XPeachTheme.hasActiveBackdrop) {
+                            MaterialTheme.colorScheme.surface.copy(
+                                alpha = (XPeachTheme.glassCardAlpha * 0.90f).coerceIn(0.62f, 0.94f)
+                            )
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Xs)
+                                .padding(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Xs)
+                                .clip(sheetShape)
+                                .background(sheetBgColor)
+                                .then(
+                                    if (XPeachTheme.isLiquidGlass) {
+                                        Modifier.border(
+                                            BorderTokens.LiquidCardRim,
+                                            XPeachTheme.specularRimBrush(intensity = 1.0f),
+                                            sheetShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.width(periodAxisWidth)
-                                ) {
-                                    for (p in 1..maxPeriods) {
-                                        val pt = periodByNo[p]
-                                        val isSectionEnd = p == 4 || p == 8
-                                        Box(
+                            if (activeWeekOccurrencesMap.values.all { it.isEmpty() }) {
+                                Text(
+                                    if (term == null) "选择学期或导入课表" else "第 $activeWeek 周暂无排课 · ${state.examsByTerm[term.id] ?: 0} 场学期考试",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(SpacingTokens.Sm)
+                                )
+                            }
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val minDay = (if (compact) SizeTokens.Size48 else SizeTokens.Size72) * textScale.coerceAtLeast(1f)
+                                val gridWidth = maxOf(maxWidth, periodAxisWidth + minDay * visibleDates.size + SpacingTokens.Xs * 2)
+                                Column(Modifier.horizontalScroll(rememberScrollState(), enabled = gridWidth > maxWidth).width(gridWidth)) {
+                                    // 顶部星期栏（左上角 48dp 无障碍热区一键切换 5日/7日，无周末课时自动展开 5 列大宽格）
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = SpacingTokens.Sm, horizontal = SpacingTokens.Xs),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
                                             modifier = Modifier
-                                                .height(slotHeightDp)
-                                                .fillMaxWidth()
+                                                .testTag("timetable_day_count_toggle")
+                                                .width(periodAxisWidth)
+                                                .defaultMinSize(
+                                                    minWidth = TouchTargetTokens.MinInteractive,
+                                                    minHeight = TouchTargetTokens.MinInteractive
+                                                )
+                                                .clip(RoundedCornerShape(RadiusTokens.Sm))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = toggleDaysA11y
+                                                }
+                                                .clickable(role = Role.Button) { manualSevenDayOverride = !showSevenDays }
+                                                .padding(vertical = SpacingTokens.Xs),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
                                         ) {
+                                            Text(
+                                                text = dateMonthLabel(activeWeekDates.firstOrNull()),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = XPeachTheme.readablePrimary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Text(
+                                                text = if (showSevenDays) "7日▾" else "5日▾",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+
+                                        for (date in visibleDates) {
+                                            val isToday = date == today
+                                            val dayCount = activeWeekOccurrencesMap[date].orEmpty().size
                                             Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(horizontal = SpacingTokens.Hairline)
+                                                    .clip(RoundedCornerShape(RadiusTokens.Md))
+                                                    .background(
+                                                        if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
+                                                    )
+                                                    .padding(vertical = SpacingTokens.Xs),
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Text(
-                                                    text = "$p",
+                                                    text = date.dayOfWeek.ChineseLabel.replace("周", ""),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     softWrap = false
                                                 )
-                                                if (pt != null) {
-                                                    Text(
-                                                        text = pt.startLocalTime.format(PERIOD_TIME_FMT),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                            if (isSectionEnd) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(BorderTokens.ChartGuide)
-                                                        .align(Alignment.BottomCenter)
-                                                        .background(XPeachTheme.readablePrimary.copy(alpha = 0.22f))
+                                                Text(
+                                                    text = if (isLargeFont || showSevenDays) "${date.dayOfMonth}" else date.format(SHORT_DATE_FMT),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isToday) {
+                                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
+                                                    } else if (dayCount > 0) {
+                                                        XPeachTheme.readablePrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
                                     }
-                                }
+                                    XPeachInsetDivider(verticalPadding = SpacingTokens.None)
 
-                                for (date in visibleDates) {
-                                    val dayOccurrences = activeWeekOccurrencesMap[date].orEmpty()
-                                    val isToday = date == today
-                                    val groupedBySlot = remember(dayOccurrences) {
-                                        dayOccurrences
-                                            .sortedBy { it.startPeriod }
-                                            .groupBy { it.startPeriod to it.endPeriod }
+                                    val slotHeightDp = (if (compact) SizeTokens.Size72 else SizeTokens.Size96) * textScale.coerceAtLeast(1f)
+                                    val maxOccEndPeriod = remember(activeWeekOccurrencesMap) {
+                                        activeWeekOccurrencesMap.values.flatten().maxOfOrNull { it.endPeriod } ?: 10
                                     }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(slotHeightDp * maxPeriods)
-                                            .clip(RoundedCornerShape(RadiusTokens.Sm))
-                                            .background(
-                                                if (isToday) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
-                                                else Color.Transparent
-                                            )
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxSize()) {
-                                            for (p in 1..maxPeriods) {
-                                                val isSectionEnd = p == 4 || p == 8
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(slotHeightDp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(if (isSectionEnd) BorderTokens.ChartGuide else BorderTokens.Hairline)
-                                                            .align(Alignment.BottomCenter)
-                                                            .background(
-                                                                if (isSectionEnd) {
-                                                                    XPeachTheme.readablePrimary.copy(alpha = 0.22f)
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
-                                                                }
-                                                            )
-                                                    )
-                                                }
-                                            }
+                                    val displayedPeriodMap = remember(activeWeekDates, term, periodTimes, today) {
+                                        val weekStart = today.takeIf { it in activeWeekDates } ?: activeWeekDates.firstOrNull()
+                                        val activeTerm = term
+                                        if (activeTerm == null || weekStart == null) {
+                                            emptyMap()
+                                        } else {
+                                            ScheduleEngine.periodMapForDate(weekStart, activeTerm, periodTimes)
                                         }
+                                    }
+                                    val maxPeriods = maxOf(
+                                        10,
+                                        displayedPeriodMap.keys.maxOrNull() ?: 10,
+                                        maxOccEndPeriod
+                                    )
+                                    val periodByNo = displayedPeriodMap
 
-                                        for ((_, slotGroup) in groupedBySlot) {
-                                            val occ = slotGroup.first()
-                                            val overlapExtra = slotGroup.size - 1
-                                            val span = (occ.endPeriod - occ.startPeriod + 1).coerceAtLeast(1)
-                                            val topOffset = slotHeightDp * (occ.startPeriod - 1)
-                                            val blockHeight = slotHeightDp * span
-                                            val accentColor = XPeachTheme.courseAccent(occ.colorArgb)
-                                            val blockBg = XPeachTheme.courseContainer(occ.colorArgb, active = isToday)
-                                            val blockBorder = XPeachTheme.courseBorder(occ.colorArgb, active = isToday)
-                                            val compactRoom = if (isLargeFont) {
-                                                formatLargeFontCompactGridRoom(occ.rawRoom)
-                                            } else {
-                                                formatCompactGridRoom(occ.rawRoom, compact = showSevenDays)
-                                            }
-                                            val cellShape = RoundedCornerShape(
-                                                if (showSevenDays) RadiusTokens.Md else RadiusTokens.Control
-                                            )
-                                            val cellA11y = stringResource(
-                                                R.string.cis_timetable_course_cell_a11y,
-                                                occ.courseName,
-                                                occ.startPeriod,
-                                                occ.endPeriod,
-                                                occ.rawRoom
-                                            )
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .offset(y = topOffset)
-                                                    .height(blockHeight)
-                                                    .padding(
-                                                        horizontal = if (showSevenDays) SpacingTokens.Hairline else SpacingTokens.Xxs,
-                                                        vertical = SpacingTokens.Xxs
-                                                    )
-                                                    .clip(cellShape)
-                                                    .background(blockBg)
-                                                    .border(BorderTokens.Fresh, blockBorder, cellShape)
-                                                    .semantics(mergeDescendants = true) {
-                                                        contentDescription = cellA11y
-                                                    }
-                                                    .clickable(role = Role.Button) { openOccurrenceEditor(occ) }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Xs)
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                            Column(
+                                                modifier = Modifier.width(periodAxisWidth)
                                             ) {
-                                                Column(modifier = Modifier.fillMaxSize()) {
+                                                for (p in 1..maxPeriods) {
+                                                    val pt = periodByNo[p]
+                                                    val isSectionEnd = p == 4 || p == 8
                                                     Box(
                                                         modifier = Modifier
+                                                            .height(slotHeightDp)
                                                             .fillMaxWidth()
-                                                            .height(SizeTokens.IndicatorThin)
-                                                            .background(accentColor)
-                                                    )
-                                                    Column(
-                                                        verticalArrangement = Arrangement.SpaceBetween,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .padding(
-                                                                horizontal = if (showSevenDays) SpacingTokens.Compact else SpacingTokens.Sm,
-                                                                vertical = SpacingTokens.Xs
-                                                            )
                                                     ) {
-                                                        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
+                                                        Column(
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.Center
+                                                        ) {
                                                             Text(
-                                                                text = occ.courseName,
+                                                                text = "$p",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
                                                                 color = MaterialTheme.colorScheme.onSurface,
-                                                                style = if (showSevenDays || isLargeFont) {
-                                                                    MaterialTheme.typography.labelSmall.copy(
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        lineHeight = TypographyTokens.CompactLabelLineHeight
-                                                                    )
-                                                                } else {
-                                                                    MaterialTheme.typography.labelMedium.copy(
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        lineHeight = TypographyTokens.LabelSmallLineHeight
-                                                                    )
-                                                                },
-                                                                maxLines = if (isLargeFont) {
-                                                                    if (span >= 3) 4 else 3
-                                                                } else if (span >= 3) {
-                                                                    6
-                                                                } else if (showSevenDays) {
-                                                                    4
-                                                                } else {
-                                                                    5
-                                                                },
-                                                                overflow = TextOverflow.Ellipsis
+                                                                maxLines = 1,
+                                                                softWrap = false
                                                             )
-                                                            if (!showSevenDays && (!isLargeFont || span >= 3) && !occ.teacher.isNullOrBlank() && overlapExtra == 0) {
+                                                            if (pt != null) {
                                                                 Text(
-                                                                    text = occ.teacher!!,
-                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                        fontSize = TypographyTokens.CompactLabelSize,
-                                                                        lineHeight = TypographyTokens.MicroLineHeight
-                                                                    ),
+                                                                    text = pt.startLocalTime.format(PERIOD_TIME_FMT),
+                                                                    style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     maxLines = 1,
+                                                                    softWrap = false,
                                                                     overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
-                                                            if (overlapExtra > 0) {
-                                                                Text(
-                                                                    text = "+${overlapExtra}门重课",
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = accentColor,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    maxLines = 1
-                                                                )
-                                                            }
                                                         }
-
-                                                        if (compactRoom.isNotBlank()) {
+                                                        if (isSectionEnd) {
                                                             Box(
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .clip(
-                                                                        RoundedCornerShape(
-                                                                            if (showSevenDays) RadiusTokens.Xxs else RadiusTokens.Xs
-                                                                        )
-                                                                    )
-                                                                    .background(accentColor.copy(alpha = 0.13f))
-                                                                    .padding(
-                                                                        horizontal = if (showSevenDays) SpacingTokens.Compact else SpacingTokens.Xs,
-                                                                        vertical = SpacingTokens.Xxs
-                                                                    )
+                                                                    .height(BorderTokens.ChartGuide)
+                                                                    .align(Alignment.BottomCenter)
+                                                                    .background(XPeachTheme.readablePrimary.copy(alpha = 0.22f))
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            for (date in visibleDates) {
+                                                val dayOccurrences = activeWeekOccurrencesMap[date].orEmpty()
+                                                val isToday = date == today
+                                                val groupedBySlot = remember(dayOccurrences) { gridGroups(dayOccurrences) }
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(slotHeightDp * maxPeriods)
+                                                        .clip(RoundedCornerShape(RadiusTokens.Sm))
+                                                        .background(
+                                                            if (isToday) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
+                                                            else Color.Transparent
+                                                        )
+                                                ) {
+                                                    Column(modifier = Modifier.fillMaxSize()) {
+                                                        for (p in 1..maxPeriods) {
+                                                            val isSectionEnd = p == 4 || p == 8
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(slotHeightDp)
                                                             ) {
-                                                                Text(
-                                                                    text = compactRoom,
-                                                                    color = accentColor,
-                                                                    style = if (showSevenDays) {
-                                                                        MaterialTheme.typography.labelSmall.copy(
-                                                                            fontSize = TypographyTokens.CompactLabelSize,
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                            lineHeight = TypographyTokens.MicroTightLineHeight
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(if (isSectionEnd) BorderTokens.ChartGuide else BorderTokens.Hairline)
+                                                                        .align(Alignment.BottomCenter)
+                                                                        .background(
+                                                                            if (isSectionEnd) {
+                                                                                XPeachTheme.readablePrimary.copy(alpha = 0.22f)
+                                                                            } else {
+                                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+                                                                            }
                                                                         )
-                                                                    } else {
-                                                                        MaterialTheme.typography.labelSmall.copy(
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                            lineHeight = TypographyTokens.CompactLabelLineHeight
-                                                                        )
-                                                                    },
-                                                                    maxLines = if (isLargeFont) 1 else 2,
-                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
+                                                        }
+                                                    }
+
+                                                    for (group in groupedBySlot) {
+                                                        WeekCourseBlock(
+                                                            group, dayOccurrences, slotHeightDp, now.takeIf { isToday }, compact, openOccurrenceEditor
+                                                        )
+                                                    }
+                                                    if (isToday) {
+                                                        now?.let { periodLinePosition(it, displayedPeriodMap.values) }?.let { position ->
+                                                            Box(
+                                                                Modifier.fillMaxWidth().offset(y = slotHeightDp * position)
+                                                                    .height(BorderTokens.ChartGuide)
+                                                                    .background(MaterialTheme.colorScheme.tertiary)
+                                                                    .testTag("timetable_now_line")
+                                                            )
                                                         }
                                                     }
                                                 }
                                             }
                                         }
+                                        Spacer(
+                                            modifier = Modifier
+                                                .testTag("timetable_grid_dock_clearance")
+                                                .navigationBarsPadding()
+                                                .height(SpacingTokens.FloatingDockClearance)
+                                        )
                                     }
                                 }
                             }
-                            Spacer(
-                                modifier = Modifier
-                                    .testTag("timetable_grid_dock_clearance")
-                                    .navigationBarsPadding()
-                                    .height(SpacingTokens.FloatingDockClearance)
-                            )
                         }
                     }
                 }
@@ -1326,7 +1274,7 @@ private fun TimetableLegacyContent(
     }
 
     TimetableEditingDialogs(
-        editingOccurrence = editingOccurrence,
+        editingOccurrence = editingOccurrence?.takeIf { it.ownerTermId == term?.id },
         onEditingOccurrenceDismiss = { editingOccurrence = null },
         editingMasterRule = editingMasterRule,
         onEditingMasterRuleDismiss = { editingMasterRule = null },
@@ -1343,6 +1291,8 @@ private fun TimetableLegacyContent(
         onTermSwitcherDialogDismiss = { showTermSwitcherDialog = false },
         term = term,
         terms = terms,
+        examsByTerm = state.examsByTerm,
+        schedule = state,
         courses = courses,
         rules = rules,
         today = today,

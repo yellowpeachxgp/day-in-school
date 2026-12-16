@@ -42,6 +42,18 @@ sealed interface TimetableUiAction {
         val occurrence: ClassOccurrence,
         val writeToken: String? = null
     ) : TimetableUiAction
+    data class AddMakeup(
+        val source: CourseScheduleRule,
+        val date: LocalDate,
+        val first: Int,
+        val last: Int,
+        val room: String,
+        val writeToken: String
+    ) : TimetableUiAction
+    data class DeleteMakeup(
+        val row: OccurrenceOverride,
+        val writeToken: String
+    ) : TimetableUiAction
     data class CancelClassOccurrence(
         val occurrence: ClassOccurrence,
         val termId: String,

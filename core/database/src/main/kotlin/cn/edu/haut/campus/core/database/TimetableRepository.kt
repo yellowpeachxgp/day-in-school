@@ -1047,7 +1047,26 @@ class TimetableRepository internal constructor(
         )
     }
 
-    suspend fun saveOccurrenceOverride(override: OccurrenceOverride) = writeCourseAggregates(
+    suspend fun addMakeup(source: CourseScheduleRule, date: LocalDate, first: Int, last: Int, room: String) {
+        val row = OccurrenceOverride(
+            id = "ov_makeup_" + UUID.randomUUID(),
+            termId = source.termId,
+            courseId = source.courseId,
+            date = date,
+            startPeriod = first,
+            endPeriod = last,
+            room = room,
+            reason = "单次补课"
+        )
+        saveOccurrenceOverride(row, source)
+    }
+
+    suspend fun saveOccurrenceOverride(override: OccurrenceOverride) = saveOccurrenceOverride(override, null)
+
+    private suspend fun saveOccurrenceOverride(
+        override: OccurrenceOverride,
+        makeupSource: CourseScheduleRule?
+    ) = writeCourseAggregates(
         courseIdsProvider = {
             override.courseId?.let(::setOf)
                 ?: override.courseRuleId?.let { courseIdsForRules(setOf(it)) }.orEmpty()
@@ -1055,7 +1074,7 @@ class TimetableRepository internal constructor(
         actor = Actor.USER,
         actorDetail = "occurrence-override-save"
     ) {
-        occurrenceStore.saveOccurrenceOverride(override)
+        occurrenceStore.saveOccurrenceOverride(override, makeupSource)
     }
 
     suspend fun saveSingleDayOccurrenceEdit(

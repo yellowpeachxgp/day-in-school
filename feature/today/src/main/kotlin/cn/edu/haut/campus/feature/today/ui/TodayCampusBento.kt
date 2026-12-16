@@ -133,9 +133,7 @@ internal fun TodayCampusBentoSection(
     )
 
     val currentTermExams = remember(examSchedules, activeTermId) {
-        val effectiveTermId = activeTermId?.takeIf { it.isNotBlank() }
-            ?: cn.edu.haut.campus.core.model.AcademicTermResolver.defaultTermId()
-        examSchedules.filter { it.termId == effectiveTermId }
+        examSchedules.filter { it.termId == activeTermId }
     }
 
     val nearestExam = remember(currentTermExams, selectedDate, todayDate) {
@@ -246,9 +244,9 @@ internal fun TodayCampusBentoSection(
             title = "考试与成绩",
             badgeText = "学业",
             subtitle = when {
-                currentTermExams.isNotEmpty() -> "本学期 ${currentTermExams.size} 场考试 · 成绩与绩点"
-                examSchedules.isNotEmpty() -> "本学期暂未发布考试 · 历史 ${examSchedules.size} 场"
-                else -> "本学期暂未发布考试 · 成绩与绩点"
+                currentTermExams.isNotEmpty() -> "所选学期 ${currentTermExams.size} 场考试 · 成绩与绩点"
+                examSchedules.isNotEmpty() -> "所选学期 0 场考试 · 其他学期 ${examSchedules.size} 场"
+                else -> "所选学期暂无考试记录 · 成绩与绩点"
             },
             onClick = onNavigateToGrades
         )
@@ -311,7 +309,7 @@ internal fun TodayCampusBentoSection(
                         ?: firstWaiting.trackingNumber
                     "$codeLabel · $stationOrTitle"
                 } else {
-                    "取件码汇总与查件"
+                    "手动录入或粘贴取件通知"
                 },
                 highlighted = waitingCount > 0,
                 onClick = onNavigateToParcelHub
