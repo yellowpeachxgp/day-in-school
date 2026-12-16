@@ -73,6 +73,7 @@ internal fun GradesGpaSummaryCard(
     modifier: Modifier = Modifier
 ) {
     val stackStats = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val simulationBase = gpaReport.cumulativeGpa?.takeUnless { privacyMasked }
     val provenanceKind = if (officialSnapshot != null) {
         ProvenanceBadgeKind.OFFICIAL
     } else {
@@ -126,16 +127,18 @@ internal fun GradesGpaSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
-                XPeachFilterPill(
-                    label = stringResource(
-                        if (showSimulatorSection) R.string.cis_grades_gpa_action_simulator_close
-                        else R.string.cis_grades_gpa_action_simulator_open
-                    ),
-                    selected = showSimulatorSection,
-                    compact = true,
-                    onClick = onToggleSimulator,
-                    modifier = Modifier.testTag("grades_toggle_simulator")
-                )
+                if (simulationBase != null) {
+                    XPeachFilterPill(
+                        label = stringResource(
+                            if (showSimulatorSection) R.string.cis_grades_gpa_action_simulator_close
+                            else R.string.cis_grades_gpa_action_simulator_open
+                        ),
+                        selected = showSimulatorSection,
+                        compact = true,
+                        onClick = onToggleSimulator,
+                        modifier = Modifier.testTag("grades_toggle_simulator")
+                    )
+                }
                 if (gpaReport.termTrends.isNotEmpty()) {
                     XPeachFilterPill(
                         label = stringResource(
@@ -218,17 +221,18 @@ internal fun GradesGpaSummaryCard(
         // 目标绩点与新修学分测算
         val reducedMotion = LocalReducedMotion.current
         ReducedAnimatedVisibility(
-            visible = showSimulatorSection,
+            visible = showSimulatorSection && simulationBase != null,
             enter = expandVertically(tween(MotionTokens.durationMs(MotionTokens.MediumMs, reducedMotion))) +
                 fadeIn(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))),
             exit = shrinkVertically(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))) +
                 fadeOut(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))),
             label = "gradesSimulatorVisibility"
         ) {
+            // 退出动画期间仍可能保留内容，切换遮罩时立即移除测算值。
+            val baseGpa = simulationBase?.toFloat() ?: return@ReducedAnimatedVisibility
             Column(modifier = Modifier.testTag("grades_simulator_section")) {
                 XPeachInsetDivider(verticalPadding = SpacingTokens.Regular)
                 val baseCredits = gpaReport.gpaIncludedCredits.toFloat().coerceAtLeast(0f)
-                val baseGpa = gpaReport.cumulativeGpa?.toFloat() ?: 3.2f
                 val totalSimCredits = (baseCredits + simulatedNewCredits).coerceAtLeast(1f)
                 val projectedGpa = ((baseCredits * baseGpa) + (simulatedNewCredits * simulatedNewGpa)) / totalSimCredits
 

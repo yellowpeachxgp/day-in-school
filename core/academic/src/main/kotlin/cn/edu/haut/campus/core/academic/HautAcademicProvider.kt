@@ -613,7 +613,7 @@ object HautZfsoftParser {
                 ?: throw AcademicReadException("SOURCE_DATA_INVALID", "课表开始节次无效")
             val endPeriod = jcParts.lastOrNull()?.toIntOrNull()
                 ?: throw AcademicReadException("SOURCE_DATA_INVALID", "课表结束节次无效")
-            if (jcParts.size !in 1..2 || startPeriod < 1 || endPeriod !in startPeriod..30) {
+            if (jcParts.size !in 1..2 || startPeriod < 1 || endPeriod !in startPeriod..PeriodTimeEditor.MAX_PERIOD_NO) {
                 throw AcademicReadException("SOURCE_DATA_INVALID", "课表节次范围无效")
             }
 
@@ -924,15 +924,21 @@ object HautZfsoftParser {
         return csvContent.lineSequence()
             .map { it.trim() }
             .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("课程名") }
-            .mapNotNull { line ->
+            .map { line ->
                 val cols = line.split(",").map { it.trim() }
-                if (cols.size < 7) return@mapNotNull null
+                if (cols.size < 7) throw AcademicReadException("SOURCE_DATA_INVALID", "课表字段不完整，请检查导入内容")
                 val name = cols[0]
                 val teacher = cols[1].ifBlank { null }
-                val weekday = DayOfWeek.of((cols[2].toIntOrNull() ?: 1).coerceIn(1, 7))
-                val startPeriod = cols[3].toIntOrNull() ?: 1
-                val endPeriod = cols[4].toIntOrNull() ?: startPeriod
-                val weeks = WeeksSetParser.parse(cols[5]).ifEmpty { (1..16).toSet() }
+                val weekdayNo = cols[2].toIntOrNull()
+                val startPeriod = cols[3].toIntOrNull()
+                val endPeriod = cols[4].toIntOrNull()
+                if (weekdayNo == null || weekdayNo !in 1..7 || startPeriod == null || startPeriod < 1 ||
+                    endPeriod == null || endPeriod !in startPeriod..PeriodTimeEditor.MAX_PERIOD_NO
+                ) {
+                    throw AcademicReadException("SOURCE_DATA_INVALID", "课表星期或节次无效，请检查导入内容")
+                }
+                val weekday = DayOfWeek.of(weekdayNo)
+                val weeks = parseTeachingWeeks(cols[5])
                 val room = cols[6].ifBlank { "待定教室" }
                 val credit = cols.getOrNull(7)?.toBigDecimalOrNull()
                 ImportCourseCandidate(

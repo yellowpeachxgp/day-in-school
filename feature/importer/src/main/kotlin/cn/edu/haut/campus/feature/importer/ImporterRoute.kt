@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import cn.edu.haut.campus.core.academic.AcademicReadException
 import cn.edu.haut.campus.core.academic.HautAcademicEndpoints
 import cn.edu.haut.campus.core.academic.HautSessionManager
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
@@ -383,7 +384,17 @@ internal fun ImporterRoute(
                     }
                 } else {
                     pendingInterchangeMeta = null
-                    val candidates = HautZfsoftParser.parseCsvSchedule(csvInputText)
+                    val candidates = try {
+                        HautZfsoftParser.parseCsvSchedule(csvInputText)
+                    } catch (error: AcademicReadException) {
+                        diffPreview = null
+                        statusBannerTone = ImporterBannerTone.ERROR
+                        statusBanner = context.getString(
+                            R.string.importer_msg_parse_text_failed,
+                            error.message ?: context.getString(R.string.importer_msg_parse_text_fallback)
+                        )
+                        return@launch
+                    }
                     diffPreview = repository.timetableRepository.previewCourseImportDiff(
                         termId = termId,
                         source = CourseSource.CSV_ICS,

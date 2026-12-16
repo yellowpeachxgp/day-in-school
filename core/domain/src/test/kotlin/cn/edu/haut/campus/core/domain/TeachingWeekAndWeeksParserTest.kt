@@ -43,6 +43,15 @@ class TeachingWeekAndWeeksParserTest {
     }
 
     @Test
+    fun invalidWeekRangesDoNotExpandOrReturnPartialWeeks() {
+        for (raw in listOf("1-2147483647", "2147483647", "1,99999999999", "1-3,0周", "1-81", "8-3", "1,坏数据周")) {
+            assertEquals(raw, emptySet<Int>(), WeeksSetParser.parse(raw))
+        }
+        assertEquals(setOf(79, 80), WeeksSetParser.parse("79-80周"))
+        assertEquals("1,2147483647周", WeeksSetParser.format(setOf(1, Int.MAX_VALUE)))
+    }
+
+    @Test
     fun `format week set into human readable labels`() {
         assertEquals("1-16周", WeeksSetParser.format((1..16).toSet()))
         assertEquals("1-15单周", WeeksSetParser.format(setOf(1, 3, 5, 7, 9, 11, 13, 15)))

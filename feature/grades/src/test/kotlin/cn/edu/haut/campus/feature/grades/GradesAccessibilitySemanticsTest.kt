@@ -243,6 +243,33 @@ class GradesAccessibilitySemanticsTest {
     }
 
     @Test
+    fun simulatorHidesOnPrivacyChangeOrMissingGpa() {
+        val content = GradesPreviewFixtures.stateFor(GradesScreenStatus.CONTENT)
+        var state by mutableStateOf(content)
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                GradesScreen(state = state, onAction = {})
+            }
+        }
+        composeRule.onNodeWithTag("grades_toggle_simulator").performScrollTo().performClick()
+        composeRule.onNodeWithTag("grades_simulator_section").assertExists()
+
+        state = content.copy(prefs = content.prefs.copy(gpaPrivacyShieldEnabled = true))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("grades_toggle_simulator").assertDoesNotExist()
+        composeRule.onNodeWithTag("grades_simulator_section").assertDoesNotExist()
+
+        state = content.copy(
+            prefs = content.prefs.copy(officialGpaValuePlain = null, gpaPrivacyShieldEnabled = false),
+            attempts = content.attempts.map { it.copy(gradePoint = null) }
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("grades_gpa_primary_value").assertExists()
+        composeRule.onNodeWithTag("grades_toggle_simulator").assertDoesNotExist()
+        composeRule.onNodeWithTag("grades_simulator_section").assertDoesNotExist()
+    }
+
+    @Test
     fun topBarActionsAndReducedMotionSimulatorToggleWorkCleanly() {
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {

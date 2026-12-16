@@ -249,7 +249,9 @@ class ChaoxingGateway(
             names[code] = name
             table.cell(row, "教师")?.let { teachers[code] = it }
             val meetings = grouped.getOrPut(code) { ArrayList() }
-            for (slot in ChaoxingTimeParser.slots(table.cell(row, "上课时间"))) {
+            val slots = ChaoxingTimeParser.slots(table.cell(row, "上课时间"))
+            if (slots.isEmpty()) throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "超星课表存在无法解析的时段")
+            for (slot in slots) {
                 meetings += RemoteMeeting(
                     weekday = slot.weekday,
                     startSection = slot.startSection,

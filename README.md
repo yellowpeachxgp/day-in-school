@@ -2,7 +2,9 @@
 
 面向河南工业大学（莲花街校区 / 嵩山路校区）的 Android 课表、学业、校园地图与校园生活工具。
 
-项目基于 **Android 12–16 (MinSdk 31 / TargetSdk 36)** 构建，采用 **Kotlin 2.1 + Jetpack Compose + Material 3 + Room (v7) + WorkManager + AppWidget (`RemoteViews` + `Chronometer`)** 多模块架构。
+项目基于 **Android 12–16 (MinSdk 31 / TargetSdk 36)** 构建，采用 **Kotlin 2.1 + Jetpack Compose + Material 3 + Room (v15) + WorkManager + AppWidget (`RemoteViews` + `Chronometer`)** 多模块架构。
+
+[下载最新正式版](https://github.com/yellowpeachxgp/day-in-school/releases/latest) · [上游项目与鸣谢](#上游项目与鸣谢) · [云端仓库](https://github.com/yellowpeachxgp/cloud-in-school)
 
 ---
 
@@ -57,7 +59,7 @@
 
 ---
 
-## 2. 模块结构 (20 Modules)
+## 2. 主要模块
 
 | 模块路径 | 类型 | 说明 |
 | --- | --- | --- |
@@ -65,7 +67,7 @@
 | `:core:model` | Pure Kotlin JVM | 课表、成绩、考试、地图、提醒、水电、自习专注、社团与小组件领域模型 |
 | `:core:domain` | Pure Kotlin JVM | 教学周计算、比例时间轴、课间识别、冲突检测、导入差异对比、GPA 计算、提醒计划与自习专注状态机 (`FocusSessionEngine`) |
 | `:core:campusservices` | Android Library | 校园服务核心层：HTTPS 域名白名单守卫 (`OfficialServiceRoutePolicy`)、WebView 会话管理 (`SchoolWebSessionManager`)、水电加密存储与协议解析 (`WanxiaoProtocolParser`)、采样策略 (`UtilitySamplingPolicy`)、图书馆 OPAC 适配与馆藏快照提取 (`OfficialLibraryWebAdapter`) |
-| `:core:database` | Android Library (Room) | Room 数据库（v4，含 `MIGRATION_1_2` / `MIGRATION_2_3` / `MIGRATION_3_4`）、DAO、DataStore 配置、AES-GCM 凭据加密、`CampusRepository` 与多钩子全量擦除 |
+| `:core:database` | Android Library (Room) | Room 数据库（v15）、DAO、DataStore 配置、AES-GCM 凭据加密、`CampusRepository` 与多钩子全量擦除 |
 | `:core:reminder` | Android Library | 课前/考前提醒子系统 (`ReminderCoordinator`) 与完全隔离的自习专注闹钟子系统 (`FocusCoordinator` / `AndroidFocusAlarmScheduler`) |
 | `:core:designsystem` | Android Library (Compose) | Material 3 主题配色（工大蓝默认主题与 Android 12+ 壁纸动态取色）、通用组件及 `CampusMetricChart` 趋势图组件 |
 | `:core:academic` | Android Library | 教务 CAS 登录、课表/考试/成绩抓取、CSV 解析及 `univ-timetable/v1` 双向课表适配器 (`TimetableInterchangeAdapter`) |
@@ -115,3 +117,32 @@
 ### GitHub Actions
 - [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)：推送或 PR 时运行单元测试并构建 Debug / Release APK。
 - [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml)：推送 `v*.*.*` 标签或手动触发时运行测试、签名打包 Release APK 并发布到 GitHub Releases。
+
+
+## 上游项目与鸣谢
+
+感谢以下项目的作者和贡献者。表中列出我们实际使用的代码、格式和设计参考，方便大家从功能找到原项目。
+
+| 上游项目 | 在「日在校园」中的用途 |
+| --- | --- |
+| [rainthink-vanilla/HAUTPocket](https://github.com/rainthink-vanilla/HAUTPocket) | 移植或改编宿舍水电、馆藏检索、图书馆网页会话与预约、专注计时和课表互通。[逐项映射](docs/HAUTPOCKET_MIGRATION_PROVENANCE.md) · [MIT 许可](licenses/HAUTPocket-MIT.txt) |
+| [Halo0sama/ExpressAssistant](https://github.com/Halo0sama/ExpressAssistant) | 在客户端与云端重构快递聚合、去重、取件码和预计送达时间解析、日报及助手规则。[改编记录](docs/provenance/PARCEL_HUB_UPSTREAM.md) · [MIT 许可](licenses/ExpressAssistant-MIT.txt) |
+| [3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket) | 经 HAUTPocket 传递鸣谢，涉及校园助手的产品思路与部分构建配置。 |
+| [rainthink-vanilla/univ-timetable](https://github.com/rainthink-vanilla/univ-timetable) | 课表导入、导出采用的互通格式。 |
+| [Glass-HQ/liquid-glass](https://github.com/Glass-HQ/liquid-glass) | 界面玻璃效果的折射与高光设计参考。[实现说明](core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/LiquidGlassOptics.kt) |
+| [PaddlePaddle/PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | 端侧文字识别、图像处理与解码。采用 PP-OCRv6 的[检测模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx)和[识别模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx)。 |
+| [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) · [TomRoush/PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 分别用于离线模型推理和 PDF 文本、位置提取。[模型版本与组件许可](core/textextract/licenses/THIRD_PARTY.md) |
+
+### 公开接口资料
+
+以下项目帮助我们核对了公开接口与响应字段。对应客户端逻辑由本项目独立实现。
+
+- **正方教务课表**使用了 [yusixian/AISchedule_myparser](https://github.com/yusixian/AISchedule_myparser) 与 [openschoolcn/zfn_api](https://github.com/openschoolcn/zfn_api) 记录的查询路径和字段信息。
+- **完美校园水电**参考了 [DragonYH/astrbot_plugin_wanxiao_electricity](https://github.com/DragonYH/astrbot_plugin_wanxiao_electricity)、[JustaSage/ZCST_FEE_Bot](https://github.com/JustaSage/ZCST_FEE_Bot) 和 [zuwei522/perfect-campus_electricity-alert](https://github.com/zuwei522/perfect-campus_electricity-alert) 的房间绑定、表计和余额字段说明。
+
+### 基础组件和测试工具
+
+- 应用采用 [Kotlin](https://github.com/JetBrains/kotlin)、[Kotlin 协程](https://github.com/Kotlin/kotlinx.coroutines)、[AndroidX 与 Compose](https://github.com/androidx/androidx)、[Material Components](https://github.com/material-components/material-components-android) 和 [OkHttp](https://github.com/square/okhttp)。
+- 构建和回归测试使用 [Gradle](https://github.com/gradle/gradle)、[JUnit 4](https://github.com/junit-team/junit4)、[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi) 和 [JSON-java](https://github.com/stleary/JSON-java)。
+
+完整版权声明、传递许可、公开资料来源和美术资产使用边界见[第三方声明](THIRD_PARTY_NOTICES.md)。感谢所有贡献代码、文档、测试和校园资料的同学。

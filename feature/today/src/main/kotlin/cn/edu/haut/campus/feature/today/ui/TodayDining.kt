@@ -111,7 +111,7 @@ internal fun TodayDiningRecommendHeroCard(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
                 Text(
-                    text = "下课去 · ${primary.profile.name} ★${primary.averageStars}",
+                    text = "下课去 · ${primary.profile.name} 参考★${primary.averageStars}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -138,7 +138,7 @@ internal fun TodayDiningRecommendHeroCard(
         Spacer(modifier = Modifier.height(SpacingTokens.Xs))
 
         Text(
-            text = "推荐：${primary.recommendedDishes.joinToString(" · ")}",
+            text = "推荐：${primary.recommendedDishes.joinToString(" · ").ifBlank { "当前无符合偏好的菜品" }}",
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
@@ -176,6 +176,11 @@ internal fun TodayDiningRecommendHeroCard(
             )
         }
     }
+}
+
+internal fun diningReviewLabel(dish: AggregatedDishRating): String {
+    val source = if (dish.hasPresetRating) "含预设参考分 · " else ""
+    return "${source}${dish.totalReviewCount} 条个人评价"
 }
 
 internal fun diningPriceLabel(price: Int, review: CanteenDishReview?): String {
@@ -279,7 +284,7 @@ internal fun CampusDiningRecommendationDialog(
                             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
-                                text = "首选 · ${primary.profile.name} ★${primary.averageStars}",
+                                text = "首选 · ${primary.profile.name} 参考★${primary.averageStars}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = XPeachTheme.readablePrimary
@@ -304,7 +309,7 @@ internal fun CampusDiningRecommendationDialog(
                         )
                         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                         Text(
-                            text = "推荐档口：${primary.recommendedDishes.joinToString(" / ")}",
+                            text = "推荐档口：${primary.recommendedDishes.joinToString(" / ").ifBlank { "当前无符合偏好的菜品" }}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
@@ -395,7 +400,7 @@ internal fun CampusDiningRecommendationDialog(
                                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
-                                        text = "${cand.profile.name} ★${cand.averageStars}",
+                                        text = "${cand.profile.name} 参考★${cand.averageStars}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -414,7 +419,7 @@ internal fun CampusDiningRecommendationDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = cand.recommendedDishes.joinToString(" · "),
+                                    text = cand.recommendedDishes.joinToString(" · ").ifBlank { "当前无符合偏好的菜品" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -539,7 +544,7 @@ internal fun CampusDiningRecommendationDialog(
                                         }
                                     }
                                     Text(
-                                        text = "${dish.canteenShortName} · ${dish.stallLocation} · ${dish.totalReviewCount}人评价",
+                                        text = "${dish.canteenShortName} · ${dish.stallLocation} · ${diningReviewLabel(dish)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
