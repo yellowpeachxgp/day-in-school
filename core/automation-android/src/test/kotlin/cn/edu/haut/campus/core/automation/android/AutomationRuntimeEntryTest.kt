@@ -48,6 +48,8 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import cn.edu.haut.campus.core.database.ActiveSession
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -80,6 +82,12 @@ class AutomationRuntimeEntryTest {
         }
     }
 
+    private fun withIsolatedSession(block: suspend (Application, ActiveSession) -> Unit) = runBlocking {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val session = isolatedSession(context)
+        withContext(Dispatchers.IO) { block(context, session) }
+    }
+
     private class WakeClock(var value: Instant) : Clock() {
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(value, zone)
@@ -87,9 +95,7 @@ class AutomationRuntimeEntryTest {
     }
 
     @Test
-    fun newSyncGrantRejectsOlderScheduledDirectAndOutboxTriggersBeforeDedupe() = runBlocking(Dispatchers.IO) {
-        val context: Application = RuntimeEnvironment.getApplication()
-        val session = isolatedSession(context)
+    fun newSyncGrantRejectsOlderScheduledDirectAndOutboxTriggersBeforeDedupe() = withIsolatedSession { context, session ->
         val dao = session.repository.automationDatabase.automationDao()
         val due = Instant.parse("2026-03-02T00:00:00Z")
         val clock = WakeClock(due.minusSeconds(60))
@@ -160,9 +166,7 @@ class AutomationRuntimeEntryTest {
     }
 
     @Test
-    fun committedDataDrivesFourTemplatesAcrossDuplicateWakePauseAndRestore() = runBlocking(Dispatchers.IO) {
-        val context: Application = RuntimeEnvironment.getApplication()
-        val session = isolatedSession(context)
+    fun committedDataDrivesFourTemplatesAcrossDuplicateWakePauseAndRestore() = withIsolatedSession { context, session ->
         val database = session.repository.automationDatabase
         val scope = session.repository.automationScope
         val dao = database.campusDao()
