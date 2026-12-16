@@ -31,7 +31,15 @@ fun parseYuanToFen(input: String, requirePositive: Boolean = false): Long {
     return fen
 }
 
-/** UI/ViewModel 共用的草稿转换，保证预览与提交使用完全相同的分摊规则构造。 */
+internal const val LEDGER_UNKNOWN_NOTICE = "上次记账可能已入账，请先核对群账本。名单变化后不能按新名单重试。"
+internal const val ROSTER_REVIEW_NOTICE = "宿舍成员已变化，未提交本次账目。请重新预览并核对每人的分摊金额。"
+
+internal class DormLedgerRosterChanged : Exception(ROSTER_REVIEW_NOTICE)
+
+internal fun List<DormMember>.activeLedgerIds(): List<String> =
+    filter { it.isActive }.map { it.memberId }.sorted()
+
+/** 预览与新建使用相同的显式参与人。历史记录仍按原规则读取。 */
 fun buildDormSplitRule(
     type: DormSplitRuleType,
     activeMemberIds: Collection<String>,
@@ -39,7 +47,10 @@ fun buildDormSplitRule(
     ratioWeightTexts: Map<String, String>,
     stayDayTexts: Map<String, String>,
 ): DormSplitRule = when (type) {
-    DormSplitRuleType.EQUAL -> DormSplitRule(DormSplitRuleType.EQUAL)
+    DormSplitRuleType.EQUAL -> {
+        require(activeMemberIds.isNotEmpty()) { "暂无可参与分摊的成员" }
+        DormSplitRule(DormSplitRuleType.SELECTED, participantMemberIds = activeMemberIds.sorted())
+    }
     DormSplitRuleType.SELECTED -> {
         val selected = selectedParticipantIds.filter { it in activeMemberIds }.sorted()
         require(selected.isNotEmpty()) { "请至少选择一名分摊成员" }

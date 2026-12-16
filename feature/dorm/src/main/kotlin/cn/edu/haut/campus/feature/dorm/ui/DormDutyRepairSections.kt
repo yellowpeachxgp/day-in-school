@@ -84,7 +84,9 @@ internal fun DutyTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (Dor
                 subtitle = stringResource(R.string.cis_dorm_duty_tasks_subtitle),
             )
             val tasks = snapshot?.dutyTasks.orEmpty()
-            if (tasks.isEmpty()) {
+            if (cn.edu.haut.campus.feature.dorm.DormPart.TASKS in snapshot?.failedParts.orEmpty()) {
+                Text("值日任务未能完整加载，请重试。")
+            } else if (tasks.isEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_dorm_duty_tasks_empty),
                     style = MaterialTheme.typography.bodySmall,
@@ -192,13 +194,13 @@ private fun DutyTaskRow(
             ) {
                 if (task.status == DormDutyTaskStatus.PENDING) {
                     val isAssignee = currentMember?.memberId == task.assignedMemberId
-                    val target = members.firstOrNull { it.isActive && it.memberId != task.assignedMemberId }
+                    val targets = members.filter { it.isActive && it.memberId != task.assignedMemberId }
                     CampusOutlinedButton(
                         label = if (isAssignee) "完成" else "仅负责人完成",
                         enabled = !actionInFlight && isAssignee,
                         onClick = { onAction(DormUiAction.CompleteDutyTask(task.taskId)) },
                     )
-                    if (target != null) {
+                    for (target in if (hasOpenSwap || hasAcceptedSwap) targets.take(1) else targets) {
                         val canRequest = isAssignee || canManage
                         CampusTextButton(
                             label = if (hasOpenSwap || hasAcceptedSwap) "已有换班" else "请" + target.displayLabel + "代值",
@@ -400,6 +402,7 @@ private fun RepairRow(
                 style = MaterialTheme.typography.labelSmall,
             )
             Text(text = repair.description, style = MaterialTheme.typography.bodySmall)
+            Text("报修时间 " + repair.createdAt + "　最近更新 " + repair.updatedAt, style = MaterialTheme.typography.labelSmall)
             Text(
                 text = "报告人 " + memberLabel(members, repair.reporterMemberId) +
                     (repair.assignedMemberId?.let { " · 协调人 " + memberLabel(members, it) } ?: ""),

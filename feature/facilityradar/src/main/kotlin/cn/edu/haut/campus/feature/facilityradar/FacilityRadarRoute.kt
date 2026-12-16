@@ -10,7 +10,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.contentPackIdentityEpoch
 import cn.edu.haut.campus.core.reminder.ReminderPermissions
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiEffect
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityRadarScreen
@@ -22,9 +24,13 @@ fun FacilityRadarRoute(
     activeSession: ActiveSession,
     onBack: () -> Unit,
     onNavigateToCloudLogin: () -> Unit,
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
-    val sessionKey = facilityRadarSessionKey(activeSession.profileId, activeSession.generation)
+    val epochs = remember(activeSession) { activeSession.repository.contentPackIdentityEpoch }
+    val identityEpoch by epochs.collectAsStateWithLifecycle(initialValue = -1L)
+    if (identityEpoch < 0L) return
+    val sessionKey = facilityRadarSessionKey(activeSession.profileId, activeSession.generation) + ":" + identityEpoch
     val repositoryFactory = remember(context, sessionKey) {
         suspend { createCommunityFacilityRadarRepository(context, activeSession) }
     }
@@ -33,6 +39,7 @@ fun FacilityRadarRoute(
         repositoryFactory = repositoryFactory,
         onBack = onBack,
         onNavigateToCloudLogin = onNavigateToCloudLogin,
+        onNavigateToMap = onNavigateToMap,
         onOpenNotificationSettings = { context.startActivity(ReminderPermissions.buildNotificationSettingsIntent(context)) },
     )
 }
@@ -45,6 +52,7 @@ internal fun FacilityRadarRoute(
     onNavigateToCloudLogin: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     clock: Clock = Clock.systemUTC(),
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val viewModelStoreOwner = rememberFacilityRadarViewModelStoreOwner(sessionKey)
     val factory = remember(repositoryFactory, clock) { FacilityRadarViewModel.factory(repositoryFactory, clock) }
@@ -68,5 +76,5 @@ internal fun FacilityRadarRoute(
         }
     }
 
-    FacilityRadarScreen(state = state, onAction = viewModel::dispatch)
+    FacilityRadarScreen(state = state, onAction = viewModel::dispatch, onNavigateToMap = onNavigateToMap)
 }

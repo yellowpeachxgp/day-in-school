@@ -62,6 +62,7 @@ dependencies {
     implementation(project(":core:campus-graph"))
     implementation(project(":core:solver"))
     implementation(project(":core:timeline"))
+    implementation(project(":core:guide-android"))
     implementation(project(":core:vault"))
     api(project(":core:domain"))
     api(project(":core:database"))

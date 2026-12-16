@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.automation.WeatherLocationPort
 import cn.edu.haut.campus.core.automation.WeatherResponseCacheStore
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.automationScope
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.CustomCampusZoneCodec
@@ -34,14 +35,17 @@ class RepositoryWeatherLocationPort(
     private val repository: CampusRepository
 ) : WeatherLocationPort {
     override suspend fun referencePoint(scope: SchoolAccountScope, campusId: CampusId?): GeoPoint? {
-        val target = campusId ?: scope.campusId ?: return null
+        if (scope != repository.automationScope) return null
         val preferences = repository.campusServicesRepository.preferencesFlow.first()
+        val target = campusId ?: scope.campusId ?: preferences.selectedCampusId
+            .takeUnless { it.isBlank() || it == "auto" }?.let(::CampusId) ?: return null
         val custom = runCatching { CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson) }
             .getOrDefault(emptyList())
             .firstOrNull { it.campusId == target.value }
         if (custom != null) return GeoPoint(custom.centerLatitude, custom.centerLongitude)
 
-        val polygon = CoarseGeofenceMonitor.CAMPUS_POLYGONS[target].orEmpty()
+        if (!repository.supportsHautServices) return null
+        val polygon = CoarseGeofenceMonitor.CAMPUS_POLYGONS[CampusId("haut-" + target.value.removePrefix("haut-"))].orEmpty()
         if (polygon.isEmpty()) return null
         return GeoPoint(
             latitude = polygon.map { it.latitude }.average(),

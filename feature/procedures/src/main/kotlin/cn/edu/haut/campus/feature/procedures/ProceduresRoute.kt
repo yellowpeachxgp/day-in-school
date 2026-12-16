@@ -1,11 +1,6 @@
 package cn.edu.haut.campus.feature.procedures
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.ActivityNotFoundException
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +16,7 @@ import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
+import cn.edu.haut.campus.core.guide.android.GuideWebActions
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiEffect
@@ -40,7 +36,7 @@ fun ProceduresRoute(
         ProceduresScreen(
             state = ProceduresUiState(
                 status = ProceduresStatus.UNSUPPORTED,
-                errorMessage = "当前学校暂未收录办事指南。内置目录仅适用于河南工业大学（HAUT）。"
+                errorMessage = "暂未收录这所学校的办事指南。"
             ),
             onAction = {},
             onBack = onBack
@@ -58,18 +54,6 @@ fun ProceduresRoute(
         )
     }
     val guidePackage = guideRuntime.procedurePackage.getOrNull()
-    if (guidePackage == null) {
-        ProceduresScreen(
-            state = ProceduresUiState(
-                status = ProceduresStatus.ERROR,
-                errorMessage = "内置办事流程包无法读取或验签，办事目录已停用。"
-            ),
-            onAction = {},
-            onBack = onBack
-        )
-        return
-    }
-
     val factory = remember(context, activeSession.profileId, activeSession.generation) {
         ProceduresViewModel.factory(
             accountScope = repository.currentAccountScope,
@@ -100,8 +84,8 @@ fun ProceduresRoute(
                     }
                 }
                 is ProceduresUiEffect.CopyText -> {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText(effect.label, effect.text))
+                    val copied = GuideWebActions.copy(context, effect.label, effect.text)
+                    viewModel.onAction(ProceduresUiAction.CopyResult(copied))
                 }
             }
         }
@@ -116,14 +100,5 @@ fun ProceduresRoute(
 
 /** 只响应用户点击，交给系统处理网页地址。 */
 internal fun openProcedureUrl(context: Context, url: String): Boolean {
-    val uri = Uri.parse(url)
-    if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
-    return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (error: ActivityNotFoundException) {
-        false
-    } catch (error: SecurityException) {
-        false
-    }
+    return GuideWebActions.open(context, url)
 }

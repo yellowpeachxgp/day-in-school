@@ -9,7 +9,7 @@ import java.time.LocalDate
  * 一日回放的输入事件：从 TimelineEvent 提取的最小时间/地点证据。
  *
  * 时间是校区本地「分钟-of-day」（0..1439+，跨午夜事件可超过 1440）；
- * [endMinute] 为 null 表示截止点或时间不确定事件，它们只有锚点、不参与步行衔接。
+ * [timeOnly] 只列入提醒。已定位的办事步骤即使没有结束时间，也保留到访锚点，不推测停留时长。
  */
 internal data class DayReplayStopInput(
     val eventId: String,
@@ -19,7 +19,9 @@ internal data class DayReplayStopInput(
     val endMinute: Int?,
     val rawRoom: String?,
     val buildingIdHint: String?,
-    val status: EventStatus
+    val status: EventStatus,
+    val campusIdHint: String? = null,
+    val timeOnly: Boolean = kind == TimelineKind.OPPORTUNITY_MILESTONE || kind == TimelineKind.TASK_DUE
 ) {
     init {
         require(startMinute in 0..2879) { "事件开始分钟越界: " + startMinute }
@@ -93,7 +95,8 @@ internal data class DayReplayPlan(
     val date: LocalDate,
     val stops: List<DayReplayStop>,
     val legs: List<DayReplayLeg>,
-    val stats: DayReplayCommuteStats
+    val stats: DayReplayCommuteStats,
+    val reminders: List<DayReplayStopInput> = emptyList()
 ) {
     val unresolvedStopCount: Int get() = stops.count { it.building == null }
 

@@ -45,6 +45,8 @@ import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.dorm.R
+import cn.edu.haut.campus.feature.dorm.DormPart
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormTab
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
@@ -55,6 +57,8 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiState
 fun DormScreen(
     state: DormUiState,
     onAction: (DormUiAction) -> Unit,
+    privateControls: @Composable () -> Unit = {},
+    rotationControls: @Composable (Boolean) -> Unit = {},
     groupControls: @Composable () -> Unit = {},
 ) {
     Column(
@@ -141,7 +145,7 @@ fun DormScreen(
                 }
                 DormScreenStatus.CONTENT,
                 DormScreenStatus.PARTIAL,
-                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls)
+                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls, rotationControls, privateControls)
                 DormScreenStatus.ERROR_RETRYABLE,
                 DormScreenStatus.ERROR_NON_RETRYABLE,
                 DormScreenStatus.NEEDS_PERMISSION,
@@ -167,7 +171,13 @@ private fun EmptyDormContent(state: DormUiState, onAction: (DormUiAction) -> Uni
 }
 
 @Composable
-private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, groupControls: @Composable () -> Unit) {
+private fun DormContent(
+    state: DormUiState,
+    onAction: (DormUiAction) -> Unit,
+    groupControls: @Composable () -> Unit,
+    rotationControls: @Composable (Boolean) -> Unit,
+    privateControls: @Composable () -> Unit,
+) {
     val snapshot = state.snapshot
     when (state.status) {
         DormScreenStatus.PARTIAL -> CampusStateBanner(
@@ -201,10 +211,31 @@ private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, gr
         selectedIndex = DormTab.entries.indexOf(state.selectedTab).coerceAtLeast(0),
         onSelect = { index -> onAction(DormUiAction.SelectTab(DormTab.entries[index])) },
     )
+    val failures = snapshot?.failedParts.orEmpty()
+    val related = when (state.selectedTab) {
+        DormTab.LEDGER -> setOf(DormPart.ENTRIES, DormPart.BALANCES, DormPart.SETTLEMENTS)
+        DormTab.DUTY -> setOf(DormPart.ROTAS, DormPart.TASKS, DormPart.SWAPS)
+        DormTab.REPAIRS -> setOf(DormPart.REPAIRS)
+    }
+    for (part in DormPart.entries.filter { it in failures && (it == DormPart.MEMBERS || it in related) }) {
+        CampusOutlinedButton(
+            label = if (state.retrying == part) "正在重试${part.label}" else "重新加载${part.label}",
+            enabled = !state.loading && !state.actionInFlight,
+            onClick = { onAction(DormUiAction.RetryPart(part)) },
+        )
+    }
+    if (state.selectedTab != DormTab.DUTY && DormPart.MEMBERS !in failures &&
+        (state.selectedTab != DormTab.LEDGER || DormPart.ENTRIES !in failures) &&
+        (state.selectedTab != DormTab.REPAIRS || DormPart.REPAIRS !in failures)) privateControls()
+    val displayed = state.copy(actionInFlight = state.actionInFlight || state.loading || DormPart.MEMBERS in failures)
     when (state.selectedTab) {
-        DormTab.LEDGER -> LedgerTab(state, snapshot, onAction)
-        DormTab.DUTY -> DutyTab(state, snapshot, onAction)
-        DormTab.REPAIRS -> RepairTab(state, snapshot, onAction)
+        DormTab.LEDGER -> LedgerTab(displayed, snapshot, onAction)
+        DormTab.DUTY -> {
+            val locked = displayed.actionInFlight || related.any { it in failures }
+            rotationControls(!locked)
+            DutyTab(displayed.copy(actionInFlight = locked), snapshot, onAction)
+        }
+        DormTab.REPAIRS -> if (DormPart.REPAIRS !in failures) RepairTab(displayed, snapshot, onAction)
     }
 }
 

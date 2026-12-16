@@ -145,7 +145,9 @@ data class CourseOffering(
     val roundId: String,
     val courseCode: String? = null,
     val credits: BigDecimal? = null,
-    val classes: List<TeachingClass> = emptyList()
+    val classes: List<TeachingClass> = emptyList(),
+    /** 目录明确声明的先修课，空列表不代表已由学校核验。 */
+    val prerequisites: List<String> = emptyList()
 ) {
 
     init {

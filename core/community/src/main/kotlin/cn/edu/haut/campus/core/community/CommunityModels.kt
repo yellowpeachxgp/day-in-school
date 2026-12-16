@@ -13,6 +13,7 @@ enum class CommunityFeature {
     DUTY,
     REPAIRS,
     PLACE_STATUS,
+    SHIFTS,
 }
 
 data class CommunityFeatureDecision(
