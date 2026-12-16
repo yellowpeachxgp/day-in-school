@@ -77,7 +77,9 @@ data class CourseSandboxInput(
     val fixedEvents: List<TimelineEvent> = emptyList(),
     val catalogAvailable: Boolean = true,
     /** 替补时尽量保留原方案的教学班，不修改原草稿或已存方案。 */
-    val preferredClassIds: Map<String, String> = emptyMap()
+    val preferredClassIds: Map<String, String> = emptyMap(),
+    /** 原方案派生的必选范围，只在本次求解生效，不写成用户指定的开课编号。 */
+    internal val replacementGroups: Map<String, Set<String>> = emptyMap()
 ) {
     init {
         require(termId.isNotBlank()) { "选课沙盘必须绑定学期" }

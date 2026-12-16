@@ -21,9 +21,13 @@ class CampusCatalogCacheTest {
         assertTrue(cachedCampusCatalog(null, "haut").competitions.isNotEmpty())
         val malformed = """{"school_id":"haut","version":41,"competitions":[],"clubs":false}"""
         val foreign = """{"school_id":"other","version":42,"clubs":[{"id":"club","name":"其他学校"}]}"""
-        for (cached in listOf(cachedCampusCatalog(malformed, "haut"), cachedCampusCatalog(foreign, "haut"),
-            cachedCampusCatalog(null, "other"))) {
+        val header = """{"school_id":"haut","version":52}"""
+        val noTitle = """{"school_id":"haut","version":52,"bulletin":{"enabled":true}}"""
+        for (cached in listOf(malformed, foreign, header, noTitle).map { cachedCampusCatalog(it, "haut") } +
+            cachedCampusCatalog(null, "other")) {
             assertFalse(cached.bulletin.enabled)
+            assertEquals("", cached.bulletin.title)
+            assertEquals("", cached.bulletin.content)
             assertFalse(cached.isFromCloud)
             assertTrue(cached.clubs.isEmpty() && cached.competitions.isEmpty() && cached.channels.isEmpty())
         }

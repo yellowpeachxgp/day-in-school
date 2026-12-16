@@ -3040,19 +3040,21 @@ object CampusCloudOidcHelper {
         data.readCompleteCatalog(::parseCampusContentJson)
 
     fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? =
-        decodeCampusContentSource(rawJson)?.visibleAt(System.currentTimeMillis())
+        campusContentObject(rawJson)?.let(::parseCampusContentJson)
 
-    /** 缓存保留原始时段，供离线读取、切换校区和跨越有效期边界时重新计算。 */
-    fun decodeCampusContentSource(rawJson: String?): CampusCommunityCloudCatalog? {
+    private fun campusContentObject(rawJson: String?): JSONObject? {
         if (rawJson.isNullOrBlank()) return null
-        val data = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
-        return decodeCampusContent(data)
+        return runCatching { JSONObject(rawJson) }.getOrNull()
     }
 
-    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? =
-        decodeCampusContent(data)?.visibleAt(System.currentTimeMillis())
+    /** 离线缓存只保留实际收到的条目和原始时段。残缺的旧快照仍可读取已有社团。 */
+    fun decodeCampusContentSource(rawJson: String?): CampusCommunityCloudCatalog? =
+        campusContentObject(rawJson)?.let { decodeCampusContent(it, useLegacyLists = false) }?.takeIf { it.isFromCloud }
 
-    private fun decodeCampusContent(data: JSONObject): CampusCommunityCloudCatalog? {
+    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? =
+        decodeCampusContent(data, useLegacyLists = true)?.visibleAt(System.currentTimeMillis())
+
+    private fun decodeCampusContent(data: JSONObject, useLegacyLists: Boolean): CampusCommunityCloudCatalog? {
         return runCatching {
             for (field in listOf("channels", "clubs", "competitions")) {
                 require(!data.has(field) || data.optJSONArray(field) != null)
@@ -3064,17 +3066,19 @@ object CampusCloudOidcHelper {
             if (version < 2L) return@runCatching null
             val updatedAt = data.optCleanString("updated_at", "")
             val bObj = data.optJSONObject("bulletin")
-            val bulletin = if (bObj != null) {
+            val bulletin = if (bObj != null && bObj.contentEnabled()) {
+                val title = bObj.optCleanString("title")
+                require(title.isNotBlank())
                 CampusCommunityBulletin(
-                    enabled = bObj.contentEnabled(),
+                    enabled = true,
                     availability = bObj.contentAvailability(),
-                    title = bObj.optCleanString("title", "河工大合作社团与交流群云端直通车"),
+                    title = title,
                     content = bObj.optCleanString("content", ""),
                     tag = bObj.optCleanString("tag", "云端实时同步").ifBlank { "云端实时同步" },
                     actionUrl = bObj.optCleanString("action_url", "")
                 )
             } else {
-                CampusCommunityBulletin()
+                CampusCommunityBulletin(enabled = false, title = "", content = "", tag = "")
             }
 
             val chArr = data.optJSONArray("channels")
@@ -3269,9 +3273,6 @@ object CampusCloudOidcHelper {
                 }
             }.sortedWith(compareByDescending<CampusCompetitionItem> { it.pinned }.thenBy { it.sortOrder })
 
-            // 仅旧版缺字段时回退。明确空数组、全部停用都表示没有可展示的竞赛。
-            val effectiveCompetitions = if (compArr == null) PresetCampusCommunityCatalog.defaultCompetitions else parsedCompetitions
-
             val offObj = data.optJSONObject("official_channels") ?: data.optJSONObject("officialChannels")
             val officialChannels = if (offObj != null) {
                 val rawChUrl = offObj.optCleanString(
@@ -3308,9 +3309,9 @@ object CampusCloudOidcHelper {
                 updatedAtIso = updatedAt,
                 bulletin = bulletin,
                 officialChannels = officialChannels,
-                channels = if (chArr != null) parsedChannels else PresetCampusCommunityCatalog.defaultQqChannels,
-                clubs = if (clArr != null) parsedClubs else PresetCampusCommunityCatalog.defaultCampusClubs,
-                competitions = effectiveCompetitions,
+                channels = if (useLegacyLists && chArr == null) PresetCampusCommunityCatalog.defaultQqChannels else parsedChannels,
+                clubs = if (useLegacyLists && clArr == null) PresetCampusCommunityCatalog.defaultCampusClubs else parsedClubs,
+                competitions = if (useLegacyLists && compArr == null) PresetCampusCommunityCatalog.defaultCompetitions else parsedCompetitions,
                 isFromCloud = bObj != null || chArr != null || clArr != null || compArr != null || offObj != null
             )
         }.getOrNull()

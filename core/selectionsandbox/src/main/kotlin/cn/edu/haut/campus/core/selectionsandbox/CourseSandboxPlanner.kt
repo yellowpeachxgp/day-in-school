@@ -130,7 +130,12 @@ object CourseSandboxPlanner {
 
     private fun restoreOriginalClassIds(solution: ScheduleSolution): ScheduleSolution = solution.copy(
         selections = solution.selections.map { selected ->
-            selected.copy(option = selected.option.copy(id = originalClassId(selected.option)))
+            val option = selected.option
+            val key = option.id
+            val classId = stripSolverClassKey(key)
+            if (classId == key) return@map selected
+            val offeringId = key.substring(key.indexOf(':') + 1, key.length - classId.length - 1)
+            selected.copy(option = option.copy(id = classId, offeringId = offeringId))
         },
         uncertainties = solution.uncertainties.map { uncertainty ->
             uncertainty.copy(candidateIds = uncertainty.candidateIds.map(::stripSolverClassKey))
@@ -182,8 +187,16 @@ object CourseSandboxPlanner {
             }
         }
 
+        // 同课程的可替补班次共用一个求解变量。复合班次键始终保留真实开课编号，供保存和导出还原。
+        val aliases = buildMap<String, String> {
+            input.replacementGroups.forEach { (original, members) ->
+                if (members.size > 1) members.forEach { put(it, original) }
+            }
+        }
+        fun variable(id: String) = aliases[id] ?: id
+        val inherited = aliases.values.toSet()
         val hard = ArrayList<HardConstraint>()
-        val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds).toSortedSet()
+        val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds + inherited).toSortedSet()
         requiredOfferingIds.forEach { offeringId ->
             hard += HardConstraint.RequireOffering(offeringId, offeringById[offeringId]?.name)
         }
@@ -214,7 +227,9 @@ object CourseSandboxPlanner {
         val sameCourse = input.offerings.groupBy { DegreeAuditor.normalizedCourseCode(it.courseCode) }
             .filterKeys { it != null }.values.filter { it.size > 1 }
             .map { group -> group.map { it.id }.toSet() }
-        (input.constraints.mutuallyExclusiveOfferingGroups + sameCourse).distinct().forEach { group ->
+        val exclusions = (input.constraints.mutuallyExclusiveOfferingGroups + sameCourse)
+            .map { group -> group.map(::variable).toSet() }.filter { it.size > 1 }
+        exclusions.distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
             // 简单分隔符拼接非单射（{a+b,c} 与 {a,b+c} 碰撞），逐元素长度前缀编码保证单射；
             // 完全相同的重复组语义等价，distinct 去重后共享同一约束。
@@ -261,7 +276,8 @@ object CourseSandboxPlanner {
             )
         }
         val changed = candidates.filter { option ->
-            input.preferredClassIds[option.offeringId]?.let { it != originalClassId(option) } == true
+            val original = variable(option.offeringId)
+            input.preferredClassIds[original]?.let { original != option.offeringId || it != originalClassId(option) } == true
         }.map { it.id }.toSet()
         if (changed.isNotEmpty()) soft += WeightedPreference.CandidatePenalty(
             changed, 10_000_000, id = "replacement", label = "更换已选教学班"
@@ -280,7 +296,9 @@ object CourseSandboxPlanner {
         }
 
         return SelectionProblem(
-            candidates = candidates,
+            candidates = candidates.map { option ->
+                aliases[option.offeringId]?.let { option.copy(offeringId = it) } ?: option
+            },
             hard = hard,
             soft = soft,
             travel = input.travel,
@@ -594,7 +612,10 @@ object CourseSandboxPlanner {
             warnings = plan.solution.uncertainties.map { it.message },
             completion = plan.completion,
             solutionSignature = plan.solution.signature,
-            constraints = input.constraints,
+            // 原方案带来的要求由新方案的实际选课承接，不把它固化成用户锁定的开课编号。
+            constraints = input.constraints.copy(
+                requiredOfferingIds = input.constraints.requiredOfferingIds - input.replacementGroups.keys
+            ),
             sourceDraftRevision = input.draft.revision
         )
         // 求解签名只标识课程和班次。同班改时间、容量或认定时保留新旧两份，重按保存仍幂等。

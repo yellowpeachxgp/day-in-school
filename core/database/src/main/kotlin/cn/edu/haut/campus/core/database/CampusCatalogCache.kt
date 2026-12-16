@@ -8,6 +8,8 @@ import cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog
 import cn.edu.haut.campus.core.model.nextAvailabilityChange
 import cn.edu.haut.campus.core.model.selectedCatalogCampus
 import cn.edu.haut.campus.core.model.visibleAt
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,18 @@ internal fun cachedCampusCatalog(raw: String?, schoolId: String): CampusCommunit
             clubs = emptyList(),
             competitions = emptyList()
         )
+}
+
+// 发布、撤回和恢复都会递增版本。跨越生效或截止时间只改变可见条目，版本和更新时间均不变。
+private fun CampusCommunityCloudCatalog.isOlderThan(previous: CampusCommunityCloudCatalog): Boolean {
+    if (version != previous.version) return version < previous.version
+    fun updatedAt(value: String) = try {
+        OffsetDateTime.parse(value).toInstant()
+    } catch (_: DateTimeParseException) {
+        null
+    }
+    val last = updatedAt(previous.updatedAtIso) ?: return false
+    return updatedAt(updatedAtIso)?.isBefore(last) ?: true
 }
 
 /**
@@ -45,8 +59,8 @@ internal fun DataStore<Preferences>.guardCampusCatalog(
                 if (raw == null || raw == old[key]) return@write changed
                 val incoming = CampusCloudOidcHelper.decodeCampusContentSource(raw)
                 val previous = CampusCloudOidcHelper.decodeCampusContentSource(old[key])
-                if (incoming == null || incoming.schoolId != schoolId || !incoming.isFromCloud ||
-                    (previous?.isFromCloud == true && previous.schoolId == schoolId && incoming.version < previous.version)
+                if (incoming == null || incoming.schoolId != schoolId ||
+                    (previous != null && previous.schoolId == schoolId && incoming.isOlderThan(previous))
                 ) {
                     check(!manualRefresh) { "目录版本或学校不匹配，已保留原目录" }
                     // 同步快照中的目录单独提交，忽略旧目录不能影响已同步的其他业务。
