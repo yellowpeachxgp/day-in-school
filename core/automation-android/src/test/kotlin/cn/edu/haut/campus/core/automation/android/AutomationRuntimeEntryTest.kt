@@ -48,6 +48,10 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,6 +66,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class AutomationRuntimeEntryTest {
+    // 两个时钟在同一日期推进，不能让另一条用例的较晚事件参与当前档案的停课判定。
+    private suspend fun isolatedSession(context: Application) = coroutineScope {
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val profile = sessions.createOfflineProfile(sessions.initialize().school, "自动化回归")
+        val switching = async(Dispatchers.IO) { sessions.switchProfile(profile.id) }
+        withTimeout(20_000) {
+            while (!switching.isCompleted) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                delay(10)
+            }
+            switching.await()
+        }
+    }
+
     private class WakeClock(var value: Instant) : Clock() {
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(value, zone)
@@ -71,7 +89,7 @@ class AutomationRuntimeEntryTest {
     @Test
     fun newSyncGrantRejectsOlderScheduledDirectAndOutboxTriggersBeforeDedupe() = runBlocking(Dispatchers.IO) {
         val context: Application = RuntimeEnvironment.getApplication()
-        val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val session = isolatedSession(context)
         val dao = session.repository.automationDatabase.automationDao()
         val due = Instant.parse("2026-03-02T00:00:00Z")
         val clock = WakeClock(due.minusSeconds(60))
@@ -144,7 +162,7 @@ class AutomationRuntimeEntryTest {
     @Test
     fun committedDataDrivesFourTemplatesAcrossDuplicateWakePauseAndRestore() = runBlocking(Dispatchers.IO) {
         val context: Application = RuntimeEnvironment.getApplication()
-        val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val session = isolatedSession(context)
         val database = session.repository.automationDatabase
         val scope = session.repository.automationScope
         val dao = database.campusDao()
