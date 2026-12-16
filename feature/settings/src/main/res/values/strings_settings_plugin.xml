@@ -5,7 +5,7 @@
     <string name="settings_plugin_import_picker_unavailable">系统文件选择器不可用</string>
     <string name="settings_plugin_feedback_dismiss">知道了</string>
     <string name="settings_plugin_busy_hint">正在执行生命周期操作…</string>
-    <string name="settings_plugin_scope_hint">仅限当前账号与学校作用域；插件只渲染声明式卡片，不执行任何插件代码</string>
+    <string name="settings_plugin_scope_hint">插件仅供当前账号在当前学校使用。应用按插件声明显示卡片，不运行插件包里的代码。</string>
 
     <!-- 11 态状态矩阵文案 -->
     <string name="settings_plugin_state_loading_title">正在读取插件</string>
@@ -13,16 +13,16 @@
     <string name="settings_plugin_state_empty_title">暂无已安装插件</string>
     <string name="settings_plugin_state_empty_desc">插件只能通过签名包安装；这里不会执行插件代码</string>
     <string name="settings_plugin_state_needs_login_title">需要登录</string>
-    <string name="settings_plugin_state_needs_login_desc">当前身份不可用，无法读取账号作用域插件</string>
+    <string name="settings_plugin_state_needs_login_desc">请先确认学校账号，再查看该账号的插件。</string>
     <string name="settings_plugin_state_needs_permission_title">需要权限</string>
-    <string name="settings_plugin_state_needs_permission_desc">缺少读取插件状态所需的宿主权限</string>
-    <string name="settings_plugin_state_needs_permission_summary">读取本机账号作用域内的插件安装清单与授权状态</string>
+    <string name="settings_plugin_state_needs_permission_desc">当前无法读取插件的安装和授权状态。</string>
+    <string name="settings_plugin_state_needs_permission_summary">用于查看当前账号在本机安装的插件及其已获权限。</string>
     <string name="settings_plugin_state_unsupported_title">当前学校不支持</string>
-    <string name="settings_plugin_state_unsupported_desc">插件宿主矩阵未声明该能力</string>
+    <string name="settings_plugin_state_unsupported_desc">当前无法使用插件管理功能。</string>
     <string name="settings_plugin_banner_partial_title">部分插件信息不可用</string>
     <string name="settings_plugin_banner_partial_desc">部分已安装插件的摘要或存储统计暂时缺失，下方仅展示已核验条目</string>
     <string name="settings_plugin_banner_stale_title">插件信息可能过期</string>
-    <string name="settings_plugin_banner_stale_desc">当前展示为最近一次验签快照，导入或变更后将自动刷新</string>
+    <string name="settings_plugin_banner_stale_desc">这是上次验证插件签名时保存的列表，可能与当前状态不同。</string>
     <string name="settings_plugin_banner_offline_title">离线状态：展示本机已验签插件</string>
     <string name="settings_plugin_banner_offline_desc">离线时仍可管理本机已导入插件的启用、撤权、回滚与卸载</string>
     <string name="settings_plugin_banner_error_retryable_title">插件状态读取失败</string>
@@ -81,6 +81,6 @@
     <string name="settings_plugin_dialog_rollback_message">将把「%1$s」从 %2$s 回滚到上一已验签版本 %3$s。回滚后已授予权限会自动收缩至目标版本声明范围，超出权限将立即失效。</string>
     <string name="settings_plugin_dialog_rollback_confirm">确认回滚</string>
     <string name="settings_plugin_dialog_uninstall_title">确认卸载插件</string>
-    <string name="settings_plugin_dialog_uninstall_message">将卸载「%1$s」（%2$s），并彻底清理当前账号与学校作用域内的授权记录、存储（%3$d 项/%4$s）与缓存（%5$d 项/%6$s）。此操作不可撤销。</string>
+    <string name="settings_plugin_dialog_uninstall_message">要卸载「%1$s」（%2$s）吗？将清除当前账号在当前学校下的授权记录、插件数据（%3$d 项，共 %4$s）和缓存（%5$d 项，共 %6$s）。此操作不可撤销。</string>
     <string name="settings_plugin_dialog_uninstall_confirm">确认卸载</string>
 </resources>

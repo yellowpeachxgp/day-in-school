@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,16 +31,22 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntry
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntryKind
 import cn.edu.haut.campus.feature.dorm.DormMember
 import cn.edu.haut.campus.feature.dorm.DormSettlement
 import cn.edu.haut.campus.feature.dorm.DormSettlementStatus
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
+import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
+import cn.edu.haut.campus.feature.dorm.LEDGER_UNKNOWN_NOTICE
 import cn.edu.haut.campus.feature.dorm.R
+import cn.edu.haut.campus.feature.dorm.ROSTER_REVIEW_NOTICE
+import cn.edu.haut.campus.feature.dorm.activeLedgerIds
 import cn.edu.haut.campus.feature.dorm.buildDormSplitRule
 import cn.edu.haut.campus.feature.dorm.calculateDormShares
 import cn.edu.haut.campus.feature.dorm.formatFenAsYuan
@@ -50,9 +57,59 @@ import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 
 @Composable
 internal fun LedgerTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
-    LedgerEntryEditor(state, snapshot, onAction)
-    SettlementSection(state, snapshot, onAction)
-    LedgerHistorySection(snapshot, onAction)
+    val failed = snapshot?.failedParts.orEmpty()
+    if (DormPart.ENTRIES !in failed) {
+        when {
+            state.ledgerReviewUnavailable -> Text("无法读取本机核账记录，请刷新后再记账。")
+            state.ledgerReviewId != null -> LedgerReview(state, snapshot, onAction)
+            else -> {
+                if (snapshot != null && state.zone != null) {
+                    androidx.compose.runtime.key(snapshot.selectedGroupId) { DormPeriodsPanel(snapshot, state, state.zone, onAction) }
+                }
+                LedgerEntryEditor(state, snapshot, onAction)
+            }
+        }
+    }
+    SettlementSection(state.copy(actionInFlight = state.actionInFlight || DormPart.SETTLEMENTS in failed ||
+        DormPart.BALANCES in failed), snapshot, onAction)
+    if (DormPart.ENTRIES !in failed) LedgerHistorySection(snapshot, state, onAction)
+}
+
+@Composable
+private fun LedgerReview(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
+    val id = state.ledgerReviewId ?: return
+    val draft = state.ledgerDraft
+    val confirm = remember(id) { mutableStateOf(false) }
+    val enabled = !state.actionInFlight && !state.loading && snapshot?.staleness == Staleness.FRESH
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        if (state.actionInFlight) {
+            Text("正在处理账目，请稍候。")
+            return@XPeachCard
+        }
+        SectionTitle("记账待核对", LEDGER_UNKNOWN_NOTICE)
+        if (draft.occurredAtIso != null) {
+            Text("${draft.title}　${draft.amountYuan} 元")
+            val members = snapshot?.members.orEmpty()
+            if (draft.splitType != DormSplitRuleType.EQUAL || draft.equalMemberIds == members.activeLedgerIds()) {
+                CampusTonalButton("按原请求重试", { onAction(DormUiAction.SubmitLedgerEntry) }, enabled = enabled)
+            }
+        }
+        CampusOutlinedButton("结束核对", { confirm.value = true }, enabled = enabled)
+    }
+    if (confirm.value) {
+        XPeachAlertDialog(
+            onDismissRequest = { confirm.value = false },
+            title = { Text("已核对群账本中的原记账结果？") },
+            text = { Text("确认后清空本次草稿和重试编号，不会新增或撤销账目。结果仍不明确时，请继续保留。") },
+            dismissButton = { CampusTextButton("继续保留", { confirm.value = false }) },
+            confirmButton = {
+                CampusPrimaryButton("已核对，清空草稿", {
+                    confirm.value = false
+                    onAction(DormUiAction.FinishLedgerReview(id))
+                }, enabled = enabled)
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -137,13 +194,26 @@ private fun LedgerEntryEditor(state: DormUiState, snapshot: DormSnapshot?, onAct
             }
             DormSplitRuleType.EQUAL -> Unit
         }
-        SplitPreview(draft, members)
-        Spacer(Modifier.height(SpacingTokens.Regular))
-        CampusPrimaryButton(
-            label = stringResource(R.string.cis_dorm_ledger_submit_action),
-            onClick = { onAction(DormUiAction.SubmitLedgerEntry) },
-            enabled = !state.actionInFlight && members.isNotEmpty(),
-        )
+        val needsReview = draft.splitType == DormSplitRuleType.EQUAL && draft.amountYuan.isNotBlank() &&
+            draft.equalMemberIds != members.activeLedgerIds()
+        val canEdit = !state.actionInFlight && !state.loading && members.isNotEmpty() &&
+            DormPart.MEMBERS !in snapshot?.failedParts.orEmpty()
+        if (needsReview) {
+            Text(ROSTER_REVIEW_NOTICE, color = MaterialTheme.colorScheme.error)
+            CampusTonalButton(
+                label = "按当前名单重新预览",
+                onClick = { onAction(DormUiAction.ReviewEqualSplit) },
+                enabled = canEdit,
+            )
+        } else {
+            SplitPreview(draft, members)
+            Spacer(Modifier.height(SpacingTokens.Regular))
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_dorm_ledger_submit_action),
+                onClick = { onAction(DormUiAction.SubmitLedgerEntry) },
+                enabled = canEdit,
+            )
+        }
     }
 }
 
@@ -200,7 +270,7 @@ private fun SplitPreview(draft: LedgerEntryDraft, members: List<DormMember>) {
     val preview = remember(draft, members) {
         runCatching {
             val amount = parseYuanToFen(draft.amountYuan)
-            val activeIds = members.map { it.memberId }
+            val activeIds = if (draft.splitType == DormSplitRuleType.EQUAL) draft.equalMemberIds else members.activeLedgerIds()
             val rule = buildDormSplitRule(
                 type = draft.splitType,
                 activeMemberIds = activeIds.toSet(),
@@ -243,7 +313,9 @@ private fun SettlementSection(state: DormUiState, snapshot: DormSnapshot?, onAct
                 title = stringResource(R.string.cis_dorm_settlement_title),
                 subtitle = stringResource(R.string.cis_dorm_settlement_subtitle),
             )
-            if (balances == null || balances.members.isEmpty()) {
+            if (DormPart.BALANCES in snapshot?.failedParts.orEmpty()) {
+                Text("暂时无法核对余额，结算已暂停。")
+            } else if (balances == null || balances.members.isEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_dorm_settlement_empty_balances),
                     style = MaterialTheme.typography.bodySmall,
@@ -262,6 +334,10 @@ private fun SettlementSection(state: DormUiState, snapshot: DormSnapshot?, onAct
                             modifier = Modifier.fillMaxWidth(),
                             containerColor = XPeachTheme.elevatedWellColor,
                         ) {
+                            if (state.zone != null) {
+                                Text("应摊 " + formatFenAsYuan(balance.shareCostFen) + "　已付 " +
+                                    formatFenAsYuan(balance.postingCreditFen) + "　待结算净额")
+                            }
                             if (stackAmountRow) {
                                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                                     Text(
@@ -369,6 +445,12 @@ private fun SettlementRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            HistoryNote(
+                settlement.settlementId,
+                "结算备注",
+                settlement.note,
+                legacyTemplate = "由宿舍协作骨架按当前余额生成；确认只记账，不付款",
+            )
             val staleBasis = currentBalanceRevision != null && currentBalanceRevision != settlement.basisBalanceRevision
             if (staleBasis) {
                 Text(
@@ -407,7 +489,7 @@ private fun SettlementRow(
 }
 
 @Composable
-private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
+private fun LedgerHistorySection(snapshot: DormSnapshot?, state: DormUiState, onAction: (DormUiAction) -> Unit) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
             SectionTitle(
@@ -423,7 +505,7 @@ private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiActio
                 )
             }
             entries.forEach { entry ->
-                LedgerEntryRow(entry, snapshot?.members.orEmpty(), onAction)
+                LedgerEntryRow(entry, snapshot?.members.orEmpty(), state.zone, state.actionInFlight, onAction)
             }
         }
     }
@@ -431,7 +513,7 @@ private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiActio
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, onAction: (DormUiAction) -> Unit) {
+private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, zone: java.time.ZoneId?, busy: Boolean, onAction: (DormUiAction) -> Unit) {
     val isCorrection = entry.kind == DormLedgerEntryKind.CORRECTION
     XPeachWell(
         modifier = Modifier.fillMaxWidth(),
@@ -459,13 +541,21 @@ private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, on
                 )
             }
             Text(
-                text = formatFenAsYuan(entry.amountFen) + " · 垫付 " + memberLabel(members, entry.paidByMemberId) + " · " + entry.occurredAt.take(10),
+                text = formatFenAsYuan(entry.amountFen) + " · 垫付 " + memberLabel(members, entry.paidByMemberId) + " · " +
+                    (zone?.let { runCatching { java.time.Instant.parse(entry.occurredAt).atZone(it).toLocalDate().toString() }.getOrNull() }
+                        ?: entry.occurredAt.take(10)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = "分摊：" + entry.shares.joinToString("；") { memberLabel(members, it.participantMemberId) + " " + formatFenAsYuan(it.amountFen) },
                 style = MaterialTheme.typography.labelSmall,
+            )
+            HistoryNote(
+                entry.entryId,
+                "记账备注",
+                entry.note,
+                legacyTemplate = if (isCorrection) entry.correctsEntryId?.let { "全额冲正 $it" } else null,
             )
             entry.correctionReason?.let {
                 Text("更正原因：" + it, style = MaterialTheme.typography.labelSmall, color = XPeachTheme.readablePrimary)
@@ -476,6 +566,7 @@ private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, on
             if (entry.kind != DormLedgerEntryKind.CORRECTION) {
                 CampusTextButton(
                     label = stringResource(R.string.cis_dorm_ledger_reverse_action),
+                    enabled = !busy,
                     onClick = { onAction(DormUiAction.ReverseLedgerEntry(entry.entryId)) },
                 )
             }

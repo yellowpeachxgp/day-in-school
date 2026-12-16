@@ -258,7 +258,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
 
             val parcel = cloudDao.getParcelByTrackingNumber("TRACK-W005C8-DIRTY")!!
             assertNull(parcel.pickupCode)
-            assertEquals("莲花街北苑菜鸟驿站", parcel.stationName)
+            assertNull(parcel.stationName)
             assertEquals("校园快递", parcel.carrierName)
             assertNull(parcel.itemTitle)
             assertEquals(ParcelLifecycleStatus.IN_TRANSIT.wireName, parcel.status)
@@ -296,6 +296,41 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
     }
 
     @Test
+    fun lateStartupCleanupCannotRecreateParcelsOrModifyIdenticalRowsFromNewGeneration() = runBlocking {
+        val dao = database.cloudAndParcelDao()
+        val started = CountDownLatch(1)
+        dao.upsertLibraryBookingPlan(bookingPlan("startup_barrier", area = "null"))
+        val fixture = buildRepo("late_cleanup", sanitizeHook = { if (it == "after_write") started.countDown() })
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            val wiper = fixture.repository.profileDataWiper
+            val row = dirtyParcel()
+            dao.upsertParcelItem(row)
+            dao.upsertParcelSourceConnection(
+                ParcelSourceConnectionEntity("source", "synthetic", "合成账号", "LOCAL", "ACTIVE", 1L)
+            )
+            assertEquals(1, dao.observeParcelSourceConnections().first().size)
+            var writes = 0
+            wiper.sanitizePersistedNullLiteralsForFacade(beforeParcelWriteForTest = {
+                writes++
+                wiper.wipeAllPersonalData()
+            })
+            assertEquals(1, writes)
+            assertTrue(dao.getParcelItemsSnapshot().isEmpty())
+            assertTrue(dao.observeParcelSourceConnections().first().isEmpty())
+
+            dao.upsertParcelItem(row)
+            wiper.sanitizePersistedNullLiteralsForFacade(beforeParcelWriteForTest = {
+                wiper.wipeAllPersonalData()
+                dao.upsertParcelItem(row)
+            })
+            assertEquals(row, dao.getParcelItemsSnapshot().single())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
     fun w005c8_wipe_all_personal_data_preserves_hook_generation_and_store_contract() = runBlocking {
         val fixture = buildRepo("wipe_lifecycle")
         try {
@@ -319,6 +354,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             cloudDao.upsertParcelItem(dirtyParcel().copy(id = "parcel_w005c8_wipe", trackingNumber = "TRACK-W005C8-WIPE"))
             cloudDao.upsertLibraryBookingPlan(bookingPlan("plan_w005c8_wipe"))
             fixture.dataStore.edit { prefs ->
+                ParcelSyncSource.entries.forEach { prefs[it.lastSuccessKey] = 123L }
                 prefs[CampusRepositoryPrefKeys.OFFICIAL_GPA] = "3.50"
                 prefs[CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS] = "c8-diagnostic"
             }
@@ -336,6 +372,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             assertNull(cloudDao.getCloudIdentityBindingSnapshot())
             val prefs = fixture.dataStore.data.first()
             assertNull(prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID])
+            ParcelSyncSource.entries.forEach { assertNull(prefs[it.lastSuccessKey]) }
             assertNull(prefs[CampusRepositoryPrefKeys.OFFICIAL_GPA])
             assertNull(prefs[CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS])
             assertEquals(false, prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])
@@ -343,10 +380,11 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             assertEquals(true, prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2])
             assertEquals(false, prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED])
             assertEquals(1L, prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION])
-            assertTrue(
-                prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE]
-                    ?.startsWith("cloud-user-c8:1:") == true
-            )
+            assertNull(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER])
+            val tombstone = checkNotNull(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE])
+            assertEquals(":1", tombstone.substringBeforeLast(':'))
+            assertTrue(tombstone.substringAfterLast(':').toLong() > 0L)
+            assertFalse(prefs.asMap().values.any { it.toString().contains("cloud-user-c8") })
             val scope = AcademicCredentialScope(
                 schoolId = "haut",
                 accountId = credentialAccountId!!,

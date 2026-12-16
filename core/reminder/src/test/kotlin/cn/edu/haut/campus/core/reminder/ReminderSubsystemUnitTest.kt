@@ -16,6 +16,52 @@ import org.junit.Test
 class ReminderSubsystemUnitTest {
 
     @Test
+    fun channelCombinationsAreIndependentWithoutExactAlarms() {
+        for (classEnabled in listOf(false, true)) {
+            for (examEnabled in listOf(false, true)) {
+                val permissions = ReminderPermissionSnapshot(
+                    notificationPermissionGranted = true,
+                    systemNotificationsEnabled = true,
+                    exactAlarmAllowed = false,
+                    classChannelEnabled = classEnabled,
+                    examChannelEnabled = examEnabled
+                )
+                assertTrue(permissions.canPostNotifications)
+                assertEquals(classEnabled, permissions.canPostNotifications(ReminderEventType.CLASS))
+                assertEquals(examEnabled, permissions.canPostNotifications(ReminderEventType.EXAM))
+                assertEquals(
+                    if (classEnabled) null else ReminderPostBlock.CLASS_CHANNEL_DISABLED,
+                    permissions.blockedReason(ReminderEventType.CLASS)
+                )
+                assertEquals(
+                    if (examEnabled) null else ReminderPostBlock.EXAM_CHANNEL_DISABLED,
+                    permissions.blockedReason(ReminderEventType.EXAM)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun permissionAndSystemBlocksTakePrecedenceOverChannels() {
+        val disabled = ReminderPermissionSnapshot(
+            notificationPermissionGranted = true,
+            systemNotificationsEnabled = false,
+            exactAlarmAllowed = true,
+            classChannelEnabled = false,
+            examChannelEnabled = true
+        )
+        val denied = disabled.copy(notificationPermissionGranted = false, systemNotificationsEnabled = true)
+        assertFalse(disabled.canPostNotifications)
+        assertFalse(denied.canPostNotifications)
+        for (type in ReminderEventType.entries) {
+            assertEquals(ReminderPostBlock.SYSTEM_NOTIFICATIONS_DISABLED, disabled.blockedReason(type))
+            assertEquals(ReminderPostBlock.NOTIFICATION_PERMISSION_DENIED, denied.blockedReason(type))
+            assertFalse(disabled.canPostNotifications(type))
+            assertFalse(denied.canPostNotifications(type))
+        }
+    }
+
+    @Test
     fun `background scope requires both profile and generation to remain current`() {
         val scope = AccountBackgroundScope(profileId = "profile-a", epoch = 12L)
 

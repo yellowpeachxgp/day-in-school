@@ -207,6 +207,7 @@ class SettingsSecondaryPagesRoborazziTest {
     fun parcel_list_light() = captureFullScreen(darkTheme = false, fontScale = 1f) {
         ParcelHubScreenContent(
             state = ParcelHubPreviewFixtures.richContent,
+            displayZone = java.time.ZoneId.of("Asia/Shanghai"),
             actions = ParcelHubPreviewFixtures.previewNoOpActions,
             onBack = {}
         )
@@ -216,6 +217,7 @@ class SettingsSecondaryPagesRoborazziTest {
     fun parcel_list_dark() = captureFullScreen(darkTheme = true, fontScale = 1f) {
         ParcelHubScreenContent(
             state = ParcelHubPreviewFixtures.richContent,
+            displayZone = java.time.ZoneId.of("Asia/Shanghai"),
             actions = ParcelHubPreviewFixtures.previewNoOpActions,
             onBack = {}
         )
@@ -226,6 +228,7 @@ class SettingsSecondaryPagesRoborazziTest {
     fun parcel_list_font200() = captureFullScreen(darkTheme = false, fontScale = 2f) {
         ParcelHubScreenContent(
             state = ParcelHubPreviewFixtures.richContent,
+            displayZone = java.time.ZoneId.of("Asia/Shanghai"),
             actions = ParcelHubPreviewFixtures.previewNoOpActions,
             onBack = {}
         )

@@ -5,16 +5,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.feature.settings.root.ui.ThemePaletteAndCardLayoutSection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 设置「主题与外观」分区 Route：平台壁纸权限/图片选择在此装配，UI 保持纯渲染。 */
@@ -35,57 +40,69 @@ fun SettingsThemeRouteSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-            // 7.5 主题、透明液态毛玻璃 UI、系统桌面背景同步、调色盘与模块化卡片布局
-            val runDesktopWallpaperSync: () -> Unit = {
-                scope.launch {
-                    onFeedback("正在同步系统桌面背景与主题色...")
-                    WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
-                        .onSuccess { result ->
-                            viewModel.saveCustomWallpaperTheme(
-                                localPath = result.localFilePath,
-                                primarySeedArgb = result.primarySeedArgb,
-                                extractedSwatches = result.extractedSwatches,
-                                enableLiquidGlass = true
-                            )
-                            onRefreshWidgets()
-                            val hexStr = String.format("#%06X", 0xFFFFFF and result.primarySeedArgb.toInt())
-                            onFeedback("${result.statusMessage} ($hexStr)")
-                        }
-                        .onFailure { err ->
-                            onFeedback("获取桌面背景失败：${err.message ?: "请稍后重试"}")
-                        }
-                }
-            }
+    // 外部回调只能消费启动时冻结的世代，缺失时丢弃，不能按返回时的档案重新申请。
+    var pickerRead by remember(viewModel) { mutableStateOf<WallpaperReadScope?>(null) }
+    var permissionRead by remember(viewModel) { mutableStateOf<WallpaperReadScope?>(null) }
 
-            val desktopWallpaperPermLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) {
-                runDesktopWallpaperSync()
-            }
+    fun beginRead(): WallpaperReadScope? = viewModel.captureWallpaperRead().also {
+        if (it == null) onFeedback("档案暂不可用，请稍后重试")
+    }
 
-            val wallpaperPickerLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.GetContent()
-            ) { uri: Uri? ->
-                if (uri != null) {
-                    scope.launch {
-                        onFeedback("正在应用背景图片...")
+    fun readWallpaper(read: WallpaperReadScope, uri: Uri? = null, colorsOnly: Boolean = false) {
+        scope.launch {
+            onFeedback(if (uri == null) "正在读取系统桌面…" else "正在读取背景图片…")
+            try {
+                val primary: Long
+                val saved: Boolean
+                val message: String
+                if (colorsOnly) {
+                    val swatches = WallpaperThemeEngine.extractSystemDesktopColorsOnly(context).getOrThrow()
+                    primary = swatches.firstOrNull() ?: 0xFF0EA5E9L
+                    saved = viewModel.applyWallpaperRead(read, null, primary, swatches)
+                    message = "已提取并应用系统桌面主题色"
+                } else {
+                    val image = if (uri == null) {
+                        WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
+                    } else {
                         WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri)
-                            .onSuccess { result ->
-                                viewModel.saveCustomWallpaperTheme(
-                                    localPath = result.localFilePath,
-                                    primarySeedArgb = result.primarySeedArgb,
-                                    extractedSwatches = result.extractedSwatches
-                                )
-                                onRefreshWidgets()
-                                val hexStr = String.format("#%06X", 0xFFFFFF and result.primarySeedArgb.toInt())
-                                onFeedback("已应用自定义背景图 ($hexStr)")
-                            }
-                            .onFailure { err ->
-                                onFeedback("导入背景图失败：${err.message ?: "请换一张图片重试"}")
-                            }
-                    }
+                    }.getOrThrow()
+                    primary = image.primarySeedArgb
+                    saved = viewModel.applyWallpaperRead(
+                        read, image.localFilePath, primary, image.extractedSwatches,
+                        enableLiquidGlass = uri == null
+                    )
+                    message = if (uri == null) image.statusMessage else "已应用自定义背景图"
                 }
+                if (saved) {
+                    onRefreshWidgets()
+                    val hex = String.format("#%06X", 0xFFFFFF and primary.toInt())
+                    onFeedback("$message ($hex)")
+                } else {
+                    onFeedback("档案已切换或清除，本次读取未应用")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onFeedback("未能应用背景或主题色，请重试")
             }
+        }
+    }
+
+    val desktopWallpaperPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        val read = permissionRead
+        permissionRead = null
+        if (read != null) readWallpaper(read)
+    }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val read = pickerRead
+        pickerRead = null
+        if (uri != null && read != null) readWallpaper(read, uri)
+    }
 
             ThemePaletteAndCardLayoutSection(
                 prefs = prefs,
@@ -124,34 +141,23 @@ fun SettingsThemeRouteSection(
                     }
                 },
                 onSyncDesktopWallpaper = {
-                    if (WallpaperThemeEngine.hasSystemWallpaperPermission(context)) {
-                        runDesktopWallpaperSync()
-                    } else {
-                        desktopWallpaperPermLauncher.launch(
-                            WallpaperThemeEngine.requiredWallpaperPermissionName()
-                        )
+                    if (permissionRead == null) beginRead()?.let { read ->
+                        if (WallpaperThemeEngine.hasSystemWallpaperPermission(context)) {
+                            readWallpaper(read)
+                        } else {
+                            permissionRead = read
+                            desktopWallpaperPermLauncher.launch(WallpaperThemeEngine.requiredWallpaperPermissionName())
+                        }
                     }
                 },
                 onExtractDesktopColors = {
-                    scope.launch {
-                        WallpaperThemeEngine.extractSystemDesktopColorsOnly(context)
-                            .onSuccess { swatches ->
-                                val primary = swatches.firstOrNull() ?: 0xFF0EA5E9L
-                                viewModel.saveExtractedDesktopSwatches(
-                                    primarySeedArgb = primary,
-                                    extractedSwatches = swatches
-                                )
-                                onRefreshWidgets()
-                                val hexStr = String.format("#%06X", 0xFFFFFF and primary.toInt())
-                                onFeedback("已提取并应用系统桌面主题色 ($hexStr)")
-                            }
-                            .onFailure { err ->
-                                onFeedback("提取桌面主题色失败：${err.message ?: "请重试"}")
-                            }
-                    }
+                    beginRead()?.let { readWallpaper(it, colorsOnly = true) }
                 },
                 onPickWallpaperImage = {
-                    wallpaperPickerLauncher.launch("image/*")
+                    if (pickerRead == null) beginRead()?.let { read ->
+                        pickerRead = read
+                        wallpaperPickerLauncher.launch("image/*")
+                    }
                 },
                 onUpdateWallpaperParams = { alpha, blurDp, cardAlpha ->
                     scope.launch {

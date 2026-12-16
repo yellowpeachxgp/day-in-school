@@ -11,6 +11,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import cn.edu.haut.campus.core.model.ReminderEventType
+
+internal enum class ReminderPostBlock(val message: String) {
+    NOTIFICATION_PERMISSION_DENIED("未授予通知权限"),
+    SYSTEM_NOTIFICATIONS_DISABLED("系统通知总开关已关闭"),
+    CLASS_CHANNEL_DISABLED("上课提醒渠道已关闭"),
+    EXAM_CHANNEL_DISABLED("考试提醒渠道已关闭")
+}
 
 data class ReminderPermissionSnapshot(
     val notificationPermissionGranted: Boolean,
@@ -19,8 +27,20 @@ data class ReminderPermissionSnapshot(
     val classChannelEnabled: Boolean,
     val examChannelEnabled: Boolean
 ) {
+    /** 引导和设置页使用的应用级通知权限。精确闹钟只影响调度方式。 */
     val canPostNotifications: Boolean
-        get() = notificationPermissionGranted && systemNotificationsEnabled && classChannelEnabled
+        get() = notificationPermissionGranted && systemNotificationsEnabled
+
+    fun canPostNotifications(type: ReminderEventType): Boolean = blockedReason(type) == null
+
+    internal fun blockedReason(type: ReminderEventType): ReminderPostBlock? = when {
+        !notificationPermissionGranted -> ReminderPostBlock.NOTIFICATION_PERMISSION_DENIED
+        !systemNotificationsEnabled -> ReminderPostBlock.SYSTEM_NOTIFICATIONS_DISABLED
+        else -> when (type) {
+            ReminderEventType.CLASS -> if (classChannelEnabled) null else ReminderPostBlock.CLASS_CHANNEL_DISABLED
+            ReminderEventType.EXAM -> if (examChannelEnabled) null else ReminderPostBlock.EXAM_CHANNEL_DISABLED
+        }
+    }
 }
 
 object ReminderPermissions {

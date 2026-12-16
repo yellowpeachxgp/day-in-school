@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachSearchField
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
 import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
@@ -79,14 +80,17 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 import cn.edu.haut.campus.feature.opportunities.R
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -177,6 +181,8 @@ fun OpportunitiesScreen(
         }
     }
 
+    state.editor?.let { OpportunityEditorDialog(it, state.busyItemId != null, onAction) }
+    state.linkFeedback?.let { LinkFeedbackDialog(it, onAction) }
     state.overrideDraft?.let { draft ->
         ManualOverrideDialog(draft = draft, onAction = onAction)
     }
@@ -200,7 +206,7 @@ internal fun OpportunitiesUiState.toCampusViewState(
     OpportunitiesStatus.READY -> {
         val reviewDueItem = items.firstOrNull { it.freshness == DataPackFreshness.REVIEW_DUE }
         when {
-            totalCount == 0 && items.isEmpty() -> CampusViewState.Empty(
+            totalCount == 0 && items.isEmpty() && history.isEmpty() -> CampusViewState.Empty(
                 title = stringResource(R.string.cis_opportunities_state_empty_catalog_title),
                 description = stringResource(R.string.cis_opportunities_state_empty_catalog_desc),
                 secondaryAction = CampusStateActions.back(onClick = onBack)
@@ -208,7 +214,7 @@ internal fun OpportunitiesUiState.toCampusViewState(
             reviewDueItem != null -> CampusViewState.Stale(
                 title = stringResource(R.string.cis_opportunities_state_stale_title),
                 description = stringResource(R.string.cis_opportunities_state_stale_desc),
-                lastUpdatedText = reviewDueItem.sources.firstOrNull()?.retrievedAt
+                lastUpdatedText = reviewDueItem.verifiedAt ?: reviewDueItem.sources.firstOrNull()?.retrievedAt
             )
             else -> CampusViewState.Content
         }
@@ -240,6 +246,14 @@ private fun OpportunityCatalogContent(
                 )
             }
         }
+        state.history.forEachIndexed { index, text ->
+            item(key = "history:$index") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (state.totalCount == 0 && state.history.isNotEmpty()) return@LazyColumn
         item(key = "search") {
             XPeachSearchField(
                 value = state.query,
@@ -274,6 +288,23 @@ private fun OpportunityCatalogContent(
                 }
             }
         }
+        item(key = "audience") {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                Text(stringResource(R.string.cis_opportunities_audience), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    stringResource(R.string.cis_opportunities_audience_terms).split("、").forEach { phrase ->
+                        XPeachFilterPill(
+                            label = phrase,
+                            selected = state.audience == phrase,
+                            onClick = {
+                                onAction(OpportunitiesUiAction.AudienceChanged(phrase.takeUnless { it == state.audience }))
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        )
+                    }
+                }
+            }
+        }
         item(key = "tracked-filter") {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -294,9 +325,9 @@ private fun OpportunityCatalogContent(
                 )
             }
         }
-        if (state.items.isEmpty()) {
+        if (state.items.isEmpty() && state.history.isEmpty()) {
             item(key = "empty") {
-                val hasActiveFilters = state.query.isNotBlank() || state.categoryFilter != null || state.trackedOnly
+                val hasActiveFilters = state.query.isNotBlank() || state.categoryFilter != null || state.trackedOnly || state.audience != null
                 CampusStateView(
                     state = CampusViewState.Empty(
                         title = stringResource(R.string.cis_opportunities_state_empty_filter_title),
@@ -306,6 +337,7 @@ private fun OpportunityCatalogContent(
                                 label = stringResource(R.string.cis_opportunities_filter_clear),
                                 onClick = {
                                     if (state.query.isNotBlank()) onAction(OpportunitiesUiAction.QueryChanged(""))
+                                    if (state.audience != null) onAction(OpportunitiesUiAction.AudienceChanged(null))
                                     if (state.categoryFilter != null) onAction(OpportunitiesUiAction.CategoryFilterChanged(null))
                                     if (state.trackedOnly) onAction(OpportunitiesUiAction.TrackedOnlyToggled)
                                 }
@@ -473,7 +505,15 @@ private fun OpportunityCard(
             }
 
             OpportunitiesAdaptiveActions { actionMod ->
-                if (!item.tracked) {
+                if (item.definitionChanged) {
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_opportunities_reconfirm),
+                        onClick = { onAction(OpportunitiesUiAction.Edit(OpportunityEditor(item, EditorMode.RECONFIRM))) },
+                        modifier = actionMod,
+                        enabled = !busy
+                    )
+                    Text(stringResource(R.string.cis_opportunities_review_changed))
+                } else if (!item.tracked) {
                     CampusPrimaryButton(
                         label = stringResource(
                             if (busy) R.string.cis_opportunities_action_processing else R.string.cis_opportunities_action_track
@@ -518,6 +558,9 @@ private fun OpportunityDeadlineWell(item: OpportunityItemUi) {
         else -> Icons.Rounded.Schedule
     }
     val reminderHint = when {
+        item.definitionChanged || item.applicationStatus in setOf(
+            OpportunityApplicationStatus.WITHDRAWN, OpportunityApplicationStatus.REJECTED, OpportunityApplicationStatus.ARCHIVED
+        ) -> stringResource(R.string.cis_opportunities_paused)
         item.tracked && item.deadlineAt != null -> stringResource(R.string.cis_opportunities_deadline_synced_hint)
         item.tracked -> stringResource(R.string.cis_opportunities_deadline_tracked_no_time_hint)
         item.deadlineAt != null -> stringResource(R.string.cis_opportunities_deadline_untracked_hint)

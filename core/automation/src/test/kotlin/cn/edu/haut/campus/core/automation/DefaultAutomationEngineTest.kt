@@ -500,6 +500,20 @@ class DefaultAutomationEngineTest {
     }
 
     @Test
+    fun delayedNotificationRespectsQuietHoursAtDeliveryToo() = runTest {
+        val action = AutomationTestFixtures.RecordingActionExecutor(risk = ActionRisk.LOCAL_NOTIFY)
+        val now = Instant.parse("2026-03-02T14:01:00Z")
+        val harness = newHarness(actionExecutor = action, clock = Clock.fixed(now, ZoneOffset.UTC))
+        val rule = AutomationTestFixtures.rule(
+            quietHours = QuietHours(LocalTimeWindow(LocalTime.of(22, 0), LocalTime.of(6, 0)), ZoneId.of("Asia/Shanghai"))
+        )
+        harness.ruleStore.upsert(rule)
+        val result = harness.engine.executeTrigger(TriggerInstance(rule.id, "delayed", now.minusSeconds(120)))
+        assertEquals(RunStatus.SUPPRESSED, (result as TriggerExecutionResult.Executed).run.status)
+        assertEquals(0, action.calls.size)
+    }
+
+    @Test
     fun quietHoursSuppressLocalNotifyButKeepAuditableOutcome() = runTest {
         val action = AutomationTestFixtures.RecordingActionExecutor(risk = ActionRisk.LOCAL_NOTIFY)
         val harness = newHarness(actionExecutor = action)
