@@ -1,12 +1,15 @@
 package cn.edu.haut.campus.feature.map.simulation
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiAction
+import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,6 +27,47 @@ class SimulationPanelTest {
 
     private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
     private fun button(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
+
+    @Test fun 回放正文接入模拟并沿用播放动作且切换通勤后清除场景() {
+        val day = mutableStateOf(SimulationPreviewFixtures.replay)
+        val actions = mutableListOf<DayReplayUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DayReplayScreen(
+                    state = day.value,
+                    onAction = { actions.add(it) },
+                    onClose = {},
+                    simulation = { state, dispatch ->
+                        SimulationPanel(state, state.comparisonOnly, dispatch)
+                    }
+                )
+            }
+        }
+        compose.onNodeWithTag("day_replay_root").assertIsDisplayed()
+        compose.onNodeWithTag("simulation_body").assertDoesNotExist()
+        button("simulation_toggle")
+        tap("三维片区")
+        tap("按时间播放")
+        assertEquals(DayReplayUiAction.TogglePlay, actions.single())
+
+        compose.runOnIdle { day.value = SimulationPreviewFixtures.compare.copy(comparisonOnly = true) }
+        compose.onNodeWithTag("simulation_body").assertDoesNotExist()
+        compose.onNodeWithTag("district_scene").assertDoesNotExist()
+        button("simulation_toggle")
+        compose.onNodeWithTag("simulation_body").assertExists()
+        compose.onNodeWithText("三维片区").assertDoesNotExist()
+        compose.onNodeWithText("引导路线").assertDoesNotExist()
+    }
+
+    @Test fun 未装配模拟的回放页不显示入口() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DayReplayScreen(state = SimulationPreviewFixtures.replay, onAction = {}, onClose = {})
+            }
+        }
+        compose.onNodeWithTag("day_replay_root").assertIsDisplayed()
+        compose.onNodeWithTag("simulation_toggle").assertDoesNotExist()
+    }
 
     @Test fun 独立通勤仅按需对比且收起清除情景() {
         val actions = mutableListOf<DayReplayUiAction>()

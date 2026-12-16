@@ -44,6 +44,7 @@ internal object CampusRepositoryPrefKeys {
     val CLOUD_CAMPUS_CONTENT_JSON = stringPreferencesKey("cloud_campus_content_json_v2")
     val CLOUD_CAMPUS_CONTENT_SYNCED_MS = longPreferencesKey("cloud_campus_content_synced_ms_v2")
     val CLOUD_MOMENTS_SNAPSHOT_JSON = stringPreferencesKey("cloud_moments_snapshot_json_v1")
+    val MOMENTS_SNAPSHOT_REVISION = longPreferencesKey("moments_snapshot_revision_v1")
     val MOMENTS_FAVORITE_POST_IDS = stringPreferencesKey("moments_favorite_post_ids_v1")
     val MOMENTS_FAVORITE_BOOK_IDS = stringPreferencesKey("moments_favorite_book_ids_v1")
     val MOMENTS_MY_POST_IDS = stringPreferencesKey("moments_my_post_ids_v1")

@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.database
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
+import cn.edu.haut.campus.core.model.CampusMomentsSnapshot
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -11,7 +12,7 @@ import java.util.UUID
 
 /**
  * Moments 帖子、评论、联系请求、教材、防丢码、云端快照与本地 viewer 集合。
- * 实现从 CampusRepository 兼容门面逐字迁入；云身份与网络地址解析仍经运行时端口保持原路径。
+ * 云身份与网络地址解析经运行时端口获取，共享快照由当前档案的 DataStore 原子更新。
  */
 class MomentsRepository internal constructor(
     private val environment: CampusRepositoryEnvironment,
@@ -28,10 +29,10 @@ class MomentsRepository internal constructor(
     private suspend fun viewerGeneration(): Long =
         preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
 
+    private class ViewerChanged : IllegalStateException("云端账号已变化，请刷新后核对结果")
+
     private fun Preferences.requireViewer(generation: Long) {
-        check((this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) == generation) {
-            "云端账号已变化，请刷新后核对结果"
-        }
+        if ((this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) != generation) throw ViewerChanged()
     }
 
     private suspend fun viewerToken(generation: Long): String {
@@ -40,11 +41,52 @@ class MomentsRepository internal constructor(
         return token
     }
 
+    /**
+     * 全量刷新只能覆盖请求开始时的修订。单项回执只修改事务内的最新快照，
+     * 避免另一个帖子的点赞、教材或防丢码写入把已删除的帖子带回来。
+     */
+    private suspend fun updateSnapshot(
+        generation: Long,
+        expectedRevision: Long? = null,
+        update: (CampusMomentsSnapshot) -> CampusMomentsSnapshot
+    ): CampusMomentsSnapshot {
+        lateinit var saved: CampusMomentsSnapshot
+        preferences.edit { prefs ->
+            prefs.requireViewer(generation)
+            val revision = prefs[CampusRepositoryPrefKeys.MOMENTS_SNAPSHOT_REVISION] ?: 0L
+            check(expectedRevision == null || expectedRevision == revision) {
+                "互助记录已更新，已忽略较早的刷新结果"
+            }
+            val current = prefs.readMomentsSnapshot()
+            saved = update(current)
+            prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
+                CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(saved)
+            if (expectedRevision != null || saved.myPostIds != current.myPostIds) {
+                if (saved.myPostIds.isEmpty()) prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
+                else prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(saved.myPostIds)
+            }
+            if (saved.favoritePostIds != current.favoritePostIds) {
+                prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] = encodeCsvSet(saved.favoritePostIds)
+            }
+            // 刷新时访客投影会隐藏归属，不能据此清除本机的教材或防丢码记录。
+            if (expectedRevision == null && saved.myBookIds != current.myBookIds) {
+                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS] = encodeCsvSet(saved.myBookIds)
+            }
+            if (expectedRevision == null && saved.myTagCodes != current.myTagCodes) {
+                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES] = encodeCsvSet(saved.myTagCodes)
+            }
+            prefs[CampusRepositoryPrefKeys.MOMENTS_SNAPSHOT_REVISION] = revision + 1
+        }
+        return saved
+    }
+
     /** 帖子归属只取当前云端投影。离线访客仍可查看去除私密字段的缓存。 */
-    suspend fun refreshCampusMomentsSnapshot(requireSignedIn: Boolean = false): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
+    suspend fun refreshCampusMomentsSnapshot(requireSignedIn: Boolean = false): Result<CampusMomentsSnapshot> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val generation = viewerGeneration()
+                val start = preferences.data.first()
+                val generation = start[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+                val revision = start[CampusRepositoryPrefKeys.MOMENTS_SNAPSHOT_REVISION] ?: 0L
                 val currentPrefs = preferencesFlow.first()
                 val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
                     currentPrefs.networkProxyConfig.customCloudApiBaseUrl
@@ -56,39 +98,31 @@ class MomentsRepository internal constructor(
                     cloudBaseUrl = baseUrl,
                     bearerToken = token.takeIf { it.isNotBlank() }
                 )?.first
-                val localSnap = currentPrefs.campusMomentsSnapshot
-                val remoteSnap = remote ?: if (token.isBlank()) localSnap else error("未能确认当前账号的失物记录，请联网刷新")
+                val remoteSnap = remote ?: if (token.isBlank()) {
+                    currentPrefs.campusMomentsSnapshot
+                } else {
+                    error("未能确认当前账号的失物记录，请联网刷新")
+                }
                 check(!requireSignedIn || remoteSnap.posts.none { it.viewerRole == "GUEST" }) {
                     "云端未确认当前身份，请重新登录"
                 }
-                val mergedBooks = (remoteSnap.bookListings + localSnap.bookListings.filter { lb -> remoteSnap.bookListings.none { it.id == lb.id } })
-                val mergedTags = (remoteSnap.antiLostTags + localSnap.antiLostTags.filter { lt -> remoteSnap.antiLostTags.none { it.tagCode.equals(lt.tagCode, ignoreCase = true) } })
                 val effectiveMyPostIds = remoteSnap.posts.filter { it.isOwner }.map { it.id }.toSet()
-                val rawFinalSnap = remoteSnap.copy(
-                    bookListings = mergedBooks,
-                    antiLostTags = mergedTags,
-                    favoritePostIds = localSnap.favoritePostIds,
-                    favoriteBookIds = localSnap.favoriteBookIds,
-                    myPostIds = if (token.isNotBlank()) effectiveMyPostIds else emptySet(),
-                    myBookIds = localSnap.myBookIds,
-                    myTagCodes = localSnap.myTagCodes
-                )
-                val finalSnap = if (token.isNotBlank()) {
-                    rawFinalSnap
-                } else {
-                    CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(rawFinalSnap)
+                updateSnapshot(generation, revision) { local ->
+                    val merged = remoteSnap.copy(
+                        bookListings = remoteSnap.bookListings + local.bookListings.filter { book ->
+                            remoteSnap.bookListings.none { it.id == book.id }
+                        },
+                        antiLostTags = remoteSnap.antiLostTags + local.antiLostTags.filter { tag ->
+                            remoteSnap.antiLostTags.none { it.tagCode.equals(tag.tagCode, ignoreCase = true) }
+                        },
+                        favoritePostIds = local.favoritePostIds,
+                        favoriteBookIds = local.favoriteBookIds,
+                        myPostIds = effectiveMyPostIds,
+                        myBookIds = local.myBookIds,
+                        myTagCodes = local.myTagCodes
+                    )
+                    if (token.isNotBlank()) merged else CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(merged)
                 }
-                preferences.edit { prefs ->
-                    prefs.requireViewer(generation)
-                    prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                        CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(finalSnap)
-                    if (token.isNotBlank()) {
-                        prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(effectiveMyPostIds)
-                    } else {
-                        prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
-                    }
-                }
-                finalSnap
             }
         }
 
@@ -150,15 +184,11 @@ class MomentsRepository internal constructor(
                 contactVisibility = normalizedVisibility
             ) ?: throw IllegalStateException("网络未连接或云端认证已失效，失物招领发布未能提交")
             check(cloudSaved.isOwner && cloudSaved.id == postId) { "未确认发布归属，请先刷新我的发布" }
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextPosts = listOf(cloudSaved) + curSnap.posts.filterNot { it.id == cloudSaved.id }
-            val nextMyIds = curSnap.myPostIds + cloudSaved.id
-            val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
-            preferences.edit { prefs ->
-                prefs.requireViewer(generation)
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
+            updateSnapshot(generation) { current ->
+                current.copy(
+                    posts = listOf(cloudSaved) + current.posts.filterNot { it.id == cloudSaved.id },
+                    myPostIds = current.myPostIds + cloudSaved.id
+                )
             }
             cloudSaved
         }
@@ -191,14 +221,9 @@ class MomentsRepository internal constructor(
                 bearerToken = token.takeIf { it.isNotBlank() },
                 httpTransport = cloudHttpTransportForTest
             ) ?: throw IllegalStateException("网络未连接或服务端拒绝（如已被发起人屏蔽），留言未能提交，请联网重试")
-            val curSnap = prefsState.campusMomentsSnapshot
             check(cloudUpdated.id == postId) { "未确认留言目标，请刷新核对" }
-            val nextPosts = curSnap.posts.map { if (it.id == postId) cloudUpdated else it }
-            val nextSnap = curSnap.copy(posts = nextPosts)
-            preferences.edit { prefs ->
-                prefs.requireViewer(generation)
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
+            updateSnapshot(generation) { current ->
+                current.copy(posts = current.posts.map { if (it.id == postId) cloudUpdated else it })
             }
             cloudUpdated
         }
@@ -290,15 +315,12 @@ class MomentsRepository internal constructor(
                 bearerToken = token,
                 cloudBaseUrl = baseUrl
             ) ?: throw IllegalStateException("未能确认旧帖归属。请检查原云账号或认领码，也可在帖内举报并说明情况")
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextPosts = curSnap.posts.map { if (it.id == postId) claimedPost else it }
-            val nextMyIds = curSnap.myPostIds + claimedPost.id
-            val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
-            preferences.edit { prefs ->
-                prefs.requireViewer(generation)
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
+            updateSnapshot(generation) { current ->
+                check(current.posts.any { it.id == postId }) { "该帖已不在当前列表中，请刷新后核对" }
+                current.copy(
+                    posts = current.posts.map { if (it.id == postId) claimedPost else it },
+                    myPostIds = current.myPostIds + claimedPost.id
+                )
             }
             claimedPost
         }
@@ -380,27 +402,25 @@ class MomentsRepository internal constructor(
                 bearerToken = token.takeIf { it.isNotBlank() }
             )
         }
-        if (ok && viewerGeneration() == generation) {
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextPosts = curSnap.posts.map {
-                if (it.id == postId) it.copy(likesCount = it.likesCount + 1) else it
+        if (!ok) return
+        try {
+            updateSnapshot(generation) { current ->
+                current.copy(posts = current.posts.map {
+                    if (it.id == postId) it.copy(likesCount = it.likesCount + 1) else it
+                })
             }
-            val nextSnap = curSnap.copy(posts = nextPosts)
-            preferences.edit { prefs ->
-                if ((prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) != generation) return@edit
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-            }
+        } catch (_: ViewerChanged) {
+            // 点赞是无返回值操作，切换账号后丢弃原账号的回执。
+            return
         }
     }
 
     suspend fun toggleMomentsPostFavorite(postId: String) {
         val generation = viewerGeneration()
-        val prefsState = preferencesFlow.first()
-        val curFavs = prefsState.campusMomentsSnapshot.favoritePostIds
-        val nextFavs = if (postId in curFavs) curFavs - postId else curFavs + postId
         preferences.edit { prefs ->
             if ((prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) != generation) return@edit
+            val curFavs = decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS])
+            val nextFavs = if (postId in curFavs) curFavs - postId else curFavs + postId
             prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] = encodeCsvSet(nextFavs)
         }
     }
@@ -432,14 +452,10 @@ class MomentsRepository internal constructor(
             if (!ok) {
                 throw IllegalStateException("仅帖子发起人本人可在联网状态下结案或重开")
             }
-            val nextPosts = curSnap.posts.map {
-                if (it.id == postId) it.copy(status = nextStatus) else it
-            }
-            val nextSnap = curSnap.copy(posts = nextPosts)
-            preferences.edit { prefs ->
-                prefs.requireViewer(generation)
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
+            updateSnapshot(generation) { current ->
+                current.copy(posts = current.posts.map {
+                    if (it.id == postId) it.copy(status = nextStatus) else it
+                })
             }
             true
         }
@@ -466,17 +482,12 @@ class MomentsRepository internal constructor(
             if (!ok) {
                 throw IllegalStateException("删除失败：仅帖子发起人本人可在联网状态下删除")
             }
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextPosts = curSnap.posts.filterNot { it.id == postId }
-            val nextMyIds = curSnap.myPostIds - postId
-            val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
-            preferences.edit { prefs ->
-                prefs.requireViewer(generation)
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] =
-                    encodeCsvSet(decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS]) - postId)
+            updateSnapshot(generation) { current ->
+                current.copy(
+                    posts = current.posts.filterNot { it.id == postId },
+                    myPostIds = current.myPostIds - postId,
+                    favoritePostIds = current.favoritePostIds - postId
+                )
             }
             true
         }
@@ -500,7 +511,8 @@ class MomentsRepository internal constructor(
             require(cleanTitle.isNotEmpty()) { "请填写教材名称" }
             val cleanContact = contact.trim().take(64)
             require(cleanContact.isNotEmpty()) { "请填写卖家联系方式" }
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val generation = viewerGeneration()
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("发布闲置教材需先在「我的 → 云端账号」登录账号，以便后续下架或删除管理")
             }
@@ -532,14 +544,11 @@ class MomentsRepository internal constructor(
             )
             val cloudSaved = CampusCloudOidcHelper.publishMomentsBookToCloud(localBook, baseUrl, token)
                 ?: throw IllegalStateException("网络未连接或云端认证已失效，闲置教材发布未能提交")
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextBooks = listOf(cloudSaved) + curSnap.bookListings.filterNot { it.id == cloudSaved.id }
-            val nextMyBookIds = curSnap.myBookIds + cloudSaved.id
-            val nextSnap = curSnap.copy(bookListings = nextBooks, myBookIds = nextMyBookIds)
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS] = encodeCsvSet(nextMyBookIds)
+            updateSnapshot(generation) { current ->
+                current.copy(
+                    bookListings = listOf(cloudSaved) + current.bookListings.filterNot { it.id == cloudSaved.id },
+                    myBookIds = current.myBookIds + cloudSaved.id
+                )
             }
             cloudSaved
         }
@@ -556,7 +565,8 @@ class MomentsRepository internal constructor(
 
     suspend fun toggleMomentsBookSold(bookId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val generation = viewerGeneration()
+            val token = viewerToken(generation)
             if (token.isBlank()) throw IllegalStateException("修改教材状态需先登录云端账号")
             val prefsState = preferencesFlow.first()
             val curSnap = prefsState.campusMomentsSnapshot
@@ -569,13 +579,10 @@ class MomentsRepository internal constructor(
             )
             val ok = CampusCloudOidcHelper.mutateMomentsBookOnCloud(bookId, nextAction, baseUrl, token)
             if (!ok) throw IllegalStateException("更新失败：请检查网络连接或确认您是该教材发布人")
-            val nextBooks = curSnap.bookListings.map {
-                if (it.id == bookId) it.copy(status = nextStatus) else it
-            }
-            val nextSnap = curSnap.copy(bookListings = nextBooks)
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
+            updateSnapshot(generation) { current ->
+                current.copy(bookListings = current.bookListings.map {
+                    if (it.id == bookId) it.copy(status = nextStatus) else it
+                })
             }
             true
         }
@@ -583,7 +590,8 @@ class MomentsRepository internal constructor(
 
     suspend fun deleteMomentsBookListing(bookId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val generation = viewerGeneration()
+            val token = viewerToken(generation)
             if (token.isBlank()) throw IllegalStateException("删除教材挂单需先登录云端账号")
             val prefsState = preferencesFlow.first()
             val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
@@ -591,14 +599,11 @@ class MomentsRepository internal constructor(
             )
             val ok = CampusCloudOidcHelper.mutateMomentsBookOnCloud(bookId, "DELETE", baseUrl, token)
             if (!ok) throw IllegalStateException("删除失败：请检查网络连接或确认您是该教材发布人")
-            val curSnap = prefsState.campusMomentsSnapshot
-            val nextBooks = curSnap.bookListings.filterNot { it.id == bookId }
-            val nextMyBookIds = curSnap.myBookIds - bookId
-            val nextSnap = curSnap.copy(bookListings = nextBooks, myBookIds = nextMyBookIds)
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS] = encodeCsvSet(nextMyBookIds)
+            updateSnapshot(generation) { current ->
+                current.copy(
+                    bookListings = current.bookListings.filterNot { it.id == bookId },
+                    myBookIds = current.myBookIds - bookId
+                )
             }
             true
         }
@@ -618,7 +623,8 @@ class MomentsRepository internal constructor(
             require(cleanName.isNotEmpty()) { "请填写随身物品名称" }
             val cleanContact = ownerContact.trim().take(64)
             require(cleanContact.isNotEmpty()) { "请填写失主联系方式" }
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val generation = viewerGeneration()
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("生成或更新随身防丢码需先在「我的 → 云端账号」登录账号，以绑定归属并接收拾得通知")
             }
@@ -650,15 +656,13 @@ class MomentsRepository internal constructor(
             )
             val cloudSaved = CampusCloudOidcHelper.upsertAntiLostTagOnCloud(localTag, baseUrl, token)
                 ?: throw IllegalStateException("网络未连接或该防丢码编号已被占用，未能同步注册至云端")
-            val nextTags = listOf(cloudSaved) + curSnap.antiLostTags.filterNot {
-                it.tagCode.equals(cloudSaved.tagCode, ignoreCase = true)
-            }
-            val nextMyCodes = curSnap.myTagCodes + cloudSaved.tagCode
-            val nextSnap = curSnap.copy(antiLostTags = nextTags, myTagCodes = nextMyCodes)
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                    CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
-                prefs[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES] = encodeCsvSet(nextMyCodes)
+            updateSnapshot(generation) { current ->
+                current.copy(
+                    antiLostTags = listOf(cloudSaved) + current.antiLostTags.filterNot {
+                        it.tagCode.equals(cloudSaved.tagCode, ignoreCase = true)
+                    },
+                    myTagCodes = current.myTagCodes + cloudSaved.tagCode
+                )
             }
             cloudSaved
         }

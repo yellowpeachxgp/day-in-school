@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.OccurrenceRule
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
@@ -488,6 +489,48 @@ class TimetableViewModelDurableWriteTest {
     }
 
     @Test
+    fun makeupUsesEffectiveScheduleAndPreservesOtherRows() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "makeup_effective_" + System.nanoTime()
+        )
+        try {
+            val termId = "2026-2027-1"
+            val date = java.time.LocalDate.of(2026, 8, 31)
+            fixture.repository.termRepository.ensureTermExistsAndUpdateCalendar(termId, date, setCurrent = true)
+            val timetable = fixture.repository.timetableRepository
+            for (name in listOf("原课", "其他课")) {
+                timetable.addManualCourseWithRule(
+                    termId, name, null, name, DayOfWeek.MONDAY, 1, 2, setOf(1, 2), 0xFF0072BC
+                )
+            }
+            val rules = timetable.rulesFlow.first()
+            val source = rules.single { it.rawRoom == "原课" }
+            val adjusted = OccurrenceOverride(
+                id = "adjusted", termId = termId, courseId = source.courseId, courseRuleId = source.id,
+                date = date, startPeriod = 3, endPeriod = 4, room = "调整教室"
+            )
+            timetable.saveOccurrenceOverride(adjusted)
+            timetable.saveOccurrenceOverride(adjusted.copy(
+                id = "cancelled", date = date.plusWeeks(1), startPeriod = null, endPeriod = null, canceled = true
+            ))
+            val before = timetable.occurrenceOverridesFlow.first()
+            val conflict = runCatching { timetable.addMakeup(source, date, 2, 3, "补课") }.exceptionOrNull()
+            assertTrue(conflict is IllegalArgumentException && conflict.message.orEmpty().contains("重叠"))
+            assertEquals(before, timetable.occurrenceOverridesFlow.first())
+
+            // 原时段已移开或停课，另一门课仍在该时段，不应按原始规则或其他课程误拦。
+            timetable.addMakeup(source, date, 1, 2, "补课")
+            timetable.addMakeup(source, date.plusWeeks(1), 1, 2, "补课")
+            val after = timetable.occurrenceOverridesFlow.first()
+            assertEquals(before.size + 2, after.size)
+            assertTrue(after.containsAll(before))
+            assertEquals(rules, timetable.rulesFlow.first())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
     fun standaloneMakeupAndUndoLeaveOriginalRulesUntouched() = runBlocking {
         val fixture = DurableWriteViewModelFixture.create(
             RuntimeEnvironment.getApplication(), "makeup_" + System.nanoTime()
@@ -515,6 +558,16 @@ class TimetableViewModelDurableWriteTest {
             assertEquals(null, row.courseRuleId)
             assertEquals(date.plusDays(1), row.date)
             assertFalse(row.canceled)
+            suspend fun rejectOverlap(days: Long, first: Int, last: Int, token: String) {
+                vm.onAction(TimetableUiAction.AddMakeup(rule, date.plusDays(days), first, last, "另一教室", token))
+                val state = withTimeout(10_000L) { vm.uiState.first { token in it.writeCompletions } }
+                assertTrue(state.writeCompletions.getValue(token).errorMessage.orEmpty().contains("重叠"))
+                assertEquals(listOf(rule), timetable.rulesFlow.first())
+                assertEquals(listOf(row), timetable.occurrenceOverridesFlow.first())
+            }
+            rejectOverlap(7, 1, 2, "next-week")
+            rejectOverlap(7, 2, 3, "partial-rule")
+            rejectOverlap(1, 4, 5, "partial-makeup")
             vm.onAction(TimetableUiAction.DeleteMakeup(row.copy(mutationToken = "old"), "stale"))
             withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["stale"]?.isSuccess == false } }
             assertEquals(row, timetable.occurrenceOverridesFlow.first().single())
