@@ -2790,32 +2790,7 @@ object CampusCloudOidcHelper {
                 if (!delegatedSecret.isNullOrBlank()) bindingObj.put("delegated_secret", delegatedSecret)
                 bodyObj.put("school_binding_upserts", JSONArray().put(bindingObj))
             }
-            val parcelUpserts = JSONArray()
-            val parcelStatusUpdates = JSONArray()
-            for (p in localParcels) {
-                val cleanTracking = p.trackingNumber.cleanNullLiteral()
-                if (cleanTracking.isBlank()) continue
-                parcelUpserts.put(
-                    JSONObject()
-                        .put("tracking_number", cleanTracking)
-                        .put("carrier_code", p.carrierCode.cleanNullLiteral("cainiao"))
-                        .put("carrier_name", p.carrierName.cleanNullLiteral("校园快递"))
-                        .put("status", p.status.cleanNullLiteral("IN_TRANSIT"))
-                        .put("pickup_code", p.pickupCode.cleanNullLiteral(""))
-                        .put("station_name", p.stationName.cleanNullLiteral(""))
-                        .put("item_title", p.itemTitle.cleanNullLiteral(""))
-                        .put("raw_notification_text", p.rawNotificationText.cleanNullLiteral(""))
-                )
-                if (p.status == "PICKED_UP") {
-                    parcelStatusUpdates.put(
-                        JSONObject()
-                            .put("tracking_number", cleanTracking)
-                            .put("status", "PICKED_UP")
-                    )
-                }
-            }
-            bodyObj.put("parcel_upserts", parcelUpserts)
-            bodyObj.put("parcel_status_updates", parcelStatusUpdates)
+            bodyObj.putParcelSnapshotChanges(localParcels)
             if (cancelledJobOrPlanIds.isNotEmpty()) {
                 val cancelArr = JSONArray()
                 cancelledJobOrPlanIds.forEach { cancelArr.put(it) }

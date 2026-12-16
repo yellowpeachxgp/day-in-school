@@ -7,8 +7,8 @@ package cn.edu.haut.campus.core.campusservices
 
 enum class ParcelAuthorityStatus(val label: String) {
     PRODUCTION_ENABLED("正式启用"),
-    MANUAL_IMPORT_ONLY("仅限手动/客户端导入"),
-    RESEARCH_SANDBOX_ONLY("仅限沙箱研究 (生产禁用)"),
+    MANUAL_IMPORT_ONLY("仅限主动录入"),
+    RESEARCH_SANDBOX_ONLY("研究中，未开放"),
     DISABLED("已停用")
 }
 
@@ -44,80 +44,41 @@ data class ExtractedPickupInfo(
 
 object ParcelHubEngine {
 
-    val PROVIDER_AUTHORITY_MATRIX: Map<String, ParcelProviderSpec> = linkedMapOf(
-        "parcel.campus-station" to ParcelProviderSpec(
-            providerId = "parcel.campus-station",
-            displayName = "授权校园驿站插件数据源",
-            authorityStatus = ParcelAuthorityStatus.PRODUCTION_ENABLED,
-            allowBackgroundCloudPoll = true,
-            allowClientImport = true,
-            sourcePriority = 100,
-            description = "通过已签名驿站插件同步莲花街/嵩山路校区驿站状态"
-        ),
-        "parcel.notification-parser" to ParcelProviderSpec(
-            providerId = "parcel.notification-parser",
-            displayName = "本地短信/通知取件码解析",
-            authorityStatus = ParcelAuthorityStatus.PRODUCTION_ENABLED,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = true,
-            sourcePriority = 90,
-            description = "设备端离线解析驿站/丰巢取件短信，自动过滤银行与登录验证码"
-        ),
-        "parcel.manual" to ParcelProviderSpec(
-            providerId = "parcel.manual",
-            displayName = "手动录入 / 运单号添加",
-            authorityStatus = ParcelAuthorityStatus.PRODUCTION_ENABLED,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = true,
-            sourcePriority = 80,
-            description = "用户手动输入运单号、取件码与商品备注"
-        ),
-        "parcel.kd100" to ParcelProviderSpec(
-            providerId = "parcel.kd100",
-            displayName = "快递100 (用户自带授权 Key)",
-            authorityStatus = ParcelAuthorityStatus.PRODUCTION_ENABLED,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = true,
-            sourcePriority = 70,
-            description = "用户配置自有授权 API Key 后按需查询物流轨迹"
-        ),
-        "parcel.xiaomi.personal-assistant" to ParcelProviderSpec(
-            providerId = "parcel.xiaomi.personal-assistant",
-            displayName = "小米智能助理 (手机号绑定快递聚合)",
-            authorityStatus = ParcelAuthorityStatus.PRODUCTION_ENABLED,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = true,
-            sourcePriority = 95,
-            description = "支持应用内登录小米账号并通过短信验证码绑定收件手机号，直接拉取手机号名下菜鸟/顺丰/京东/小米等全渠道快递"
-        ),
-        "parcel.jd.orders" to ParcelProviderSpec(
-            providerId = "parcel.jd.orders",
-            displayName = "京东订单物流快照",
-            authorityStatus = ParcelAuthorityStatus.MANUAL_IMPORT_ONLY,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = true,
-            sourcePriority = 60,
-            description = "仅支持用户手动粘贴/导入订单物流快照，独立会话隔离"
-        ),
-        "parcel.taobao.cainiao" to ParcelProviderSpec(
-            providerId = "parcel.taobao.cainiao",
-            displayName = "淘宝/菜鸟包裹 (仅限沙箱)",
-            authorityStatus = ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = false,
-            sourcePriority = 55,
-            description = "未获平台商业授权前生产环境默认禁用 (Fail-Closed)"
-        ),
-        "parcel.pdd.orders" to ParcelProviderSpec(
-            providerId = "parcel.pdd.orders",
-            displayName = "拼多多包裹 (仅限沙箱)",
-            authorityStatus = ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY,
-            allowBackgroundCloudPoll = false,
-            allowClientImport = false,
-            sourcePriority = 50,
-            description = "未获平台商业授权前生产环境默认禁用 (Fail-Closed)"
-        )
-    )
+    const val UNKNOWN_STATION = "驿站待核对"
+    const val LEGACY_ESTIMATE = "运输中，预计 1-2 日送达校园驿站"
+    const val MANUAL = "parcel.manual"
+    const val NOTIFICATION = "parcel.notification-parser"
+    const val XIAOMI = "parcel.xiaomi.personal-assistant"
+
+    // 这里登记的是实际可用的入口。插件声明、旧连接状态和手机号均不能授予查询权限。
+    val PROVIDER_AUTHORITY_MATRIX: Map<String, ParcelProviderSpec> = listOf(
+        ParcelProviderSpec(MANUAL, "手动录入", ParcelAuthorityStatus.MANUAL_IMPORT_ONLY,
+            false, true, 80, "填写运单号、取件码、驿站和备注，可按同一运单号补全。"),
+        ParcelProviderSpec(NOTIFICATION, "粘贴取件通知", ParcelAuthorityStatus.MANUAL_IMPORT_ONLY,
+            false, true, 90, "只解析你主动粘贴的文字，确认后保存，不读取短信箱。"),
+        ParcelProviderSpec("parcel.campus-station", "校园驿站", ParcelAuthorityStatus.DISABLED,
+            false, false, 100, "仅按已保存的驿站分组，未接入实时入库通知。"),
+        ParcelProviderSpec("parcel.kd100", "快递100", ParcelAuthorityStatus.DISABLED,
+            false, false, 70, "未接入正式轨迹查询，物流进度请到承运方核对。"),
+        ParcelProviderSpec(XIAOMI, "小米智能助理", ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY,
+            false, false, 95, "未获快递查询许可。原账号可从本机移除，绑定手机号不代表获得查询许可。"),
+        ParcelProviderSpec("parcel.jd.orders", "京东", ParcelAuthorityStatus.DISABLED,
+            false, false, 60, "未接入京东订单。可从订单复制运单号后手动录入。"),
+        ParcelProviderSpec("parcel.taobao.cainiao", "淘宝与菜鸟", ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY,
+            false, false, 55, "未开放订单读取，可复制自己的取件通知后粘贴。"),
+        ParcelProviderSpec("parcel.pdd.orders", "拼多多", ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY,
+            false, false, 50, "未开放订单读取，可手动补全运单和取件信息。")
+    ).associateBy { it.providerId }
+
+    val syncProviders: List<ParcelProviderSpec>
+        get() = PROVIDER_AUTHORITY_MATRIX.values.filter { it.authorityStatus == ParcelAuthorityStatus.PRODUCTION_ENABLED }
+
+    val xiaomiSyncAvailable: Boolean
+        get() = syncProviders.any { it.providerId == XIAOMI }
+
+    fun requireXiaomiSync() {
+        if (!xiaomiSyncAvailable) throw SecurityException("小米快递查询未开放，请手动录入或粘贴取件通知")
+    }
 
     private val OTP_BLACKLIST_KEYWORDS = listOf(
         "验证码",
@@ -159,10 +120,21 @@ object ParcelHubEngine {
         """【([^】]{2,20}(?:驿站|丰巢|快递柜|服务中心))】|([^\s，,。！!：:]{2,20}(?:菜鸟驿站|妈妈驿站|兔喜生活|兔喜快递超市|丰巢智能柜|近邻宝))"""
     )
 
+    private val localNumber = Regex("LOCAL[A-F0-9]{24}")
+
+    fun isLocalNumber(number: String): Boolean = localNumber.matches(number)
+
+    // 没有运单号时按次新建，取件码不作为包裹身份，也不进入替代编号。
+    fun entryNumber(tracking: String, pickupCode: String?): String {
+        if (tracking.isNotBlank()) return normalizeTrackingNumber(tracking)
+        require(!pickupCode.isNullOrBlank()) { "请填写运单号或取件码" }
+        return "LOCAL" + java.util.UUID.randomUUID().toString().replace("-", "").take(24).uppercase()
+    }
+
     fun normalizeTrackingNumber(raw: String): String {
         val cleaned = raw.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
         require(cleaned.length in 6..32) {
-            "运单号格式不合法（需为 6~32 位字母或数字）：$raw"
+            "运单号格式不合法（需为 6 至 32 位字母或数字）"
         }
         return cleaned
     }
@@ -174,15 +146,15 @@ object ParcelHubEngine {
         sandboxOverride: Boolean = false
     ): ParcelProviderSpec {
         val spec = PROVIDER_AUTHORITY_MATRIX[providerId]
-            ?: throw SecurityException("未注册的快递数据源已按 Fail-Closed 策略拒绝：$providerId")
+            ?: throw SecurityException("此快递来源未接入")
         if (spec.authorityStatus == ParcelAuthorityStatus.DISABLED) {
-            throw SecurityException("数据源 $providerId 已停用")
+            throw SecurityException("${spec.displayName}尚未开放，请通过手动录入补全")
         }
         if (isBackgroundPoll && !spec.allowBackgroundCloudPoll) {
-            throw SecurityException("数据源 $providerId 不允许后台自动轮询抓取")
+            throw SecurityException("${spec.displayName}不允许后台自动查询")
         }
-        if (spec.authorityStatus == ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY && isProduction && !sandboxOverride) {
-            throw SecurityException("数据源 $providerId 属于 RESEARCH_SANDBOX_ONLY，生产环境默认禁用")
+        if (spec.authorityStatus == ParcelAuthorityStatus.RESEARCH_SANDBOX_ONLY && (isProduction || !sandboxOverride)) {
+            throw SecurityException("${spec.displayName}仅限研究，未开放查询或导入")
         }
         return spec
     }
@@ -195,7 +167,7 @@ object ParcelHubEngine {
         val hasOtpKeyword = OTP_BLACKLIST_KEYWORDS.any { lower.contains(it) }
         val hasPickupContext = PICKUP_CONTEXT_KEYWORDS.any { lower.contains(it) }
 
-        if (hasOtpKeyword && !hasPickupContext) {
+        if (hasOtpKeyword) {
             return null
         }
 

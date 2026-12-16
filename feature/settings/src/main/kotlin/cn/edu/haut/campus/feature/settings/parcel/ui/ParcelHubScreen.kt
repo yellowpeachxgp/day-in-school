@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import cn.edu.haut.campus.core.campusservices.ParcelHubEngine
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.ParcelPickupResult
@@ -76,7 +77,7 @@ internal fun ParcelHubScreenContent(
 
     var xiaomiAccounts by remember { mutableStateOf(actions.getXiaomiAccounts()) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showEntryForm by remember { mutableStateOf(false) }
     var showXiaomiLoginDialog by remember { mutableStateOf(false) }
     var phoneManageAccount by remember { mutableStateOf<XiaomiAccountCredential?>(null) }
     var detailParcel by remember { mutableStateOf<ParcelItemEntity?>(null) }
@@ -129,6 +130,20 @@ internal fun ParcelHubScreenContent(
         reloadXiaomiAccounts()
     }
 
+    if (showEntryForm) {
+        ParcelEntryForm(
+            actions = actions,
+            parcels = parcels,
+            onDismiss = { showEntryForm = false },
+            onSaved = {
+                showEntryForm = false
+                selectedTab = 0
+                feedbackBanner = "快递记录已保存"
+            }
+        )
+        return
+    }
+
     val readyParcels = remember(parcels) { parcels.filter { it.isPendingPickup() } }
     val inTransitParcels = remember(parcels) { parcels.filter { it.isInTransitUi() } }
     val pickedUpParcels = remember(parcels) { parcels.filter { it.isPickedUpUi() } }
@@ -179,7 +194,7 @@ internal fun ParcelHubScreenContent(
                 ) {
                     val tabLabels = listOf(
                         stringResource(R.string.settings_sec_parcel_tab_list, parcels.size),
-                        stringResource(R.string.settings_sec_parcel_tab_phones, xiaomiAccounts.size),
+                        stringResource(R.string.settings_sec_parcel_tab_phones),
                         stringResource(R.string.settings_sec_parcel_tab_stations)
                     )
                     if (largeFont) {
@@ -260,7 +275,7 @@ internal fun ParcelHubScreenContent(
 
                     when (selectedTab) {
                         0 -> {
-                            XiaomiQuickConnectCard(
+                            if (ParcelHubEngine.xiaomiSyncAvailable) XiaomiQuickConnectCard(
                                 xiaomiAccounts = xiaomiAccounts,
                                 syncing = syncingParcels,
                                 onOpenLogin = { showXiaomiLoginDialog = true },
@@ -272,7 +287,7 @@ internal fun ParcelHubScreenContent(
                                 readyCount = readyParcels.size,
                                 inTransitCount = inTransitParcels.size,
                                 largeFont = largeFont,
-                                onAddClick = { showAddDialog = true }
+                                onAddClick = { showEntryForm = true }
                             )
 
                             parcelCardsContent()
@@ -312,7 +327,8 @@ internal fun ParcelHubScreenContent(
                         }
 
                         1 -> {
-                            XiaomiPhoneSyncIntroCard(
+                            ParcelSourceSection(onAdd = { showEntryForm = true })
+                            if (ParcelHubEngine.xiaomiSyncAvailable) XiaomiPhoneSyncIntroCard(
                                 hasAccounts = xiaomiAccounts.isNotEmpty(),
                                 syncing = syncingParcels,
                                 onOpenLogin = { showXiaomiLoginDialog = true },
@@ -321,7 +337,7 @@ internal fun ParcelHubScreenContent(
 
                             parcelProvidersContent()
 
-                            if (xiaomiAccounts.isEmpty()) {
+                            if (ParcelHubEngine.xiaomiSyncAvailable && xiaomiAccounts.isEmpty()) {
                                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         text = "尚未登录小米账号",
@@ -347,7 +363,7 @@ internal fun ParcelHubScreenContent(
                                         scope.launch {
                                             actions.removeXiaomiAccount(acc.id)
                                             reloadXiaomiAccounts()
-                                            feedbackBanner = "已移除 ${acc.label}"
+                                            feedbackBanner = "已从本机移除此来源，已保存的快递仍可查看"
                                         }
                                     }
                                 )
@@ -413,7 +429,7 @@ internal fun ParcelHubScreenContent(
         )
     }
 
-    phoneManageAccount?.let { targetAcc ->
+    phoneManageAccount?.takeIf { ParcelHubEngine.xiaomiSyncAvailable }?.let { targetAcc ->
         XiaomiPhoneBindDialog(
             account = targetAcc,
             actions = actions,
@@ -435,18 +451,6 @@ internal fun ParcelHubScreenContent(
             actions = actions,
             onDismiss = { detailParcel = null },
             onMessage = { msg -> feedbackBanner = msg }
-        )
-    }
-
-    if (showAddDialog) {
-        AddParcelDialog(
-            actions = actions,
-            onDismiss = { showAddDialog = false },
-            onSaved = { msg ->
-                showAddDialog = false
-                feedbackBanner = msg
-            },
-            onError = { msg -> feedbackBanner = msg }
         )
     }
 }

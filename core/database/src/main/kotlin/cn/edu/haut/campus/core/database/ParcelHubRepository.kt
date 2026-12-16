@@ -60,7 +60,7 @@ class ParcelHubRepository internal constructor(
     }
 
     val parcelSourceConnectionsFlow: Flow<List<ParcelSourceConnectionEntity>> =
-        cloudAndParcelDao.observeParcelSourceConnections()
+        cloudAndParcelDao.observeParcelSourceConnections().withCurrentParcelPermissions()
 
     suspend fun upsertParcelItemFromInput(
         trackingNumberRaw: String,
@@ -72,8 +72,12 @@ class ParcelHubRepository internal constructor(
         rawNotificationText: String? = null
     ): Result<ParcelItemEntity> = runCatching {
         val spec = ParcelHubEngine.enforceProviderAuthority(providerId)
+        if (!spec.allowClientImport) throw SecurityException("此快递来源不支持录入")
         val normalizedTracking = ParcelHubEngine.normalizeTrackingNumber(trackingNumberRaw)
         val extracted = ParcelHubEngine.resolvePickupCodeFromText(rawNotificationText)
+        require(providerId != ParcelHubEngine.NOTIFICATION || extracted != null) {
+            "未能安全识别取件码，请清空通知后手动填写"
+        }
         val effectivePickup = pickupCodeInput.cleanNullableLiteral() ?: extracted?.pickupCode.cleanNullableLiteral()
         val effectiveStation = stationNameInput.cleanNullableLiteral() ?: extracted?.stationName.cleanNullableLiteral()
         val effectiveTitle = itemTitleInput.cleanNullableLiteral()
@@ -173,7 +177,10 @@ class ParcelHubRepository internal constructor(
 
     // --- Xiaomi Smart Assistant Account, Phone Number SMS Binding & Express Sync ---
     fun getXiaomiAccounts(): List<XiaomiAccountCredential> =
-        xiaomiAccountVault.readAccounts()
+        xiaomiAccountVault.readAccounts().map { account ->
+            if (ParcelHubEngine.xiaomiSyncAvailable) account
+            else account.copy(enabled = false, token = "", cUserId = "", oaid = "", vaid = "")
+        }
 
     suspend fun saveXiaomiAccountFromWebLogin(
         token: String,
@@ -182,6 +189,7 @@ class ParcelHubRepository internal constructor(
         detectedPhones: List<String>
     ): Result<XiaomiAccountCredential> = withContext(Dispatchers.IO) {
         runCatching {
+            ParcelHubEngine.requireXiaomiSync()
             require(token.isNotBlank()) { "小米 serviceToken 不能为空" }
             val effectiveAccountId = accountId.trim().ifBlank { cUserId.trim() }
             require(effectiveAccountId.isNotBlank()) { "小米账号标识不能为空" }
@@ -210,9 +218,9 @@ class ParcelHubRepository internal constructor(
             cloudAndParcelDao.upsertParcelSourceConnection(
                 ParcelSourceConnectionEntity(
                     id = saved.id,
-                    providerId = "parcel.xiaomi.personal-assistant",
+                    providerId = ParcelHubEngine.XIAOMI,
                     accountAlias = "${saved.label} · ${saved.maskedPhonesSummary}",
-                    authorityStatus = "PRODUCTION_ENABLED",
+                    authorityStatus = ParcelHubEngine.PROVIDER_AUTHORITY_MATRIX.getValue(ParcelHubEngine.XIAOMI).authorityStatus.name,
                     status = "ACTIVE",
                     updatedAtEpochMillis = System.currentTimeMillis()
                 )
@@ -239,6 +247,7 @@ class ParcelHubRepository internal constructor(
         verificationCode: String
     ): Result<XiaomiAccountCredential> = withContext(Dispatchers.IO) {
         runCatching {
+            ParcelHubEngine.requireXiaomiSync()
             val cleanPhone = phone.trim()
             require(XiaomiPassportClient.isValidMainlandPhone(cleanPhone)) {
                 "请输入有效的 11 位中国大陆手机号"
@@ -274,9 +283,9 @@ class ParcelHubRepository internal constructor(
             cloudAndParcelDao.upsertParcelSourceConnection(
                 ParcelSourceConnectionEntity(
                     id = updated.id,
-                    providerId = "parcel.xiaomi.personal-assistant",
+                    providerId = ParcelHubEngine.XIAOMI,
                     accountAlias = "${updated.label} · ${updated.maskedPhonesSummary}",
-                    authorityStatus = "PRODUCTION_ENABLED",
+                    authorityStatus = ParcelHubEngine.PROVIDER_AUTHORITY_MATRIX.getValue(ParcelHubEngine.XIAOMI).authorityStatus.name,
                     status = "ACTIVE",
                     updatedAtEpochMillis = System.currentTimeMillis()
                 )
@@ -290,6 +299,7 @@ class ParcelHubRepository internal constructor(
         phone: String
     ): Result<XiaomiAccountCredential> = withContext(Dispatchers.IO) {
         runCatching {
+            ParcelHubEngine.requireXiaomiSync()
             val cleanPhone = phone.trim()
             require(XiaomiPassportClient.isValidMainlandPhone(cleanPhone)) {
                 "请输入有效的 11 位中国大陆手机号"
@@ -306,9 +316,9 @@ class ParcelHubRepository internal constructor(
             cloudAndParcelDao.upsertParcelSourceConnection(
                 ParcelSourceConnectionEntity(
                     id = updated.id,
-                    providerId = "parcel.xiaomi.personal-assistant",
+                    providerId = ParcelHubEngine.XIAOMI,
                     accountAlias = "${updated.label} · ${updated.maskedPhonesSummary}",
-                    authorityStatus = "PRODUCTION_ENABLED",
+                    authorityStatus = ParcelHubEngine.PROVIDER_AUTHORITY_MATRIX.getValue(ParcelHubEngine.XIAOMI).authorityStatus.name,
                     status = "ACTIVE",
                     updatedAtEpochMillis = System.currentTimeMillis()
                 )
@@ -322,6 +332,7 @@ class ParcelHubRepository internal constructor(
         phone: String
     ): Result<XiaomiAccountCredential> = withContext(Dispatchers.IO) {
         runCatching {
+            ParcelHubEngine.requireXiaomiSync()
             val cleanPhone = phone.trim()
             val cred = xiaomiAccountVault.readAccounts()
                 .firstOrNull { it.id == accountIdOrId || it.accountId == accountIdOrId }
@@ -335,9 +346,9 @@ class ParcelHubRepository internal constructor(
             cloudAndParcelDao.upsertParcelSourceConnection(
                 ParcelSourceConnectionEntity(
                     id = updated.id,
-                    providerId = "parcel.xiaomi.personal-assistant",
+                    providerId = ParcelHubEngine.XIAOMI,
                     accountAlias = "${updated.label} · ${updated.maskedPhonesSummary}",
-                    authorityStatus = "PRODUCTION_ENABLED",
+                    authorityStatus = ParcelHubEngine.PROVIDER_AUTHORITY_MATRIX.getValue(ParcelHubEngine.XIAOMI).authorityStatus.name,
                     status = "ACTIVE",
                     updatedAtEpochMillis = System.currentTimeMillis()
                 )
@@ -350,11 +361,7 @@ class ParcelHubRepository internal constructor(
         val current = xiaomiAccountVault.readAccounts()
             .firstOrNull { it.id == accountIdOrId || it.accountId == accountIdOrId }
         xiaomiAccountVault.removeAccount(accountIdOrId)
-        if (current != null) {
-            cloudAndParcelDao.deleteParcelSourceConnection(current.id)
-        } else {
-            cloudAndParcelDao.deleteParcelSourceConnection(accountIdOrId)
-        }
+        cloudAndParcelDao.deleteParcelSourceConnectionForProvider(current?.id ?: accountIdOrId, ParcelHubEngine.XIAOMI)
     }
 
     suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> =

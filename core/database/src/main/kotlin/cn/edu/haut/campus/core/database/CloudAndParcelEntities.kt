@@ -422,7 +422,20 @@ interface CloudAndParcelDao {
     suspend fun getParcelByTrackingNumber(trackingNumber: String): ParcelItemEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertParcelItem(item: ParcelItemEntity)
+    suspend fun insertParcelItem(item: ParcelItemEntity)
+
+    @androidx.room.Transaction
+    suspend fun upsertParcelItem(item: ParcelItemEntity) {
+        val source = item.localInputProvider()
+        if (source == null) {
+            insertParcelItem(item)
+            return
+        }
+        // 仅合并同一条运单的来源。标记、撤销和云端合并不按手录处理。
+        val previous = getParcelByTrackingNumber(item.trackingNumber)
+        check(previous == null || previous.id == item.id) { "该运单已变化，请重新核对" }
+        insertParcelItem(item.withLocalInputSources(previous, source))
+    }
 
     @Query("DELETE FROM parcel_items WHERE id = :id")
     suspend fun deleteParcelItemById(id: String)
@@ -441,6 +454,9 @@ interface CloudAndParcelDao {
 
     @Query("DELETE FROM parcel_source_connections WHERE id = :id")
     suspend fun deleteParcelSourceConnection(id: String)
+
+    @Query("DELETE FROM parcel_source_connections WHERE id = :id AND providerId = :providerId")
+    suspend fun deleteParcelSourceConnectionForProvider(id: String, providerId: String)
 
     @Query("SELECT * FROM installed_extension_plugins ORDER BY pluginId ASC")
     fun observeInstalledExtensionPlugins(): Flow<List<InstalledExtensionPluginEntity>>

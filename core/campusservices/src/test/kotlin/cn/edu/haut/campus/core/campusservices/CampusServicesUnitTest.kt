@@ -778,13 +778,13 @@ class CampusServicesUnitTest {
             )
             fail("Expected SecurityException for parcel.taobao.cainiao in production")
         } catch (expected: SecurityException) {
-            assertTrue(expected.message!!.contains("RESEARCH_SANDBOX_ONLY"))
+            assertTrue(expected.message!!.contains("未开放"))
         }
 
-        // Manual import, SMS local rule & Xiaomi personal assistant are allowed
+        // 仅允许手动录入和用户主动粘贴，协议解析能力不构成运营许可。
         ParcelHubEngine.enforceProviderAuthority("parcel.manual", isBackgroundPoll = false, isProduction = true)
         ParcelHubEngine.enforceProviderAuthority("parcel.notification-parser", isBackgroundPoll = false, isProduction = true)
-        ParcelHubEngine.enforceProviderAuthority("parcel.xiaomi.personal-assistant", isBackgroundPoll = false, isProduction = true)
+        assertTrue(runCatching { ParcelHubEngine.requireXiaomiSync() }.exceptionOrNull() is SecurityException)
 
         // Xiaomi phone URL extraction & MiuiExpressCrypto round-trip
         val loginUrlWithPhone = "https://account.xiaomi.com/fe/service/login?_user=13812345678&sid=assistant"

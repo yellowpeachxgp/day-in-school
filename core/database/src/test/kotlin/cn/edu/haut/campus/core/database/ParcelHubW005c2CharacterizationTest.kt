@@ -21,6 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
+import cn.edu.haut.campus.core.campusservices.XiaomiAccountSecureVault
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -107,6 +109,67 @@ class ParcelHubW005c2CharacterizationTest {
         fixture.close()
         Security.removeProvider(provider.name)
         keys.clear()
+    }
+
+    @Test
+    fun d05_explicit_import_merges_by_waybill_keeps_both_sources_and_rejects_ambiguous_input() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val first = hub.upsertParcelItemFromInput(
+            "sf-123 456", carrierName = "合成快递", itemTitleInput = "教材"
+        ).getOrThrow()
+        val text = "【校园驿站】取件码 A-1-2345，合成通知原文"
+        val denied = hub.upsertParcelItemFromInput(
+            "SF123456", providerId = "parcel.notification-parser", rawNotificationText = "登录验证码。$text"
+        )
+        assertTrue(denied.isFailure)
+        for (provider in listOf("parcel.xiaomi.personal-assistant", "parcel.campus-station", "parcel.jd.orders",
+            "parcel.kd100", "parcel.taobao.cainiao", "parcel.pdd.orders", "parcel.unknown")) {
+            assertTrue(hub.upsertParcelItemFromInput("SF123456", providerId = provider).isFailure)
+        }
+        assertEquals(listOf(first), parcelDao.getParcelItemsSnapshot())
+        repeat(2) {
+            hub.upsertParcelItemFromInput(
+                "SF123456", carrierName = "", providerId = "parcel.notification-parser",
+                stationNameInput = "手动更正驿站", rawNotificationText = text
+            ).getOrThrow()
+        }
+        val saved = parcelDao.getParcelItemsSnapshot().single()
+        assertEquals(first.id, saved.id)
+        assertEquals("教材", saved.itemTitle)
+        assertEquals("合成快递", saved.carrierName)
+        assertEquals("手动更正驿站", saved.stationName)
+        assertEquals("A-1-2345", saved.pickupCode)
+        assertTrue(saved.isPendingPickup())
+        assertFalse(saved.toString().contains("合成通知原文"))
+        val sources = org.json.JSONArray(saved.sourcesJson)
+        assertEquals(2, sources.length())
+        assertEquals(setOf("parcel.manual", "parcel.notification-parser"),
+            (0 until sources.length()).map { sources.getJSONObject(it).getString("provider_id") }.toSet())
+
+        val second = hub.upsertParcelItemFromInput(
+            "YT123456", pickupCodeInput = saved.pickupCode, stationNameInput = saved.stationName
+        ).getOrThrow()
+        assertNotEquals(first.id, second.id)
+        assertEquals(2, hub.parcelItemsFlow.first().count { it.isPendingPickup() })
+        hub.markParcelPickedUp(second.id)
+        assertEquals(first.id, hub.parcelItemsFlow.first().single { it.isPendingPickup() }.id)
+    }
+
+    @Test
+    fun d05_removing_a_legacy_source_preserves_other_connections_and_offline_parcels() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val parcel = hub.upsertParcelItemFromInput(
+            "OFFLINE01", pickupCodeInput = "B-2-3456", stationNameInput = "南门"
+        ).getOrThrow()
+        val manual = ParcelSourceConnectionEntity("local", "parcel.manual", "手录", "USER_LOCAL_ONLY", "ACTIVE", 1L)
+        val legacy = manual.copy(id = "legacy", providerId = "parcel.xiaomi.personal-assistant")
+        parcelDao.upsertParcelSourceConnection(manual)
+        parcelDao.upsertParcelSourceConnection(legacy)
+        hub.removeXiaomiAccount(manual.id)
+        assertEquals(2, parcelDao.observeParcelSourceConnections().first().size)
+        hub.removeXiaomiAccount(legacy.id)
+        assertEquals(listOf(manual), parcelDao.observeParcelSourceConnections().first())
+        assertEquals(parcel, hub.parcelItemsFlow.first().single())
     }
 
     @Test
@@ -323,7 +386,7 @@ class ParcelHubW005c2CharacterizationTest {
     }
 
     @Test
-    fun w005c2_xiaomi_web_login_persists_account_and_source_connection_locally() = runBlocking {
+    fun w005c2_unlicensed_login_cannot_replace_or_reactivate_legacy_connections() = runBlocking {
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         val blankToken = repo.parcelHubRepository.saveXiaomiAccountFromWebLogin(
             token = " ",
@@ -339,14 +402,34 @@ class ParcelHubW005c2CharacterizationTest {
             accountId = " 123456789 ",
             detectedPhones = listOf("13800000000", "not-a-phone", "13800000000")
         )
-        val saved = savedResult.getOrThrow()
-        assertEquals("xiaomi_123456789", saved.id)
-        assertEquals("123456789", saved.cUserId)
-        assertEquals("123456789", saved.accountId)
-        assertEquals(listOf("13800000000"), saved.phones)
-        assertTrue(saved.enabled)
-        assertEquals(saved.id, repo.parcelHubRepository.getXiaomiAccounts().single().id)
-        assertEquals(listOf("13800000000"), repo.parcelHubRepository.getXiaomiAccounts().single().phones)
+        assertTrue(savedResult.exceptionOrNull() is SecurityException)
+        assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
+        assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
+
+        // 直接预置旧版隔离数据。生产登录不能为测试放开，历史账号只允许在本机移除。
+        val saved = XiaomiAccountCredential(
+            id = "xiaomi_legacy", label = "历史账号", token = "dummy",
+            cUserId = "legacy", accountId = "legacy", phones = listOf("13800000000")
+        )
+        val vault = XiaomiAccountSecureVault(RuntimeEnvironment.getApplication(), scopeId = repo.profileId)
+        vault.saveAccounts(listOf(saved))
+        parcelDao.upsertParcelSourceConnection(
+            ParcelSourceConnectionEntity(saved.id, "parcel.xiaomi.personal-assistant",
+                "${saved.label} · ${saved.maskedPhonesSummary}", "PRODUCTION_ENABLED", "ACTIVE", 1L)
+        )
+        val local = repo.parcelHubRepository.getXiaomiAccounts().single()
+        assertFalse(local.enabled)
+        assertTrue(local.token.isEmpty())
+        val source = repo.parcelHubRepository.parcelSourceConnectionsFlow.first().single()
+        assertEquals("RESEARCH_SANDBOX_ONLY", source.authorityStatus)
+        assertEquals("DISABLED", source.status)
+        val parcels = repo.parcelHubRepository
+        assertTrue(parcels.syncXiaomiExpressPackages().exceptionOrNull() is SecurityException)
+        assertTrue(parcels.addXiaomiPhoneDirectly(saved.id, "13900000000").exceptionOrNull() is SecurityException)
+        assertTrue(parcels.unbindXiaomiPhone(saved.id, saved.phones.single()).exceptionOrNull() is SecurityException)
+        assertTrue(parcels.sendXiaomiPhoneVerificationCode(saved.id, saved.phones.single()).exceptionOrNull() is SecurityException)
+        assertEquals(saved.phones, vault.readAccounts().single().phones)
+        assertTrue(parcelDao.getParcelItemsSnapshot().isEmpty())
 
         val connection = parcelDao.observeParcelSourceConnections().first().single()
         assertEquals(saved.id, connection.id)
