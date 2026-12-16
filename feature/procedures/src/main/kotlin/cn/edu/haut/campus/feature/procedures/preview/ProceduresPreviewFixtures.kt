@@ -42,7 +42,8 @@ object ProceduresPreviewFixtures {
     private val mapTarget = ProcedureMapTargetUi(
         placeRef = "haut/lianhuajie/building/b_hospital",
         label = "校医院与后勤楼",
-        destinationRef = "haut/lianhuajie/building/b_hospital"
+        destinationRef = "haut/lianhuajie/building/b_hospital",
+        precision = cn.edu.haut.campus.feature.procedures.state.MapPrecision.BUILDING
     )
 
     private fun step(
@@ -151,6 +152,11 @@ object ProceduresPreviewFixtures {
             itemMapTarget = mapTarget
         )
     }
+
+    fun unavailableCatalog() = definitionChanged().copy(
+        items = emptyList(), totalCount = 0, selectedItemId = null,
+        history = listOf("示例旧清单 · 来源暂不可用，请重新确认。")
+    )
 
     fun loading() = ProceduresUiState(status = ProceduresStatus.LOADING)
 
@@ -436,3 +442,7 @@ private fun ProceduresStageNNeedsLoginPreview() {
         )
     }
 }
+
+@Preview(showBackground = true, name = "旧办事清单")
+@Composable
+private fun ProceduresHistoryPreview() = ProceduresScreen(ProceduresPreviewFixtures.unavailableCatalog(), {}, {})

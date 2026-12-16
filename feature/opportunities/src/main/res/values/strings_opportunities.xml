@@ -13,12 +13,12 @@
     <string name="cis_opportunities_state_empty_catalog_title">暂无可展示的校园机会</string>
     <string name="cis_opportunities_state_empty_catalog_desc">当前机会数据包中还没有可用项目</string>
     <string name="cis_opportunities_state_empty_filter_title">没有匹配的机会</string>
-    <string name="cis_opportunities_state_empty_filter_desc">请调整搜索关键词或分类筛选；应用不会用推测结果填充目录</string>
+    <string name="cis_opportunities_state_empty_filter_desc">请调整搜索关键词或分类筛选</string>
     <string name="cis_opportunities_state_stale_title">部分机会条目已超过复核截止日期</string>
     <string name="cis_opportunities_state_stale_desc">请先核对主办方最新公开通知，切勿仅凭历史缓存提交申报</string>
 
     <!-- 搜索、筛选与横幅 -->
-    <string name="cis_opportunities_search_placeholder">搜索机会、主办方或关键词</string>
+    <string name="cis_opportunities_search_placeholder">搜索项目、年级、专业、条件或主办方</string>
     <string name="cis_opportunities_filter_all">全部</string>
     <string name="cis_opportunities_filter_tracked_only">只看我跟踪的</string>
     <string name="cis_opportunities_filter_clear">清空搜索与筛选</string>
@@ -29,9 +29,9 @@
     <string name="cis_opportunities_deadline_missing">来源未给出明确截止时间</string>
     <string name="cis_opportunities_deadline_passed_format">已截止：%1$s</string>
     <string name="cis_opportunities_deadline_upcoming_format">截止时间：%1$s</string>
-    <string name="cis_opportunities_deadline_synced_hint">已加入今天时间流提醒</string>
-    <string name="cis_opportunities_deadline_tracked_no_time_hint">已跟踪；来源未给出明确截止时间</string>
-    <string name="cis_opportunities_deadline_untracked_hint">跟踪后可将明确截止时间加入今天时间流</string>
+    <string name="cis_opportunities_deadline_synced_hint">已记录到个人时间流</string>
+    <string name="cis_opportunities_deadline_tracked_no_time_hint">已跟踪，可自行设置提醒</string>
+    <string name="cis_opportunities_deadline_untracked_hint">跟踪后可在个人时间流查看截止时间</string>
     <string name="cis_opportunities_status_untracked">未跟踪</string>
     <string name="cis_opportunities_materials_count_format">必需材料 %1$d/%2$d</string>
     <string name="cis_opportunities_action_track">加入跟踪</string>
@@ -78,7 +78,7 @@
     <!-- 申请进度与来源 -->
     <string name="cis_opportunities_section_application_status">申请进度</string>
     <string name="cis_opportunities_section_sources">来源与版本</string>
-    <string name="cis_opportunities_sources_meta_format">%1$s · 时效 %2$s · 资料版本 %3$s · 校验摘要 %4$s</string>
+    <string name="cis_opportunities_sources_meta_format">%1$s · %2$s · 资料版本 %3$s · 摘要 %4$s</string>
     <string name="cis_opportunities_source_retrieved_format">%1$s（%2$s 获取）</string>
     <string name="cis_opportunities_application_url_format">公开申请入口：%1$s</string>
     <string name="cis_opportunities_sources_d1_hint">具体名额、评选细则与最终申报入口请以主办方最新公开通知为准。</string>
@@ -122,4 +122,52 @@
 
     <string name="cis_opportunities_freshness_current">复核期内</string>
     <string name="cis_opportunities_freshness_review_due">待重新核验</string>
+    <string name="cis_opportunities_web_dates">最近核验记录 %1$s · 请于 %2$s 前复核</string>
+    <string name="cis_opportunities_open_apply">打开申请入口</string>
+    <string name="cis_opportunities_open_source">打开公开来源</string>
+    <string name="cis_opportunities_copy_url">复制网址</string>
+    <string name="cis_opportunities_link_report">反馈链接失效</string>
+    <string name="cis_opportunities_no_apply">暂未收录申请网址，请查看主办方通知。</string>
+    <string name="cis_opportunities_local_record">进度由你记录。打开网页或标记已提交均不代表主办方已受理。</string>
+    <string name="cis_opportunities_link_failure">设备未能打开网页</string>
+    <string name="cis_opportunities_report_hint">请核对下面的草稿，再复制给资料维护者。没有自动发送。</string>
+    <string name="cis_opportunities_copy_report">复制反馈草稿</string>
+    <string name="cis_opportunities_contribute">查看贡献指南</string>
+    <string name="cis_opportunities_review_changed">规则有更新，旧记录和提醒已暂停。请先核对最新通知。</string>
+    <string name="cis_opportunities_personal_hint">记录自己的办理进度。填写时间后会加入个人时间流，撤回、未通过或归档后暂停提醒。</string>
+    <string name="cis_opportunities_edit_step">编辑</string>
+    <string name="cis_opportunities_add_step">添加步骤和提醒</string>
+    <string name="cis_opportunities_plan">倒排准备计划</string>
+    <string name="cis_opportunities_task_title">个人步骤</string>
+    <string name="cis_opportunities_plan_hint">按目标时间倒排待核对条件和未备齐的必需材料。可跨学期安排，保存前请核对下方日期。计划仅供自己参考。</string>
+    <string name="cis_opportunities_interval">步骤间隔（天）</string>
+    <string name="cis_opportunities_step_name">步骤名称</string>
+    <string name="cis_opportunities_step_hint">可记录报名、缴费、交材料、审核、考试、答辩或查询结果。请勿填写密码或证件号码。</string>
+    <string name="cis_opportunities_task_note">申请编号、凭证存放处或结果（选填）</string>
+    <string name="cis_opportunities_task_time">个人提醒时间（选填）</string>
+    <string name="cis_opportunities_plan_target">目标时间</string>
+    <string name="cis_opportunities_valid_until">材料失效时间（选填）</string>
+    <string name="cis_opportunities_time_format">按 %1$s 时区填写，如 2027-04-16 09:30</string>
+    <string name="cis_opportunities_delete">删除步骤</string>
+    <string name="cis_opportunities_delete_hint">删除“%1$s”及其提醒和备注？</string>
+    <string name="cis_opportunities_my_version">我的版本 · %1$s</string>
+    <string name="cis_opportunities_version">材料版本或签发批次</string>
+    <string name="cis_opportunities_record_version">登记新版本并标为已准备</string>
+    <string name="cis_opportunities_reuse">%1$s · %2$s</string>
+    <string name="cis_opportunities_confirm_reuse">确认复用这份材料？</string>
+    <string name="cis_opportunities_reuse_hint">原材料“%3$s”来自《%1$s》 · 版本 %2$s。材料名和要求可能不同，请确认这份材料适用于当前项目。沿用原准备时间，按两项要求中较早的时间失效。</string>
+    <string name="cis_opportunities_expiry_unknown">未登记失效时间，请先核对有效期。</string>
+    <string name="cis_opportunities_reconfirm">按新规则重新核对</string>
+    <string name="cis_opportunities_reconfirm_hint">保留申请进度和自定义步骤，恢复对应提醒。旧证书依据、资格修正和材料记录仅供查阅，请按新要求重新核对。</string>
+    <string name="cis_opportunities_show_history">查看旧版个人记录（只读）</string>
+    <string name="cis_opportunities_hide_history">收起旧版个人记录</string>
+    <string name="cis_opportunities_save">确认保存</string>
+    <string name="cis_opportunities_material_source">材料要求见下方公开来源，资料版本 %1$s。请单独核对表格版本。</string>
+    <string name="cis_opportunities_paused">这条记录的提醒已暂停</string>
+    <string name="cis_opportunities_choose_version">从我的材料中选择</string>
+    <string name="cis_opportunities_hide_versions">收起我的材料</string>
+    <string name="cis_opportunities_audience">按原文中的年级或身份筛选，可同时搜索专业。匹配文字仅供查找。</string>
+    <string name="cis_opportunities_evidence">关联证书或核对依据</string>
+    <string name="cis_opportunities_evidence_hint">可记录证书名称、等级、取得日期或通知依据。请勿填写证件号码。记录依据不会自动判为符合。</string>
+    <string name="cis_opportunities_audience_terms">二年级、本科生、本专科、研究生、留学生</string>
 </resources>

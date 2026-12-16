@@ -87,6 +87,7 @@ internal object TeamTimeJson {
                 title = poll.reqString("title"),
                 status = status,
                 lastConflictDetectedAt = poll.lastConflictDetectedAt(status),
+                confirmedEventId = poll.optString("confirmed_event_id"),
             )
         }
 
@@ -109,7 +110,9 @@ internal object TeamTimeJson {
             confirmedEventId = obj.optString("confirmed_event_id"),
             myVoteOptionId = obj.optString("my_vote_option_id"),
             lastConflictDetectedAt = obj.lastConflictDetectedAt(status),
-        )
+        ).also { poll ->
+            if (status == TeamTimePollStatus.CONFIRMED) poll.confirmedOption()
+        }
     }
 
     private fun JsonValue.Obj.lastConflictDetectedAt(status: TeamTimePollStatus) =

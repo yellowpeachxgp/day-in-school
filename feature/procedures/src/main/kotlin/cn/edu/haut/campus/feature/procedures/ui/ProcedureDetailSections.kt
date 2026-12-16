@@ -60,13 +60,33 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.procedures.R
+import cn.edu.haut.campus.feature.procedures.state.MapPrecision
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+@Composable
+internal fun ProcedureMapTargetUi.mapActionLabel() = stringResource(
+    when (precision) {
+        MapPrecision.CAMPUS -> R.string.cis_procedures_map_campus
+        MapPrecision.BUILDING -> R.string.cis_procedures_map_building
+        MapPrecision.UNKNOWN -> R.string.cis_procedures_map_unknown
+    }
+)
+
+@Composable
+private fun ProcedureMapTargetUi.placeDescription() = stringResource(
+    when (precision) {
+        MapPrecision.CAMPUS -> R.string.cis_procedures_campus_hint
+        MapPrecision.BUILDING -> R.string.cis_procedures_building_hint
+        MapPrecision.UNKNOWN -> R.string.cis_procedures_unknown_hint
+    }, label
+)
 
 @Composable
 internal fun ProcedureDetail(
@@ -254,6 +274,10 @@ private fun ProcedureMaterialsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
+            Text(
+                stringResource(R.string.cis_procedures_material_version, item.packVersion, item.verifiedAt),
+                style = MaterialTheme.typography.bodySmall
+            )
             item.materials.forEach { material ->
                 MaterialRow(
                     material = material,
@@ -410,6 +434,12 @@ private fun ProcedureStepsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (item.steps.size > 1) {
+            Text(
+                stringResource(R.string.cis_procedures_path_order, item.steps.joinToString(" → ") { it.title }),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         item.steps.forEachIndexed { index, step ->
             StepRow(
                 stepNumber = index + 1,
@@ -534,7 +564,7 @@ private fun StepRow(
                 stringResource(R.string.cis_procedures_step_estimated_minutes_format, it)
             }
             val placeText = step.mapTarget?.let {
-                stringResource(R.string.cis_procedures_step_place_format, it.label)
+                it.placeDescription()
             }
             val reminderText = step.scheduledStartAt?.let { instant ->
                 val formatted = INSTANT_DISPLAY.withZone(item.zone).format(instant)
@@ -600,7 +630,8 @@ private fun StepRow(
                     }
                     step.mapTarget?.let { target ->
                         CampusOutlinedButton(
-                            label = stringResource(R.string.cis_procedures_action_map),
+                            label = target.mapActionLabel(),
+                            enabled = target.destinationRef != null,
                             leadingIcon = Icons.Rounded.Map,
                             onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
                             modifier = actionMod
@@ -636,14 +667,15 @@ private fun ProcedureContactsAndPlaceSection(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                     Text(
-                        text = target.label,
+                        text = target.placeDescription(),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     ProceduresAdaptiveActions { actionMod ->
                         CampusOutlinedButton(
-                            label = stringResource(R.string.cis_procedures_action_open_map),
+                            label = target.mapActionLabel(),
+                            enabled = target.destinationRef != null,
                             leadingIcon = Icons.Rounded.Map,
                             onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
                             modifier = actionMod
@@ -742,6 +774,11 @@ private fun ProcedureSourcesSection(
                         overflow = TextOverflow.Ellipsis
                     )
                     ProceduresAdaptiveActions { actionMod ->
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_procedures_copy_url),
+                            onClick = { onAction(ProceduresUiAction.CopySource(item.id, source.url)) },
+                            modifier = actionMod.testTag("procedure_copy_source_$index")
+                        )
                         CampusOutlinedButton(
                             label = stringResource(R.string.cis_procedures_action_open_official_source),
                             leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,

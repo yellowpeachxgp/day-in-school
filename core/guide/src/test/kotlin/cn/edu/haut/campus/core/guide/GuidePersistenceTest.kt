@@ -249,6 +249,19 @@ class GuidePersistenceTest {
         }
     }
 
+    @Test
+    fun personal_record_requires_exact_base_and_known_schema() {
+        val record = GuidePersonalRecord("示例", listOf("表格"), emptyMap(), emptyMap(),
+            tasks = listOf(OpportunityTask("one", "申请", created, "纸质", true)),
+            versions = mapOf(0 to MaterialRevision("甲", updated)))
+        val base = "a".repeat(64)
+        val encoded = GuidePersonalRecordCodec.encode(record, base)
+        assertEquals(record, GuidePersonalRecordCodec.read(encoded, base))
+        assertEquals(null, GuidePersonalRecordCodec.read(encoded, "b".repeat(64)))
+        assertEquals(null, GuidePersonalRecordCodec.read(encoded.replace("personal/v1", "personal/v2"), base))
+        assertEquals(null, GuidePersonalRecordCodec.read(encoded.replace("\"0\"", "\"01\""), base))
+    }
+
     private inline fun <reified T : Throwable> assertFailsWith(block: () -> Unit): T {
         try {
             block()
