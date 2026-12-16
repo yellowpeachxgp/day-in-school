@@ -93,7 +93,7 @@ object DeclarativeCommandGate {
             return DeclarativeCommandDecision.Blocked(TARGET_INVALID, "open_host_route route 格式非法")
         }
         if (route !in allowedHostRoutes) {
-            return DeclarativeCommandDecision.Blocked(ROUTE_DENIED, "open_host_route 不在宿主白名单：" + route)
+            return DeclarativeCommandDecision.Blocked(ROUTE_DENIED, ExtensionSlotPolicies.message("route_denied"))
         }
         return DeclarativeCommandDecision.Allowed(
             ResolvedDeclarativeCommand(pluginId, declaration, "open_host_route", route)
@@ -108,6 +108,11 @@ object DeclarativeCommandGate {
             ?: return DeclarativeCommandDecision.Blocked(TARGET_INVALID, "show_data 缺少 artifact_path")
         if (!isSafeRelativePath(artifactPath)) {
             return DeclarativeCommandDecision.Blocked(TARGET_INVALID, "show_data artifact_path 不安全")
+        }
+        if (!ExtensionSlotPolicies.isDisplayPath(artifactPath)) {
+            return DeclarativeCommandDecision.Blocked(
+                TARGET_INVALID, ExtensionSlotPolicies.message("program_file")
+            )
         }
         return DeclarativeCommandDecision.Allowed(
             ResolvedDeclarativeCommand(pluginId, declaration, "show_data", artifactPath)

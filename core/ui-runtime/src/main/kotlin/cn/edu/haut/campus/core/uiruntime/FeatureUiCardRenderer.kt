@@ -48,7 +48,8 @@ fun FeatureUiCardContent(
     maxNodes: Int,
     onCommand: (ResolvedDeclarativeCommand) -> Unit,
     modifier: Modifier = Modifier,
-    showPluginProvenance: Boolean = true
+    showPluginProvenance: Boolean = true,
+    signedArtifactPaths: Set<String>? = null
 ) {
     val cardAccessibilityLabel = card.accessibilityLabel?.takeIf { it.isNotBlank() }
     Column(
@@ -73,6 +74,8 @@ fun FeatureUiCardContent(
         card.nodes.take(maxNodes).forEach { node ->
             FeatureUiNodeContent(
                 node = node,
+                slotId = card.slot,
+                signedArtifactPaths = signedArtifactPaths,
                 pluginId = pluginId,
                 commands = commands,
                 grantedPermissions = grantedPermissions,
@@ -94,6 +97,8 @@ fun FeatureUiCardContent(
 @Composable
 private fun FeatureUiNodeContent(
     node: FeatureUiNode,
+    slotId: String,
+    signedArtifactPaths: Set<String>?,
     pluginId: String,
     commands: List<PluginCommandDeclaration>,
     grantedPermissions: Set<String>,
@@ -108,6 +113,8 @@ private fun FeatureUiNodeContent(
         is FeatureUiNode.BadgeNode -> BadgeNodeView(node = node)
         is FeatureUiNode.ActionButtonNode -> ActionButtonNodeView(
             node = node,
+            slotId = slotId,
+            signedArtifactPaths = signedArtifactPaths,
             pluginId = pluginId,
             commands = commands,
             grantedPermissions = grantedPermissions,
@@ -305,6 +312,8 @@ private fun BadgeNodeView(node: FeatureUiNode.BadgeNode) {
 @Composable
 private fun ActionButtonNodeView(
     node: FeatureUiNode.ActionButtonNode,
+    slotId: String,
+    signedArtifactPaths: Set<String>?,
     pluginId: String,
     commands: List<PluginCommandDeclaration>,
     grantedPermissions: Set<String>,
@@ -312,7 +321,9 @@ private fun ActionButtonNodeView(
     allowedHostRoutes: Set<String>,
     onCommand: (ResolvedDeclarativeCommand) -> Unit
 ) {
-    val decision = DeclarativeCommandGate.resolve(
+    val decision = ExtensionSlotSdk.resolve(
+        slotId = slotId,
+        signedArtifactPaths = signedArtifactPaths,
         pluginId = pluginId,
         commandName = node.command,
         declarations = commands,
