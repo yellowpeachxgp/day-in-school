@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
@@ -167,7 +168,16 @@ internal fun MomentsPostDetailDialog(
     onHandleContactRequestAction: (requestId: String, action: String, replyMessage: String?, clientMessageId: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onClaimLegacyOwnership: (contactProof: String) -> Unit = {},
     onSubmitComment: (content: String, contactHint: String, clientMessageId: String, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
-    onReportPost: () -> Unit = {},
+    onReport: (String?, String) -> Unit = { _, _ -> },
+    canManagePost: Boolean = isMine,
+    canWrite: Boolean = post.status == "OPEN",
+    blocked: Boolean = false,
+    loading: Boolean = false,
+    loadFailed: Boolean = false,
+    busy: Boolean = false,
+    feedback: String? = null,
+    onLogin: () -> Unit = {},
+    onRetry: () -> Unit = {},
     onToggleResolved: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -175,8 +185,12 @@ internal fun MomentsPostDetailDialog(
     val parentDensity = LocalDensity.current
     val parentConfiguration = LocalConfiguration.current
     val isLargeFont = parentDensity.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
-    var legacyProofInput by remember { mutableStateOf("") }
-    var showLegacyClaimBox by remember { mutableStateOf(false) }
+    var legacyProofInput by remember(post.id, viewerCloudUserId) { mutableStateOf("") }
+    var showLegacyClaimBox by remember(post.id, viewerCloudUserId) { mutableStateOf(false) }
+    var confirmation by remember(post.id, viewerCloudUserId, post.status, canManagePost, isMine) {
+        mutableStateOf<MomentsConfirmation?>(null)
+    }
+    val signedIn = viewerCloudUserId.isNotBlank()
     // A1：composer 状态严格绑定 postId+viewerId，绝不绑定 contactRequests 异步长度；
     // 私密/公开草稿分离，受众只由用户主动切换或管理者身份决定，异步刷新不得翻转。
     val composer = remember(post.id, viewerCloudUserId) {
@@ -192,6 +206,32 @@ internal fun MomentsPostDetailDialog(
     val activeMessageDraft = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) composer.privateMessage else composer.publicComment
     val activeContactDraft = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) composer.privateContact else composer.publicHint
 
+    confirmation?.let { pending ->
+        val request = contactRequests.firstOrNull { it.id == pending.requestId }
+        MomentsPostConfirmation(
+            confirmation = pending,
+            postTitle = post.title,
+            applicant = request?.senderName,
+            onCancel = { confirmation = null },
+            onConfirm = { reason ->
+                confirmation = null
+                if (!busy && (pending.requestId == null || request != null)) {
+                    when (pending.decision) {
+                        MomentsDecision.DELETE -> if (canManagePost) onDelete()
+                        MomentsDecision.FINISH, MomentsDecision.REOPEN -> if (canManagePost) onToggleResolved()
+                        MomentsDecision.REPORT -> onReport(pending.requestId, reason)
+                        MomentsDecision.BLOCK -> if (isMine && request != null) {
+                            onHandleContactRequestAction(request.id, "BLOCK", null, null) {}
+                        }
+                        MomentsDecision.SHARE -> if (isMine && request != null && canWrite && request.status == "PENDING") {
+                            onHandleContactRequestAction(request.id, "APPROVE", null, null) {}
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -199,11 +239,16 @@ internal fun MomentsPostDetailDialog(
                 LocalDensity provides parentDensity,
                 LocalConfiguration provides parentConfiguration
             ) {
-                Text(
-                    text = post.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() }
-                )
+                Column {
+                    Text(
+                        text = post.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    if (busy || feedback != null) {
+                        Text(if (busy) "正在提交…" else feedback.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         },
         text = {
@@ -222,6 +267,23 @@ internal fun MomentsPostDetailDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = XPeachTheme.readablePrimary
                 )
+                if (post.isResolved) Text("已完结，已停止接收新申请与回复。")
+                if (isMine && post.status == "OPEN" && contactRequests.count { it.status == "PENDING" } > 1) {
+                    Text("有多位申请人，请分别核对未公开的物品特征。发生争议时可在对应申请下举报。")
+                }
+                when {
+                    loading -> Text("正在核对线索权限…")
+                    loadFailed -> {
+                        Text("暂时无法核对权限。可能已退出登录、帖子已删除或网络不可用，私密线索已隐藏。")
+                        CampusTextButton(label = "重新核对权限", onClick = onRetry)
+                    }
+                    blocked -> Text("本帖已停止与你联系。你仍可就原申请提交举报。")
+                    !signedIn -> {
+                        Text("当前仅可浏览公开内容和发表公开线索。登录云账号后可核对本人发布和认领申请。")
+                        CampusTextButton(label = "登录云账号", onClick = onLogin)
+                    }
+                    !canManagePost -> Text("你没有本帖的管理权限，只能查看公开信息和自己的申请。")
+                }
                 if (post.description.isNotBlank()) {
                     Text(
                         text = post.description,
@@ -290,7 +352,7 @@ internal fun MomentsPostDetailDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${clue.location} · ${clue.contact}",
+                                text = "${clue.location} · 查看原帖",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -301,10 +363,15 @@ internal fun MomentsPostDetailDialog(
                 if (contactRequests.isNotEmpty()) {
                     XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                     Text(
-                        text = if (isMine) "收到的私密认领/联系会话 (${contactRequests.size})" else "我的私密认领/联系会话 (${contactRequests.size})",
+                        text = if (isMine) "收到的认领线索 (${contactRequests.size})" else "我的认领线索 (${contactRequests.size})",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = XPeachTheme.readablePrimary
+                    )
+                    Text(
+                        if (isMine) "只在本帖核对特征和约定交接。共享后可通过屏蔽停止联系。"
+                        else "可在本帖补充核对说明。已发送的申请暂不支持自行撤回，有争议可举报。",
+                        style = MaterialTheme.typography.bodySmall
                     )
                     for (req in contactRequests) {
                         val replyDraft = composer.replyDraft(req.id)
@@ -382,7 +449,7 @@ internal fun MomentsPostDetailDialog(
                                     )
                                 }
                             }
-                            val approvedInitiatorContact = req.initiatorContact
+                            val approvedInitiatorContact = req.initiatorContact?.takeIf { req.status == "APPROVED" && !blocked }
                             if (!approvedInitiatorContact.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                                 FlowRow(
@@ -391,7 +458,7 @@ internal fun MomentsPostDetailDialog(
                                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
-                                        text = "发起人已授权公开联系方式：$approvedInitiatorContact",
+                                        text = "发起人已向你共享联系方式：$approvedInitiatorContact",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = XPeachTheme.readablePrimary,
@@ -406,14 +473,14 @@ internal fun MomentsPostDetailDialog(
                                     )
                                 }
                             }
-                            if (req.status != "BLOCKED" && req.status != "REJECTED") {
+                            if (canWrite && req.status in setOf("PENDING", "APPROVED")) {
                                 Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                                 OutlinedTextField(
                                     value = replyDraft,
                                     onValueChange = { composer.updateReplyDraft(req.id, it) },
                                     label = {
                                         Text(
-                                            if (isMine) "私信回复申请人（核对特征/约定地点）"
+                                            if (isMine) "回复申请人（核对特征或交接地点）"
                                             else "继续回复发起人（补充特征/时间）"
                                         )
                                     },
@@ -428,7 +495,7 @@ internal fun MomentsPostDetailDialog(
                                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                 ) {
                                     XPeachFilterPill(
-                                        label = "发送私信回复",
+                                        label = "发送核对说明",
                                         selected = replyDraft.trim().isNotEmpty(),
                                         compact = true,
                                         modifier = Modifier.minimumInteractiveComponentSize(),
@@ -446,26 +513,14 @@ internal fun MomentsPostDetailDialog(
                                             }
                                         }
                                     )
-                                    if (isMine && req.status != "APPROVED") {
+                                    if (isMine && req.status == "PENDING") {
                                         XPeachFilterPill(
-                                            label = "同意共享联系",
+                                            label = "共享联系方式",
                                             selected = true,
                                             compact = true,
                                             modifier = Modifier.minimumInteractiveComponentSize(),
-                                            onClick = {
-                                                val payload = composer.captureReplyPayload(req.id)
-                                                val cleanReply = payload.text.ifBlank { null }
-                                                onHandleContactRequestAction(req.id, "APPROVE", cleanReply, payload.clientMessageId) { ok ->
-                                                    if (ok) {
-                                                        composer.onReplySucceeded(req.id, payload.clientMessageId)
-                                                    } else {
-                                                        composer.onReplyFailed(req.id, payload.clientMessageId)
-                                                    }
-                                                }
-                                            }
+                                            onClick = { confirmation = MomentsConfirmation(MomentsDecision.SHARE, req.id) }
                                         )
-                                    }
-                                    if (isMine && req.status == "PENDING") {
                                         XPeachFilterPill(
                                             label = "拒绝",
                                             selected = false,
@@ -476,11 +531,11 @@ internal fun MomentsPostDetailDialog(
                                     }
                                     if (isMine) {
                                         XPeachFilterPill(
-                                            label = "拉黑",
+                                            label = "屏蔽并停止联系",
                                             selected = false,
                                             compact = true,
                                             modifier = Modifier.minimumInteractiveComponentSize(),
-                                            onClick = { onHandleContactRequestAction(req.id, "BLOCK", null, null) { } }
+                                            onClick = { confirmation = MomentsConfirmation(MomentsDecision.BLOCK, req.id) }
                                         )
                                     }
                                 }
@@ -491,14 +546,18 @@ internal fun MomentsPostDetailDialog(
                                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                 ) {
                                     XPeachFilterPill(
-                                        label = "拉黑",
+                                        label = "屏蔽并停止联系",
                                         selected = false,
                                         compact = true,
                                         modifier = Modifier.minimumInteractiveComponentSize(),
-                                        onClick = { onHandleContactRequestAction(req.id, "BLOCK", null, null) { } }
+                                        onClick = { confirmation = MomentsConfirmation(MomentsDecision.BLOCK, req.id) }
                                     )
                                 }
                             }
+                            CampusTextButton(
+                                label = "举报这条认领申请",
+                                onClick = { confirmation = MomentsConfirmation(MomentsDecision.REPORT, req.id) }
+                            )
                         }
                     }
                 }
@@ -556,137 +615,143 @@ internal fun MomentsPostDetailDialog(
                     }
                 }
 
-                XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
-                Text(
-                    text = if (isMine) "补充公开说明（发帖人不可向自己发起私信申请）" else "联系发起人 / 提供认领线索",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (!isMine) {
-                    val audienceLabels = listOf("私密联系申请", "公开线索留言")
-                    val audienceSelected = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) 0 else 1
-                    val onSelectAudience: (Int) -> Unit = {
-                        composer.selectAudience(
-                            if (it == 0) ContactComposerAudience.PRIVATE_REQUEST else ContactComposerAudience.PUBLIC_COMMENT
-                        )
-                    }
-                    if (isLargeFont) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                        ) {
-                            audienceLabels.forEachIndexed { index, label ->
-                                XPeachFilterPill(
-                                    label = label,
-                                    selected = audienceSelected == index,
-                                    compact = true,
-                                    modifier = Modifier.minimumInteractiveComponentSize(),
-                                    onClick = { onSelectAudience(index) }
-                                )
-                            }
+                if (canWrite) {
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+                    Text(
+                        text = if (isMine) "补充公开说明" else "联系发起人 / 提供认领线索",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!isMine) {
+                        val audienceLabels = listOf("私密联系申请", "公开线索留言")
+                        val audienceSelected = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) 0 else 1
+                        val onSelectAudience: (Int) -> Unit = {
+                            composer.selectAudience(
+                                if (it == 0) ContactComposerAudience.PRIVATE_REQUEST else ContactComposerAudience.PUBLIC_COMMENT
+                            )
                         }
-                    } else {
-                        XPeachSegmentedTabs(
-                            items = audienceLabels,
-                            selectedIndex = audienceSelected,
-                            onSelect = onSelectAudience
-                        )
-                    }
-                }
-                Text(
-                    text = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
-                        "请先登录云端账号。认领或联系申请只对你和发帖人可见，建立联系后可继续私信沟通。"
-                    } else {
-                        "公开线索留言对所有人可见，请勿在公开留言中填写手机号、微信号等个人敏感隐私"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val quickTemplates = remember(post.type) {
-                    if (post.type == MomentsPostType.LOST) {
-                        listOf(
-                            "我捡到了这件物品，请联系我核对",
-                            "在附近看到了类似物品",
-                            "已放至就近值班室/服务台"
-                        )
-                    } else {
-                        listOf(
-                            "这是我遗失的物品，可提供学号/特征核实",
-                            "请问现在方便在哪里当面认领？"
-                        )
-                    }
-                }
-                if (!isMine) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                    ) {
-                        for (tpl in quickTemplates) {
-                            XPeachFilterPill(
-                                label = tpl,
-                                selected = activeMessageDraft == tpl,
-                                compact = true,
-                                modifier = Modifier.minimumInteractiveComponentSize(),
-                                onClick = {
-                                    if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
-                                        composer.updatePrivateMessage(tpl)
-                                    } else {
-                                        composer.updatePublicComment(tpl)
-                                    }
+                        if (isLargeFont) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                audienceLabels.forEachIndexed { index, label ->
+                                    XPeachFilterPill(
+                                        label = label,
+                                        selected = audienceSelected == index,
+                                        compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                        onClick = { onSelectAudience(index) }
+                                    )
                                 }
+                            }
+                        } else {
+                            XPeachSegmentedTabs(
+                                items = audienceLabels,
+                                selectedIndex = audienceSelected,
+                                onSelect = onSelectAudience
                             )
                         }
                     }
-                }
+                    Text(
+                        text = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
+                            "核对说明和联系信息仅供你与发帖人核对。无主旧帖由获授权的管理员核对。提交后暂不能自行撤回。"
+                        } else {
+                            "公开线索留言对所有人可见，请勿在公开留言中填写手机号、微信号等个人敏感隐私"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (signedIn || effectiveAudience == ContactComposerAudience.PUBLIC_COMMENT) {
+                        val quickTemplates = remember(post.type) {
+                            if (post.type == MomentsPostType.LOST) {
+                                listOf(
+                                    "我捡到了这件物品，请联系我核对",
+                                    "在附近看到了类似物品",
+                                    "已放至就近值班室/服务台"
+                                )
+                            } else {
+                                listOf(
+                                    "这是我遗失的物品，可提供学号/特征核实",
+                                    "请问现在方便在哪里当面认领？"
+                                )
+                            }
+                        }
+                        if (!isMine) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                            ) {
+                                for (tpl in quickTemplates) {
+                                    XPeachFilterPill(
+                                        label = tpl,
+                                        selected = activeMessageDraft == tpl,
+                                        compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                        onClick = {
+                                            if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
+                                                composer.updatePrivateMessage(tpl)
+                                            } else {
+                                                composer.updatePublicComment(tpl)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
 
-                OutlinedTextField(
-                    value = activeMessageDraft,
-                    onValueChange = {
-                        if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
-                            composer.updatePrivateMessage(it)
-                        } else {
-                            composer.updatePublicComment(it)
-                        }
-                    },
-                    label = {
-                        Text(
-                            if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "给发起人的认领说明 / 物品特征（必填，1-240字）"
-                            else "公开线索留言（所有人可见，1-240字）"
+                        OutlinedTextField(
+                            value = activeMessageDraft,
+                            onValueChange = {
+                                if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
+                                    composer.updatePrivateMessage(it)
+                                } else {
+                                    composer.updatePublicComment(it)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "给发起人的认领说明 / 物品特征（必填，1-240字）"
+                                    else "公开线索留言（所有人可见，1-240字）"
+                                )
+                            },
+                            maxLines = 3,
+                            shape = RoundedCornerShape(RadiusTokens.Control),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = activeContactDraft,
-                    onValueChange = {
-                        if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
-                            composer.updatePrivateContact(it)
-                        } else {
-                            composer.updatePublicHint(it)
-                        }
-                    },
-                    label = {
-                        Text(
-                            if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "我的联系方式（必填，仅发起人可见）"
-                            else "公开备注（选填，所有人可见）"
+                        OutlinedTextField(
+                            value = activeContactDraft,
+                            onValueChange = {
+                                if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
+                                    composer.updatePrivateContact(it)
+                                } else {
+                                    composer.updatePublicHint(it)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "我的联系方式（必填，仅供核对）"
+                                    else "公开备注（选填，所有人可见）"
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(RadiusTokens.Control),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                    }
+                }
 
                 val extractedDigits = remember(post.contact, post.canViewerReadRealContact) {
                     if (!post.canViewerReadRealContact) null
                     else Regex("""\d{5,11}""").find(post.contact)?.value
                 }
-                if (extractedDigits != null) {
+                if (canWrite && !isMine && extractedDigits != null) {
+                    Text("外部联系会打开其他应用，已复制或发送的信息无法在这里撤回。", style = MaterialTheme.typography.bodySmall)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
@@ -737,16 +802,17 @@ internal fun MomentsPostDetailDialog(
                 if (!isMine && post.isLegacyUnowned) {
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = if (post.canClaimLegacy) {
-                                "如果这是你发的帖子，请用发帖时保存的认领码（至少 32 位）认领管理权。联系方式或隐藏部分数字的学号不能代替认领码。遗失认领码时，可在下方申请管理员协助结案。"
+                            text = if (signedIn && post.canClaimLegacy && !loading && !loadFailed) {
+                                "可核对发帖时的云账号，或使用当时保存的认领码。找不到认领码时可在下方举报说明情况。"
                             } else {
-                                "这条旧帖暂时无法自助认领。如需结案、删除或核实，请在下方提交申请，交由管理员核查。"
+                                "旧帖尚未绑定云账号。仅凭联系方式或学号无法认领管理权，可在下方举报并说明旧帖归属问题。"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (post.canClaimLegacy) {
+                        if (signedIn && post.canClaimLegacy && !loading && !loadFailed) {
                             Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+                            CampusTextButton(label = "用原云账号核对归属", onClick = { onClaimLegacyOwnership("") })
                             if (!showLegacyClaimBox) {
                                 OutlinedButton(
                                     onClick = { showLegacyClaimBox = true },
@@ -755,13 +821,14 @@ internal fun MomentsPostDetailDialog(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
-                                    Text("认领我以前发布的帖子", style = MaterialTheme.typography.labelSmall)
+                                    Text("认领以前发布的帖子", style = MaterialTheme.typography.labelSmall)
                                 }
                             } else {
                                 OutlinedTextField(
                                     value = legacyProofInput,
+                                    visualTransformation = PasswordVisualTransformation(),
                                     onValueChange = { legacyProofInput = it },
-                                    label = { Text("发帖时保存的认领码（至少 32 位）") },
+                                    label = { Text("输入发帖时保存的认领码") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(RadiusTokens.Md),
                                     modifier = Modifier.fillMaxWidth()
@@ -779,73 +846,35 @@ internal fun MomentsPostDetailDialog(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
-                                    Text("核验认领码", style = MaterialTheme.typography.labelSmall)
+                                    Text("核对认领码", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
                     }
                 }
 
-                if (isMine) {
-                    if (isLargeFont) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-                        ) {
-                            OutlinedButton(
-                                onClick = onToggleResolved,
-                                shape = RoundedCornerShape(RadiusTokens.Md),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                            ) {
-                                Text(if (post.isResolved) "重新开启" else "标记已找回")
-                            }
-                            OutlinedButton(
-                                onClick = onDelete,
-                                shape = RoundedCornerShape(RadiusTokens.Md),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                            ) {
-                                Text("删除", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-                        ) {
-                            OutlinedButton(
-                                onClick = onToggleResolved,
-                                shape = RoundedCornerShape(RadiusTokens.Md),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                            ) {
-                                Text(if (post.isResolved) "重新开启" else "标记已找回")
-                            }
-                            OutlinedButton(
-                                onClick = onDelete,
-                                shape = RoundedCornerShape(RadiusTokens.Md),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                            ) {
-                                Text("删除", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
+                if (canManagePost) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            confirmation = MomentsConfirmation(if (post.isResolved) MomentsDecision.REOPEN else MomentsDecision.FINISH)
+                        },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                    ) {
+                        Text(if (post.isResolved) "重新开启" else "交接完成，完结帖子")
+                    }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { confirmation = MomentsConfirmation(MomentsDecision.DELETE) },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                    ) {
+                        Text("删除帖子", color = MaterialTheme.colorScheme.error)
                     }
                 } else {
-                    OutlinedButton(
-                        onClick = onReportPost,
-                        shape = RoundedCornerShape(RadiusTokens.Md),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                    ) {
-                        Text(if (post.isLegacyUnowned) "举报 / 申请管理员结案处理" else "举报不良或虚假信息")
-                    }
+                    CampusTextButton(
+                        label = if (post.isLegacyUnowned) "举报并说明旧帖归属" else "认领争议与举报",
+                        onClick = { confirmation = MomentsConfirmation(MomentsDecision.REPORT) }
+                    )
                 }
                 }
             }
@@ -855,9 +884,11 @@ internal fun MomentsPostDetailDialog(
                 LocalDensity provides parentDensity,
                 LocalConfiguration provides parentConfiguration
             ) {
-                CampusPrimaryButton(
+                if (canWrite && !signedIn && composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
+                    CampusPrimaryButton(label = "登录后申请", onClick = onLogin)
+                } else if (canWrite) CampusPrimaryButton(
                     label = if (composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "提交私密联系申请" else "发表公开留言",
-                    enabled = when (composer.effectiveAudience) {
+                    enabled = !busy && when (composer.effectiveAudience) {
                         ContactComposerAudience.PRIVATE_REQUEST ->
                             composer.privateMessage.trim().isNotEmpty() && composer.privateContact.trim().isNotEmpty()
                         ContactComposerAudience.PUBLIC_COMMENT ->

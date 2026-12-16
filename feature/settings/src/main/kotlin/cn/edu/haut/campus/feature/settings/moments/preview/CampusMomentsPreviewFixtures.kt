@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.AntiLostTagItem
 import cn.edu.haut.campus.core.model.CampusMajorTrack
@@ -103,6 +104,15 @@ object CampusMomentsPreviewFixtures {
         hasProtectedContact = true
     )
 
+    val ownerPost = sampleDetailPost.copy(
+        isOwner = true, canManage = true, viewerRole = "OWNER", pendingContactRequestsCount = 2,
+        contact = "本人核对方式", hasProtectedContact = false
+    )
+    val viewerBinding = CloudIdentityBindingEntity(
+        profileId = "preview", cloudUserId = "preview_viewer", ssoIssuer = "", ssoSubject = "",
+        displayName = "示例同学", peachBalanceMicropeach = 0L, linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L
+    )
+
     val samplePosts: List<MomentsPostItem> = listOf(
         sampleDetailPost,
         MomentsPostItem(
@@ -164,7 +174,7 @@ object CampusMomentsPreviewFixtures {
             senderUserId = "preview_user_2",
             senderName = "失主同学D",
             message = "你好，保温杯背面是绿色校徽贴纸，请问方便在图书馆一楼服务台核对吗？",
-            contactInfo = "站内私密会话联系",
+            contactInfo = "核对后约定交接",
             status = "PENDING",
             replyMessage = null,
             initiatorContact = null,
@@ -179,6 +189,11 @@ object CampusMomentsPreviewFixtures {
                 )
             )
         )
+    )
+
+    val competingRequests = sampleContactRequests + sampleContactRequests.first().copy(
+        id = "preview_req_2", senderUserId = "preview_user_3", senderName = "另一位申请人",
+        message = "我的杯子底部有名字缩写，可以核对吗？", messages = emptyList()
     )
 
     val richSnapshot = CampusMomentsSnapshot(
@@ -254,7 +269,7 @@ object CampusMomentsPreviewFixtures {
         override suspend fun fetchMomentsContactRequestsResult(
             postId: String
         ): CampusCloudOidcHelper.MomentsContactRequestsListResult =
-            CampusCloudOidcHelper.MomentsContactRequestsListResult(requests = sampleContactRequests)
+            CampusCloudOidcHelper.MomentsContactRequestsListResult(requests = sampleContactRequests.filter { it.postId == postId }, loaded = true)
 
         override suspend fun claimLegacyMomentsPostOwnership(
             postId: String,
@@ -276,7 +291,7 @@ object CampusMomentsPreviewFixtures {
 
         override suspend fun toggleMomentsPostLike(postId: String) = Unit
         override suspend fun toggleMomentsPostFavorite(postId: String) = Unit
-        override suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = Result.success(true)
+        override suspend fun toggleMomentsPostResolved(postId: String, expectedResolved: Boolean): Result<Boolean> = Result.success(true)
         override suspend fun deleteMomentsPost(postId: String): Result<Boolean> = Result.success(true)
 
         override suspend fun publishMomentsBookListing(
@@ -363,6 +378,26 @@ private fun CampusMomentsDetailLightPreview() {
             contactRequests = CampusMomentsPreviewFixtures.sampleContactRequests,
             isMine = false,
             viewerCloudUserId = "preview_viewer",
+            onDismiss = {},
+            onCopyContact = {},
+            onJumpToCluePost = {},
+            onToggleResolved = {},
+            onDelete = {}
+        )
+    }
+}
+
+@Preview(name = "本人发布与多条认领线索")
+@Composable
+private fun MomentsOwnerPreview() {
+    val fixtures = CampusMomentsPreviewFixtures
+    CampusPreviewHarness(reduceMotion = true) {
+        MomentsPostDetailDialog(
+            post = fixtures.ownerPost,
+            matchedClues = emptyList(),
+            contactRequests = fixtures.competingRequests,
+            isMine = true,
+            viewerCloudUserId = fixtures.viewerBinding.cloudUserId,
             onDismiss = {},
             onCopyContact = {},
             onJumpToCluePost = {},
