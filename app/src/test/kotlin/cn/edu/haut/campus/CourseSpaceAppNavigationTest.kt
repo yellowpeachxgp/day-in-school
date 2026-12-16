@@ -207,6 +207,59 @@ class CourseSpaceAppNavigationTest {
         }
     }
 
+    @Test
+    fun slideSearchOpensOwningCourseForBatchExportAndRechecksRevisionOnReturn() {
+        // 相同原件改标题会产生新修订。课件只按文件名索引，不依赖正文抽取。
+        fun archive(title: String) = local {
+            val campus = checkNotNull(sessions.currentSnapshot()).repository
+            val course = campus.timetableRepository.coursesFlow.first().single { it.teacher == "甲班主讲" }
+            val scope = campus.currentAccountScope
+            KnowledgeRuntimeFactory.create(campus.currentAccountDatabase, scope, NoExtraction).use { store ->
+                store.archiveMaterial(ArchiveMaterialRequest(
+                    scope, CourseAssociation(course.id, course.name, termId = termId, teachingWeek = 1),
+                    CourseMaterialKind.SLIDES, title, null, "图论课件.pptx",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "合成课件原件".toByteArray()
+                ))
+            }
+        }
+        val original = archive("甲班演示文稿")
+        assertTrue(original.extraction == null)
+        ComposeSemanticsHarness.launchMainActivity().use { app ->
+            app.tab(PrimaryBottomTab.PROFILE)
+            app.requireTestTag("settings_home_entry_global_search")
+            app.clickTestTag("settings_home_entry_global_search")
+            app.requireTestTag("search-type-MATERIAL")
+            app.clickTestTag("search-type-MATERIAL")
+            app.setSearchInput("search-term-input", termId)
+            app.setSearchInput("search-query-input", "图论课件")
+            app.requireText("查看资料", 10_000)
+            app.clickText("查看资料")
+            app.requireText("已归档 图论课件.pptx", 10_000)
+            app.clickText("查看所属课程")
+            app.requireText("甲班本期笔记", 10_000)
+            app.requireNoText("乙班本期笔记")
+            app.requireNoText("甲班旧期笔记")
+            app.clickTestTag("course_space_export_button")
+            app.requireText("分批选择")
+            app.clickText("分批选择")
+            val row = "第 1 周 · 甲班演示文稿 · 图论课件.pptx"
+            app.requireText(row)
+            app.clickText(row)
+            app.requireText("已选 1 份")
+            app.clickExact("取消")
+
+            val updated = archive("甲班演示文稿修订版")
+            assertEquals(original.id, updated.id)
+            assertTrue(updated.revision > original.revision)
+            app.clickTestTag("course_space_back")
+            app.requireText("无法定位原文", 10_000)
+            app.requireNoText("查看所属课程")
+            app.requireNoText("已归档 图论课件.pptx")
+            app.assertSearchInputs("图论课件", "MATERIAL")
+        }
+    }
+
     private fun ComposeSemanticsHarness.tab(tab: PrimaryBottomTab) {
         requireTestTag(tab.dockTestTag)
         clickTestTag(tab.dockTestTag)

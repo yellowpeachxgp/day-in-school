@@ -155,9 +155,6 @@ fun CourseOriginalRoute(
                     !canRead -> Text("当前档案已切换或清除，请返回重新检索。")
                     unavailable -> Text("无法定位原文。资料可能已删除、已更新，或原件无法读取。请返回重新检索。")
                     page == null -> Text("正在读取本机原件…")
-                    page.material.kind == CourseMaterialKind.SLIDES && page.material.extraction == null -> {
-                        Text("已归档 ${page.material.fileName}。当前无法预览此格式，可从课程空间导出原件，或另存为 PDF 后重新导入以便检索正文。")
-                    }
                     else -> {
                         val owner = page.material.course
                         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
@@ -180,11 +177,15 @@ fun CourseOriginalRoute(
                                     CampusTextButton(label = "查看所属课程", onClick = { course = page.material })
                                 }
                             }
-                            OriginalPassages(
-                                page.lines, page.passages, openedPage, page.image,
-                                initialMatch = selectedByPage[openedPage] ?: page.initialMatch,
-                                onMatchChanged = { selectedByPage[openedPage] = it }
-                            )
+                            if (page.material.kind == CourseMaterialKind.SLIDES && page.material.extraction == null) {
+                                Text("已归档 ${page.material.fileName}。当前无法预览此格式，可从课程空间导出原件，或另存为 PDF 后重新导入以便检索正文。")
+                            } else {
+                                OriginalPassages(
+                                    page.lines, page.passages, openedPage, page.image,
+                                    initialMatch = selectedByPage[openedPage] ?: page.initialMatch,
+                                    onMatchChanged = { selectedByPage[openedPage] = it }
+                                )
+                            }
                         }
                     }
                 }
