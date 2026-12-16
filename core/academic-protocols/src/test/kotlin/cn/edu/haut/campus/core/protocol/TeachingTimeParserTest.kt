@@ -25,6 +25,15 @@ import java.time.LocalDate
 
 class TeachingTimeParserTest {
     @Test
+    fun paddedWeekdayColumnsKeepAllCourses() {
+        for (parse in listOf(KingosoftParsers::weekday, EamsParsers::weekday, ChengfangParsers::weekday)) {
+            assertEquals((1..7).toList(), (1..7).map { parse("0$it") })
+            assertEquals(listOf(1, 2, 3, 4), listOf("01", "星期二", "03", "4").map(parse))
+            for (bad in listOf("00", "08", "001", "12")) assertNull(parse(bad))
+        }
+    }
+
+    @Test
     fun jinzhiSeparatesNumericWeekdaySectionsAndMixedWeeks() {
         val meeting = checkNotNull(JinzhiSchedule.parse("星期 3 第11 - 12节 1-8,10周"))
         assertEquals(3, meeting.weekday)

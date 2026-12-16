@@ -12,6 +12,7 @@ internal object TeachingTimeParser {
     fun weekday(raw: String?): Int? {
         if (raw == null || raw.length > MAX_FIELD_LENGTH) return null
         val value = raw.trim()
+        if (value.length == 2 && value[0] == '0' && value[1] in '1'..'7') return value[1] - '0'
         val day = weekdayPrefix.find(value)?.groupValues?.get(1)?.single()
             ?: value.singleOrNull() ?: return null
         return when (day) {
