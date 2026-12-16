@@ -65,7 +65,11 @@ internal fun SearchMaterialRoute(
     val state by produceState<MaterialLoadState>(MaterialLoadState.Loading, target) {
         value = try {
             val preview = withContext(Dispatchers.IO) { read(target.materialId, target.pageIndex) }
-            if (preview == null || preview.material.id != target.materialId || preview.pageIndex != target.pageIndex) {
+            if (preview == null || preview.material.id != target.materialId || preview.pageIndex != target.pageIndex ||
+                (target.courseId != null && preview.material.courseId != target.courseId) ||
+                ((target.courseId != null || target.termId != null) && preview.material.termId != target.termId) ||
+                (target.pageIndex != null && preview.pageLines.isEmpty())
+            ) {
                 MaterialLoadState.Unavailable
             } else {
                 MaterialLoadState.Ready(preview)

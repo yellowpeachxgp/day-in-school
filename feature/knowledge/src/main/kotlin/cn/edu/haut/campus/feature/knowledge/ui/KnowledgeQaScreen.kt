@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.knowledge.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -160,7 +161,8 @@ fun KnowledgeQaScreen(
     onBack: () -> Unit,
     profileLabel: String = "当前身份",
     onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null,
-    onStudy: (() -> Unit)? = null
+    onStudy: (() -> Unit)? = null,
+    questionScroll: ScrollState = rememberScrollState()
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -194,7 +196,7 @@ fun KnowledgeQaScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(questionScroll)
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
@@ -505,7 +507,9 @@ internal fun QaPreviewBlock(
                 )
                 evidence.forEach { item ->
                     EvidenceSummaryRow(item = item)
-                    if (onOpenSource != null) {
+                    if (onOpenSource != null && (item.lineIndex == null || item.needsConfirmation)) {
+                        Text("没有已核对的原文行，当前摘录仅供参考。", style = MaterialTheme.typography.bodySmall)
+                    } else if (onOpenSource != null) {
                         CampusTextButton(label = "核对原文 · " + item.locationLabel, enabled = !sending,
                             onClick = { onOpenSource(item) })
                     }
@@ -672,7 +676,8 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onOpenSource: ((Knowledg
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                         if (answer.insufficientEvidence) {
                             Text(
-                                text = stringResource(R.string.cis_knowledge_qa_answer_insufficient),
+                                text = if (answer.evidence.isEmpty()) "本次回答没有可核对的资料出处，以下内容仅为模型补充。"
+                                else stringResource(R.string.cis_knowledge_qa_answer_insufficient),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = XPeachTheme.onWarnContainer
                             )

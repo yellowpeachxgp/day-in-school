@@ -272,41 +272,39 @@ class VaultKnowledgeRepository internal constructor(
             if (courseId != null && material.course.courseId != courseId) continue
             if (exactTerm && material.course.termId != termId) continue
             if (teachingWeek != null && material.course.teachingWeek != teachingWeek) continue
-            val indexedPageIndex = hit.document.facets["pageIndex"]?.toIntOrNull()
-                ?.takeIf { hit.document.type == EntityType.COURSE_MATERIAL_PAGE }
-            // 旧版可能留下待确认的正文页索引。知识空间查询按当前资料快照过滤。
-            val awaitingConfirmation = material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
-            if (awaitingConfirmation && hit.document.type == EntityType.COURSE_MATERIAL_PAGE) continue
-            val extractionLines = material.extraction?.takeUnless { awaitingConfirmation }
-                ?.let { readExtractionLines(it.blobId) }.orEmpty()
-            val located = locateLine(extractionLines, text, indexedPageIndex)
-            val bodyPageMatches = indexedPageIndex != null && pageMatchesLines(extractionLines, text, indexedPageIndex)
-            // 页文档只有正文证据 verified 后才能作为页结果；title/alias/code 命中统一由材料级文档表达。
-            if (hit.document.type == EntityType.COURSE_MATERIAL_PAGE && located == null && !bodyPageMatches) {
-                continue
+            val facets = hit.document.facets
+            if (facets["materialRevision"]?.let { it.toLongOrNull() != material.revision } == true) continue
+            val body = hit.document.type == EntityType.COURSE_MATERIAL_PAGE
+            val indexedPageIndex = if (body) {
+                facets["pageIndex"]?.toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            } else null
+            val partIndex = if (body && "partIndex" in facets) {
+                facets["partIndex"]?.toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            } else null
+            // 元数据命中不能借用其他页的文字。正文只在这次命中的已确认页和分块内核对。
+            val pageLines = if (body) {
+                val extraction = material.extraction ?: continue
+                if (extraction.confirmationState != ExtractionConfirmationState.USER_CONFIRMED) continue
+                readExtractionLines(extraction.blobId).filter { it.pageIndex == indexedPageIndex }.sortedBy { it.lineIndex }
+            } else emptyList()
+            val passage = if (body) {
+                locateKnowledgePassages(pageLines, text, partIndex).firstOrNull() ?: continue
+            } else null
+            val located = passage?.rows?.singleOrNull()?.let(pageLines::get)
+            val snippet = when {
+                passage != null -> passage.rows.take(3).joinToString(" … ") { makeSnippet(pageLines[it].text, text) }.take(240)
+                hit.channel == SearchHitChannel.BODY -> hit.snippet
+                else -> listOfNotNull(material.title, material.fileName, material.course.courseName, material.note)
+                    .joinToString(" · ").take(180)
             }
-            val pageSnippet = if (located == null && bodyPageMatches) {
-                makePageSnippet(extractionLines, text, indexedPageIndex)
-            } else {
-                null
-            }
-            val snippet = located?.text?.let { makeSnippet(it, text) }
-                ?: pageSnippet
-                ?: if (bodyPageMatches || (hit.document.type == EntityType.COURSE_MATERIAL && hit.channel == SearchHitChannel.BODY)) {
-                    hit.snippet
-                } else {
-                    listOfNotNull(material.title, material.fileName, material.course.courseName, material.note).joinToString(" · ").take(180)
-                }
             results += KnowledgeSearchHit(
                 materialId = material.id,
                 title = material.title,
                 course = material.course,
                 kind = material.kind,
-                pageIndex = when {
-                    located != null -> located.pageIndex
-                    bodyPageMatches -> indexedPageIndex
-                    else -> null
-                },
+                pageIndex = indexedPageIndex,
+                partIndex = partIndex,
+                materialRevision = material.revision,
                 lineIndex = located?.lineIndex,
                 snippet = snippet,
                 bounds = located?.bounds,
@@ -318,7 +316,7 @@ class VaultKnowledgeRepository internal constructor(
         val withoutRedundantMetadata = results.groupBy { it.materialId }.values.flatMap { materialHits ->
             if (materialHits.any { it.pageIndex != null }) materialHits.filter { it.pageIndex != null } else materialHits.take(1)
         }
-        return withoutRedundantMetadata.distinctBy { listOf(it.materialId, it.pageIndex, it.lineIndex).joinToString("/") }.take(limit)
+        return withoutRedundantMetadata.distinctBy { listOf(it.materialId, it.pageIndex, it.partIndex, it.lineIndex) }.take(limit)
     }
 
     override suspend fun readExtractionLines(
@@ -562,129 +560,6 @@ class VaultKnowledgeRepository internal constructor(
 
     private suspend fun readExtractionLines(blobId: String): List<KnowledgeTextLine> =
         searchProjector.readExtractionLines(blobId)
-
-    private fun pageMatchesLines(lines: List<KnowledgeTextLine>, query: String, pageIndex: Int?): Boolean {
-        if (lines.isEmpty()) return false
-        val units = queryUnits(query)
-        if (units.isEmpty()) return false
-        val normalizedPageText = lines
-            .filter { pageIndex == null || it.pageIndex == pageIndex }
-            .joinToString(" ") { it.text }
-            .let(SearchTextNormalizer::normalizePlain)
-        return normalizedPageText.isNotBlank() && units.mapIndexed { index, unit ->
-            unitMatchesNormalizedText(normalizedPageText, unit, isQueryTail = index == units.lastIndex)
-        }.all { it }
-    }
-
-    private fun locateLine(lines: List<KnowledgeTextLine>, query: String, pageIndex: Int?): KnowledgeTextLine? {
-        if (lines.isEmpty()) return null
-        val units = queryUnits(query)
-        fun matches(line: KnowledgeTextLine): Boolean {
-            val normalized = SearchTextNormalizer.normalizePlain(line.text)
-            return units.mapIndexed { index, unit ->
-                unitMatchesNormalizedText(normalized, unit, isQueryTail = index == units.lastIndex)
-            }.all { it }
-        }
-        return lines.firstOrNull { (pageIndex == null || it.pageIndex == pageIndex) && matches(it) }
-    }
-
-    private fun makePageSnippet(lines: List<KnowledgeTextLine>, query: String, pageIndex: Int?): String? {
-        val units = queryUnits(query)
-        val pageLines = lines.filter { pageIndex == null || it.pageIndex == pageIndex }.sortedWith(
-            compareBy<KnowledgeTextLine> { it.pageIndex }.thenBy { it.lineIndex }
-        )
-        if (pageLines.isEmpty() || units.isEmpty()) return null
-        val matchingLines = mutableListOf<KnowledgeTextLine>()
-        units.forEachIndexed { index, unit ->
-            val matched = pageLines.firstOrNull { line ->
-                unitMatchesNormalizedText(
-                    SearchTextNormalizer.normalizePlain(line.text),
-                    unit,
-                    isQueryTail = index == units.lastIndex
-                )
-            }
-            if (matched != null && matched !in matchingLines) matchingLines += matched
-        }
-        val selected = if (matchingLines.isNotEmpty()) matchingLines.take(3) else pageLines.take(2)
-        return selected.joinToString(" … ") { makeSnippet(it.text, query) }.take(240).ifBlank { null }
-    }
-
-    private fun queryUnits(query: String): List<String> =
-        SearchTextNormalizer.normalizePlain(query).split(' ').filter { it.isNotBlank() }
-
-    private fun unitMatchesNormalizedText(normalizedText: String, unit: String, isQueryTail: Boolean): Boolean {
-        // 含 CJK 的查询片必须保持原字符连续性。token 流只保留 token 顺序，无法区分
-        // "CPU缓存" 与 "CPU、缓存"；这里用 normalized plain text 防止跨标点/行边界假命中。
-        // 单字 CJK fallback 也按原文子串定位，因为索引层本来就用 normalizedText fallback。
-        if (unit.any(::isCjkCharacter)) {
-            if (unit.all(::isCjkCharacter)) return normalizedText.contains(unit)
-            val startsWithNonCjkWord = !isCjkCharacter(unit.first())
-            val endsWithNonCjkWord = !isCjkCharacter(unit.last())
-            val tailPrefixRunLength = trailingNonCjkWordRunLength(unit)
-            var mixedIndex = normalizedText.indexOf(unit)
-            while (mixedIndex >= 0) {
-                val mixedEnd = mixedIndex + unit.length
-                // 只在匹配片自身以非 CJK 词开头/结尾时检查该侧嵌入；CJK 与非 CJK 相邻本来就是
-                // Vault 混合脚本分词边界，不能把 CPU缓存RAM 误判成一个英文词。
-                val leftEmbedded = startsWithNonCjkWord && mixedIndex > 0 &&
-                    isNonCjkWordContinuationCharacter(normalizedText[mixedIndex - 1])
-                val rightEmbedded = endsWithNonCjkWord && mixedEnd < normalizedText.length &&
-                    isNonCjkWordContinuationCharacter(normalizedText[mixedEnd])
-                val allowsTailPrefixContinuation = isQueryTail && tailPrefixRunLength >= 3
-                if (!leftEmbedded && (!rightEmbedded || allowsTailPrefixContinuation)) return true
-                mixedIndex = normalizedText.indexOf(unit, mixedIndex + 1)
-            }
-            return false
-        }
-        var index = normalizedText.indexOf(unit)
-        while (index >= 0) {
-            val end = index + unit.length
-            val leftBoundary = index == 0 ||
-                normalizedText[index - 1].isWhitespace() ||
-                isCjkCharacter(normalizedText[index - 1])
-            val rightBoundary = end == normalizedText.length ||
-                normalizedText[end].isWhitespace() ||
-                isCjkCharacter(normalizedText[end])
-            val tailPrefixContinuation = isQueryTail &&
-                unit.length >= 3 &&
-                end < normalizedText.length &&
-                isWordContinuationCharacter(normalizedText[end])
-            if (leftBoundary && (rightBoundary || tailPrefixContinuation)) return true
-            index = normalizedText.indexOf(unit, index + 1)
-        }
-        return false
-    }
-
-    private fun trailingNonCjkWordRunLength(unit: String): Int {
-        var length = 0
-        var index = unit.length
-        while (index > 0) {
-            val char = unit[index - 1]
-            if (isCjkCharacter(char) || !isWordContinuationCharacter(char)) break
-            length++
-            index--
-        }
-        return length
-    }
-
-    private fun isWordContinuationCharacter(char: Char): Boolean {
-        val type = Character.getType(char.code)
-        return char.isLetterOrDigit() || char == '_' ||
-            type == Character.NON_SPACING_MARK.toInt() ||
-            type == Character.COMBINING_SPACING_MARK.toInt() ||
-            type == Character.ENCLOSING_MARK.toInt()
-    }
-
-    private fun isNonCjkWordContinuationCharacter(char: Char): Boolean =
-        !isCjkCharacter(char) && isWordContinuationCharacter(char)
-
-    private fun isCjkCharacter(char: Char): Boolean = when (Character.UnicodeScript.of(char.code)) {
-        Character.UnicodeScript.HAN,
-        Character.UnicodeScript.HIRAGANA,
-        Character.UnicodeScript.KATAKANA,
-        Character.UnicodeScript.HANGUL -> true
-        else -> false
-    }
 
     private fun makeSnippet(text: String, query: String): String {
         val normalizedText = SearchTextNormalizer.normalizePlain(text)

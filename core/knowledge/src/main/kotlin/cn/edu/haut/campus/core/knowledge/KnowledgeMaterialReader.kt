@@ -35,7 +35,7 @@ class KnowledgeMaterialReader internal constructor(
             val snapshot = database.withTransaction {
                 val material = materialDocuments.readScopedMaterial(materialId, scope) ?: return@withTransaction null
                 if ((courseId != null && material.course.courseId != courseId) ||
-                    (termId != null && material.course.termId != termId) ||
+                    ((courseId != null || termId != null) && material.course.termId != termId) ||
                     (revision != null && material.revision != revision)
                 ) return@withTransaction null
                 val extraction = material.extraction
@@ -44,10 +44,11 @@ class KnowledgeMaterialReader internal constructor(
                         allLines.any { it.pageIndex !in 0 until extraction.pageCount })
                 ) return@withTransaction null
                 val lines = allLines.filter { it.pageIndex == pageIndex }.sortedBy { it.lineIndex }
-                if (lineIndex != null && lines.none {
-                        it.lineIndex == lineIndex && (excerpt == null || it.text.trim().startsWith(excerpt))
+                if (lineIndex != null || excerpt != null) {
+                    if (lineIndex == null || locateKnowledgePassages(lines, lineIndex = lineIndex, excerpt = excerpt).isEmpty()) {
+                        return@withTransaction null
                     }
-                ) return@withTransaction null
+                }
                 bytes = blobStore.get(material.contentBlobId, scope)?.content() ?: return@withTransaction null
                 material to lines
             } ?: return null

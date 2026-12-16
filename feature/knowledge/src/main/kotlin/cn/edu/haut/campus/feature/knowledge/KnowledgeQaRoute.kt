@@ -3,6 +3,8 @@ package cn.edu.haut.campus.feature.knowledge
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -121,13 +123,14 @@ private fun KnowledgeQaSessionContent(
     }
 
     var studying by remember(viewModel) { mutableStateOf(false) }
+    val questionScroll = rememberScrollState()
     if (studying) {
         CourseSpaceRoute(activeSession, state.selectedCourseId, state.selectedTermId) {
             studying = false
             viewModel.onAction(KnowledgeQaUiAction.RetryClicked)
         }
     } else {
-        KnowledgeQaPanel(viewModel, activeSession, state, onBack, onStudy = { studying = true })
+        KnowledgeQaPanel(viewModel, activeSession, state, questionScroll, onBack, onStudy = { studying = true })
         key(viewModel) {
             KnowledgeQaDocumentPicker(viewModel, state, scope, maxPhotoPixels, showImport, onDismiss = { showImport = false })
         }
@@ -139,6 +142,7 @@ private fun KnowledgeQaPanel(
     viewModel: KnowledgeQaViewModel,
     activeSession: ActiveSession,
     state: KnowledgeQaUiState,
+    questionScroll: ScrollState,
     onBack: () -> Unit,
     onStudy: () -> Unit
 ) {
@@ -146,12 +150,13 @@ private fun KnowledgeQaPanel(
     var source by remember(viewModel, state.answer, state.preview?.id) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     KnowledgeQaScreen(
         state = state, onAction = viewModel::onAction, onBack = onBack,
-        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = onStudy
+        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = onStudy,
+        questionScroll = questionScroll
     )
     source?.let { hit ->
         CourseOriginalRoute(
             activeSession, hit.materialId, hit.pageIndex, hit.lineIndex,
-            hit.courseId, hit.termId, hit.revision, hit.excerpt, onBack = { source = null }
+            hit.courseId, hit.termId, hit.revision, hit.excerpt, allowCourseLink = true, onBack = { source = null }
         )
     }
 

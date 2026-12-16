@@ -150,7 +150,9 @@ fun CourseSpaceScreen(
             subtitle = "${state.courseName} · ${state.termLabel}",
             badgeText = stringResource(R.string.cis_knowledge_space_badge),
             navigationIcon = {
-                if (onBack != null) CampusTextButton(label = "返回", onClick = onBack)
+                if (onBack != null) CampusTextButton(
+                    label = "返回", onClick = onBack, modifier = Modifier.testTag("course_space_back")
+                )
             },
             actions = {
                 CampusTextButton(
@@ -521,7 +523,7 @@ private fun SearchResultsBlock(
     state.searchHits.forEach { hit ->
         XPeachCard(
             modifier = Modifier.fillMaxWidth(),
-            onClick = { onAction(CourseSpaceUiAction.MaterialOpened(hit.materialId, hit.pageIndex, hit.lineIndex)) }
+            onClick = { onAction(CourseSpaceUiAction.MaterialOpened(hit.materialId, hit.pageIndex, hit.lineIndex, hit.id)) }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                 FlowRow(

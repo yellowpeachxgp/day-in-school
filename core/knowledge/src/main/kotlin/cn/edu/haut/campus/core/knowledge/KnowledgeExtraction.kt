@@ -25,7 +25,9 @@ internal data class PreparedExtraction(
 internal data class SearchTextChunk(
     val pageIndex: Int,
     val partIndex: Int,
-    val text: String
+    val text: String,
+    /** 当前页非空抽取行中的位置。长笔记的不同片段可以共用一个物理行号。 */
+    val rows: IntRange
 )
 
 internal suspend fun prepareExtraction(
@@ -125,10 +127,12 @@ internal fun chunkLinesForSearch(lines: List<KnowledgeTextLine>, maxChars: Int =
     val result = mutableListOf<SearchTextChunk>()
     lines.groupBy { it.pageIndex }.toSortedMap().forEach { (pageIndex, pageLines) ->
         var partIndex = 0
+        var startRow = 0
+        var row = 0
         val current = StringBuilder()
         fun flush() {
             if (current.isNotEmpty()) {
-                result += SearchTextChunk(pageIndex = pageIndex, partIndex = partIndex, text = current.toString())
+                result += SearchTextChunk(pageIndex, partIndex, current.toString(), startRow until row)
                 partIndex++
                 current.clear()
             }
@@ -138,19 +142,22 @@ internal fun chunkLinesForSearch(lines: List<KnowledgeTextLine>, maxChars: Int =
             if (text.length > maxChars) {
                 flush()
                 text.chunked(maxChars).forEach { piece ->
-                    result += SearchTextChunk(pageIndex = pageIndex, partIndex = partIndex, text = piece)
+                    result += SearchTextChunk(pageIndex, partIndex, piece, row..row)
                     partIndex++
                 }
+                row++
                 return@forEach
             }
             val extra = if (current.isEmpty()) text.length else text.length + 1
             if (current.length + extra > maxChars) flush()
             if (current.isNotEmpty()) current.append(10.toChar())
+            if (current.isEmpty()) startRow = row
             current.append(text)
+            row++
         }
         flush()
         if (partIndex == 0) {
-            result += SearchTextChunk(pageIndex = pageIndex, partIndex = 0, text = "")
+            result += SearchTextChunk(pageIndex, 0, "", IntRange.EMPTY)
         }
     }
     return result
