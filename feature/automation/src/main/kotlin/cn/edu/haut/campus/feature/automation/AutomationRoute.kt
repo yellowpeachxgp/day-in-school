@@ -1,11 +1,13 @@
 package cn.edu.haut.campus.feature.automation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cn.edu.haut.campus.core.automation.android.AutomationNotificationClicks
 import cn.edu.haut.campus.core.automation.android.AutomationRuntime
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.feature.automation.state.AutomationUiEffect
@@ -24,6 +26,12 @@ fun AutomationRoute(activeSession: ActiveSession, onBack: () -> Unit) {
         factory = AutomationViewModel.factory(runtime)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val host = LocalContext.current
+    DisposableEffect(host, viewModel) {
+        val stop = AutomationNotificationClicks.observe(host, activeSession, viewModel::openNotification)
+        onDispose { stop() }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->

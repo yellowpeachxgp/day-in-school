@@ -133,8 +133,8 @@ internal fun StatusCard(state: DormUiState, onAction: (DormUiAction) -> Unit) {
             title = stringResource(R.string.cis_dorm_state_needs_login_title),
             description = state.statusDetail ?: defaultDesc,
             primaryAction = CampusStateAction(
-                label = stringResource(R.string.cis_dorm_action_back),
-                onClick = { onAction(DormUiAction.Back) },
+                label = if (state.loginAvailable) "登录校园云" else stringResource(R.string.cis_dorm_action_back),
+                onClick = { onAction(if (state.loginAvailable) DormUiAction.OpenLogin else DormUiAction.Back) },
             ),
         )
         DormScreenStatus.OFFLINE -> CampusViewState.Offline(

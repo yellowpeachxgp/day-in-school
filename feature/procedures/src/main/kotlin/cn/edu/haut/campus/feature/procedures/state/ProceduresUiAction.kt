@@ -26,6 +26,8 @@ sealed interface ProceduresUiAction {
 
     data class OpenMap(val placeRef: String) : ProceduresUiAction
     data class OpenSource(val itemId: String, val url: String) : ProceduresUiAction
+    data class CopySource(val itemId: String, val url: String) : ProceduresUiAction
+    data class CopyResult(val copied: Boolean) : ProceduresUiAction
     data class LinkOpenFailed(val url: String, val sourceItemId: String?) : ProceduresUiAction
     data object DismissLinkFailure : ProceduresUiAction
     data object FeedbackOnLinkFailure : ProceduresUiAction
