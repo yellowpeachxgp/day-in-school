@@ -492,6 +492,10 @@ class CloudBrowserCallbackActivityTest {
         backup.writeBytes(staged)
         sessionTask { returned.repository.profileDataWiper.wipeAllPersonalData() }
         assertFalse(backup.exists())
+        val callback = checkNotNull(CloudBrowserLogin.parseCallback(browser.intent().dataString))
+        var stagedAfterWipe = false
+        sessionTask { CloudBrowserLogin.stageCallback(callback) { stagedAfterWipe = true } }
+        assertFalse(stagedAfterWipe)
         assertFalse(firstFile.parentFile!!.exists())
         assertEquals(setOf(secondKey), browserKeys())
         assertTrue(secondEnvelope.contentEquals(secondFile.readBytes()))
@@ -745,6 +749,7 @@ class CloudCallbackTestApplication : Application() {
                 ReminderCoordinator.deactivateCurrent()
             },
             afterSwitch = { active ->
+                CloudBrowserLogin.registerWipe(active)
                 FocusCoordinator.bind(this, active)
                 ReminderCoordinator.bind(this, active)
             }

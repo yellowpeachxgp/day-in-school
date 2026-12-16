@@ -8,13 +8,23 @@ import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
 import cn.edu.haut.campus.core.inbox.ProposedAction
+import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.OccurrenceOverride
+import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.timeline.ScheduleOccurrenceExpander
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
+import cn.edu.haut.campus.core.textextract.ExtractedText
+import cn.edu.haut.campus.core.textextract.ExtractedTextLine
+import cn.edu.haut.campus.core.textextract.ExtractionEngineInfo
+import cn.edu.haut.campus.core.textextract.ExtractionMetadata
+import cn.edu.haut.campus.core.textextract.ExtractionSourceKind
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
+import cn.edu.haut.campus.core.textextract.TextBoundingBox
+import cn.edu.haut.campus.core.textextract.TextCoordinateSpace
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextExtractPort
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +197,75 @@ class InboxConfirmationTest {
         assertEquals(revisedText, fixture.runtime.openOriginal(outcome.itemId, ref.blobId)?.content()?.toString(Charsets.UTF_8))
         assertNotNull(fixture.runtime.store.getItem(checkNotNull(revised.sourceEntityId)))
         Unit
+    }
+
+    @Test
+    fun duplicateScanThenRoomRevisionKeepsPhysicalEvidenceAndOneConfirmedEvent() = runBlocking {
+        val fixture = fixture()
+        fixture.seedCourse()
+        val runtime = fixture.runtime
+        val scope = runtime.scope
+        val blobs = VaultBlobStore(fixture.database)
+        var calls = 0
+        val adapter = InboxTextExtractionAdapter(blobs, scope) {
+            object : TextExtractPort {
+                override fun close() = Unit
+                override suspend fun extractImage(request: ImageExtractionRequest): Nothing = error("仅测试文档")
+
+                override suspend fun extractPdf(request: PdfExtractionRequest): ExtractedText {
+                    calls++
+                    val updated = request.pdfBytes.last() == 2.toByte()
+                    val body = if (updated) "更新通知：学术讲座 明天 14:00 在 B202 举行"
+                        else "学术讲座 明天 14:00 在 A101 举行"
+                    val lines = listOf("通知编号：J16", body).mapIndexed { index, text ->
+                        ExtractedTextLine(
+                            index, index * 2, text, 0.9f, TextBoundingBox.axisAligned(20f, 30f, 330f, 50f),
+                            TextCoordinateSpace.PDF_POINT_TOP_LEFT
+                        )
+                    }
+                    return ExtractedText(
+                        ExtractionSourceKind.PDF_WITH_PAGE_OCR, checkNotNull(request.context.sourceRecordId),
+                        lines, lines.joinToString("\n") { it.text },
+                        DataProvenance("测试", scope.schoolId, scope.accountId, "合成扫描件", trust = VerificationLevel.UNVERIFIED),
+                        ExtractionMetadata(ExtractionEngineInfo("测试", "1"), Instant.EPOCH, 1, pageCount = 3)
+                    )
+                }
+            }
+        }
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val intake = InboxIngestService(
+            fixture.session.repository, runtime.store, blobs, adapter, scope, InboxSessionGuard(sessions, fixture.session)
+        )
+        suspend fun share(version: Byte) = intake.ingestPdf(byteArrayOf(8, version), InboxOrigin.SHARE_SHEET)
+        suspend fun supplyDate(id: String): InboxProposalView {
+            assertTrue(runtime.ingest.reparse(id, fixture.sourceDate) is InboxIngestOutcome.Created)
+            val proposal = runtime.store.getProposals(id).single()
+            assertTrue(proposal.sourceSpans.all { it.pageIndex == 2 && it.lineIndex == 1 })
+            return proposal
+        }
+
+        val first = share(1) as InboxIngestOutcome.ParseFailed
+        assertEquals("date-basis-missing", first.reasonKind)
+        assertEquals(InboxIngestOutcome.Duplicate(first.itemId), share(1))
+        assertEquals(1, calls)
+        assertEquals(1, fixture.database.inboxDao().countItems())
+        assertEquals(1, runtime.originalsForItem(first.itemId).size)
+        val firstPreview = runtime.applier.previewForProposal(supplyDate(first.itemId), emptyMap())
+        val original = runtime.applier.applyConfirmed(firstPreview).refs.single()
+        val revision = share(2) as InboxIngestOutcome.ParseFailed
+        val update = supplyDate(revision.itemId)
+        assertTrue(update.action is ProposedAction.UpdateExisting)
+        val preview = runtime.applier.previewForProposal(update, emptyMap())
+        val place = preview.preview.fields.single { it.label == "地点" }
+        assertEquals("A101", place.before)
+        assertEquals("B202", place.after)
+        val vault = fixture.database.vaultDao()
+        assertEquals("A101", vault.getPersonalEvent(original.id)?.placeText)
+        assertEquals(listOf(original), runtime.applier.applyConfirmed(preview).refs)
+        assertEquals("B202", vault.getPersonalEvent(original.id)?.placeText)
+        assertEquals(1, vault.countPersonalEvents())
+        assertEquals(0, fixture.targetCount())
+        assertEquals(2, fixture.database.inboxDao().countItems())
     }
 
     @Test

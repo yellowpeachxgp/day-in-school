@@ -79,6 +79,21 @@ object CloudBrowserLogin {
         }
     }
 
+    /** 磁盘分区由档案擦除事务清理。这里同时让已发起的轮询和回跳失去本进程的句柄。 */
+    fun registerWipe(active: ActiveSession) {
+        active.repository.profileDataWiper.registerBeforeWipeHook("cloud_browser_login_memory") {
+            synchronized(lock) {
+                val state = process ?: return@synchronized
+                val login = state.pending ?: return@synchronized
+                if (login.owner.profileId != active.profileId) return@synchronized
+                login.revoking = true
+                login.callbackTicket = null
+                state.pending = null
+                received.value = null
+            }
+        }
+    }
+
     suspend fun restorePending() {
         val state = synchronized(lock) { process } ?: return
         val active = (state.sessions.states.first {
@@ -86,23 +101,27 @@ object CloudBrowserLogin {
         } as? AccountSessionState.Ready)?.active ?: return
         withContext(Dispatchers.IO) {
             state.sessions.withActiveSession(active.profileId, active.generation) { current ->
-                synchronized(lock) {
-                    if (process !== state || state.loadedFor === current) return@synchronized
-                    val previous = state.loadedFor
-                    // 同一进程切档失败，旧世代号可复用，旧会话的浏览器结果不能交给新实例。
-                    if (previous != null && previous.profileId == current.profileId &&
-                        previous.generation == current.generation
-                    ) {
-                        state.pending?.let { discardLocked(it) }
+                if (current !== active) return@withActiveSession
+                val wiper = current.repository.profileDataWiper
+                wiper.withProfileDataAccess(wiper.wipeState.value.generation, requireConfiguration = false) {
+                    synchronized(lock) {
+                        if (process !== state || state.loadedFor === current) return@synchronized
+                        val previous = state.loadedFor
+                        // 同一进程切档失败，旧世代号可复用，旧会话的浏览器结果不能交给新实例。
+                        if (previous != null && previous.profileId == current.profileId &&
+                            previous.generation == current.generation
+                        ) {
+                            state.pending?.let { discardLocked(it) }
+                            state.loadedFor = current
+                            return@synchronized
+                        }
+                        state.pending?.callbackTicket = null
+                        received.value = null
+                        state.pending = state.storeFor(current.profileId).restore(System.currentTimeMillis())
+                            ?.takeIf { it.owner.profileGeneration == current.generation }
+                            ?.let { OwnedBrowserLogin(it, resumedTransport) }
                         state.loadedFor = current
-                        return@synchronized
                     }
-                    state.pending?.callbackTicket = null
-                    received.value = null
-                    state.pending = state.storeFor(current.profileId).restore(System.currentTimeMillis())
-                        ?.takeIf { it.owner.profileGeneration == current.generation }
-                        ?.let { OwnedBrowserLogin(it, resumedTransport) }
-                    state.loadedFor = current
                 }
             }
         }

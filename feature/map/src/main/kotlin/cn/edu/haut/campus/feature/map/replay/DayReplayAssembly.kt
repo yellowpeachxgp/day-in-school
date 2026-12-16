@@ -9,7 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
 import cn.edu.haut.campus.core.timeline.TimelineEvent
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -33,7 +36,13 @@ internal fun rememberDayReplayAssembly(
     val zone = remember(repository) { repository.timeZone }
     val today = remember(zone) { LocalDate.now(zone) }
 
-    val projection = remember(repository) { dayReplayEventsProjection(repository, scope) }
+    val context = LocalContext.current.applicationContext
+    val projection = remember(repository, context) {
+        val guide = if (repository.supportsHautServices) {
+            GuideAndroidRuntimeRegistry.hautGuide(context, repository.currentAccountDatabase, zone).timelineSource
+        } else null
+        dayReplayEventsProjection(repository, scope, guide)
+    }
     val eventsFlow = remember(projection) {
         projection.observeEvents().map<List<TimelineEvent>, DayReplayEventsEnvelope?> { DayReplayEventsEnvelope(it) }
     }
@@ -70,10 +79,10 @@ internal fun rememberDayReplayAssembly(
         )
     }
 
-    val primaryPlan = remember(events, buildings, aliases, exams, primaryDate) {
+    val primaryPlan = remember(loading, events, buildings, aliases, exams, primaryDate) {
         if (loading) null else planFor("当前 " + primaryDate.toString(), primaryDate)
     }
-    val alternatePlan = remember(events, buildings, aliases, exams, alternateDate, alternateEnabled) {
+    val alternatePlan = remember(loading, events, buildings, aliases, exams, alternateDate, alternateEnabled) {
         if (loading || !alternateEnabled) null else planFor("对比 " + alternateDate.toString(), alternateDate)
     }
     val comparison = remember(primaryPlan, alternatePlan) {

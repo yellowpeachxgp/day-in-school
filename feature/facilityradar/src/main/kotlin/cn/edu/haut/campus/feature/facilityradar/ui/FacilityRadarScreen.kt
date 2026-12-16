@@ -97,6 +97,7 @@ import cn.edu.haut.campus.feature.facilityradar.R
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityMetricStatusUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarItemUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
@@ -107,10 +108,11 @@ import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerDraft
 fun FacilityRadarScreen(
     state: FacilityRadarUiState,
     onAction: (FacilityRadarUiAction) -> Unit,
+    onNavigateToMap: ((FacilityMapTarget) -> Unit)? = null,
 ) {
     val hasActiveFilter = state.query.isNotBlank() ||
         state.selectedType != null ||
-        state.selectedCapability != null
+        state.selectedCapability != null || state.selectedCampus != null || state.verifiedOnly || state.favoritesOnly
     val hasLocalCatalog = state.entries.isNotEmpty() ||
         (state.status != FacilityRadarStatus.LOADING &&
             (state.availableTypes.isNotEmpty() || state.availableCapabilities.isNotEmpty()))
@@ -124,6 +126,9 @@ fun FacilityRadarScreen(
         FacilityRadarStatus.OFFLINE,
     )
     val clearFilters = {
+        if (state.selectedCampus != null) onAction(FacilityRadarUiAction.CampusSelected(null))
+        if (state.verifiedOnly) onAction(FacilityRadarUiAction.VerifiedOnlyToggled)
+        if (state.favoritesOnly) onAction(FacilityRadarUiAction.FavoritesOnlyToggled)
         if (state.query.isNotEmpty()) {
             onAction(FacilityRadarUiAction.QueryChanged(""))
         }
@@ -220,7 +225,27 @@ fun FacilityRadarScreen(
                             onClearFilters = clearFilters,
                         )
                     }
-                    state.selectedEntry?.let { entry -> DetailSection(entry, state, onAction) }
+                    state.selectedEntry?.let { entry ->
+                        DetailSection(entry, state, onAction)
+                        val destination = entry.mapTarget
+                        if (onNavigateToMap != null && destination != null) {
+                            CampusOutlinedButton(
+                                label = stringResource(R.string.cis_facilityradar_open_map),
+                                onClick = { onNavigateToMap(destination) }
+                            )
+                        }
+                    }
+                }
+                state.missingSubscriptions.forEach { (id, ref) ->
+                    Text(
+                        stringResource(R.string.cis_facilityradar_missing_subscription, ref),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_facilityradar_action_unsubscribe),
+                        enabled = state.subscriptionFresh && !state.working,
+                        onClick = { onAction(FacilityRadarUiAction.CancelMissingSubscription(id)) }
+                    )
                 }
                 TimerSection(state, onAction)
                 Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
@@ -390,6 +415,27 @@ private fun FilterSection(state: FacilityRadarUiState, onAction: (FacilityRadarU
                 label = { Text(stringResource(R.string.cis_facilityradar_search_label)) },
                 singleLine = true,
             )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_facilityradar_filter_verified),
+                    selected = state.verifiedOnly, compact = true,
+                    onClick = { onAction(FacilityRadarUiAction.VerifiedOnlyToggled) }
+                )
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_facilityradar_filter_favorites),
+                    selected = state.favoritesOnly, compact = true,
+                    onClick = { onAction(FacilityRadarUiAction.FavoritesOnlyToggled) }
+                )
+                state.campuses.forEach { (id, name) ->
+                    XPeachFilterPill(
+                        label = name, selected = id == state.selectedCampus, compact = true,
+                        onClick = { onAction(FacilityRadarUiAction.CampusSelected(id.takeUnless { it == state.selectedCampus })) }
+                    )
+                }
+            }
             if (state.availableTypes.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_facilityradar_filter_type),
@@ -432,7 +478,7 @@ private fun FilterSection(state: FacilityRadarUiState, onAction: (FacilityRadarU
                         compact = true,
                         onClick = { onAction(FacilityRadarUiAction.CapabilityFilterSelected(null)) },
                     )
-                    state.availableCapabilities.take(10).forEach { (key, label) ->
+                    state.availableCapabilities.forEach { (key, label) ->
                         XPeachFilterPill(
                             label = label,
                             selected = state.selectedCapability == key,
@@ -466,12 +512,18 @@ private fun ViewModeSection(state: FacilityRadarUiState, onAction: (FacilityRada
 @Composable
 private fun FacilityList(state: FacilityRadarUiState, onAction: (FacilityRadarUiAction) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
-        state.entries.forEach { entry ->
+        state.entries.take(state.visibleLimit).forEach { entry ->
             FacilityCard(
                 entry = entry,
                 isSelected = entry.placeRef == state.selectedPlaceRef,
                 isStaleSnapshot = state.status == FacilityRadarStatus.STALE,
                 onAction = onAction,
+            )
+        }
+        if (state.entries.size > state.visibleLimit) {
+            CampusOutlinedButton(
+                label = stringResource(R.string.cis_facilityradar_show_more, state.entries.size - state.visibleLimit),
+                onClick = { onAction(FacilityRadarUiAction.ShowMore) }
             )
         }
     }
@@ -874,6 +926,27 @@ private fun DetailSection(
                 Text(stringResource(R.string.cis_facilityradar_detail_instructions, it), style = MaterialTheme.typography.bodySmall)
             }
 
+            if (state.supportsIndoor) {
+                OutlinedTextField(
+                    value = state.indoorRoom,
+                    onValueChange = { onAction(FacilityRadarUiAction.IndoorRoomChanged(it)) },
+                    label = { Text(stringResource(R.string.cis_facilityradar_pilot_room)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_facilityradar_plan_access),
+                    enabled = !state.working && state.indoorRoom.isNotBlank(),
+                    onClick = { onAction(FacilityRadarUiAction.PlanIndoor) }
+                )
+                state.indoorAdvice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (!state.writesEnabled) {
+                XPeachFeedbackBanner(
+                    message = stringResource(R.string.cis_facilityradar_unconfirmed_place),
+                    tone = XPeachFeedbackTone.WARNING,
+                )
+            }
             if (entry.statuses.isEmpty()) {
                 XPeachWell(
                     modifier = Modifier.fillMaxWidth(),
@@ -892,7 +965,7 @@ private fun DetailSection(
                 entry.statuses.forEach { status ->
                     MetricStatusCard(
                         status = status,
-                        isStaleSnapshot = state.status == FacilityRadarStatus.STALE,
+                        isStaleSnapshot = state.status == FacilityRadarStatus.STALE || state.status == FacilityRadarStatus.OFFLINE,
                     )
                 }
             }
@@ -926,6 +999,31 @@ private fun DetailSection(
                         compact = true,
                         onClick = { onAction(FacilityRadarUiAction.ReportStateSelected(item.wireName)) },
                     )
+                }
+            }
+            val examples = when (metric) {
+                FacilityStatusMetric.OPERATION -> listOf("缺纸" to "DEGRADED", "卡纸" to "OUT_OF_SERVICE",
+                    "漏水" to "OUT_OF_SERVICE", "损坏" to "OUT_OF_SERVICE", "已修复" to "WORKING")
+                FacilityStatusMetric.ACCESS -> listOf("入口封闭" to "CLOSED", "施工绕行" to "RESTRICTED")
+                FacilityStatusMetric.OCCUPANCY -> listOf("排队较长" to "CROWDED")
+                FacilityStatusMetric.SAFETY -> emptyList()
+            }
+            if (examples.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    examples.forEach { (text, value) ->
+                        XPeachFilterPill(
+                            label = text,
+                            selected = state.reportNote == text && state.reportState == value,
+                            compact = true,
+                            onClick = {
+                                onAction(FacilityRadarUiAction.ReportStateSelected(value))
+                                onAction(FacilityRadarUiAction.ReportNoteChanged(text))
+                            }
+                        )
+                    }
                 }
             }
             OutlinedTextField(
@@ -965,19 +1063,19 @@ private fun DetailSection(
                         if (state.detail?.correctionTargetReportId == null) R.string.cis_facilityradar_action_submit_report
                         else R.string.cis_facilityradar_action_submit_correction,
                     ),
-                    enabled = !state.working,
+                    enabled = !state.working && state.writesEnabled,
                     onClick = { onAction(FacilityRadarUiAction.SubmitReportClicked) },
                 )
                 if (state.detail?.subscriptionId == null) {
                     CampusOutlinedButton(
                         label = stringResource(R.string.cis_facilityradar_action_subscribe),
-                        enabled = !state.working,
+                        enabled = !state.working && state.writesEnabled && state.subscriptionFresh,
                         onClick = { onAction(FacilityRadarUiAction.SubscribeClicked) },
                     )
                 } else {
                     CampusOutlinedButton(
                         label = stringResource(R.string.cis_facilityradar_action_unsubscribe),
-                        enabled = !state.working,
+                        enabled = !state.working && state.subscriptionFresh,
                         onClick = { onAction(FacilityRadarUiAction.UnsubscribeClicked) },
                     )
                 }

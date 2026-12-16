@@ -151,6 +151,95 @@ class CourseSandboxPlannerTest {
         assertTrue(exported.entries.all { it.action == cn.edu.haut.campus.core.selection.SelectionAction.ENROLL })
     }
 
+    @Test
+    fun replacementReleasesOnlyUnavailableClassAndKeepsOriginalSnapshot() {
+        val source = input(listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"),
+            draftEntry("off-mus101", "mus101-a", "音乐欣赏", 1, 3, 4)))
+        val plan = CourseSandboxPlanner.evaluate(source).generatedPlans.single()
+        val saved = CourseSandboxPlanner.scenarioFromPlan(source, plan, "原方案", java.time.Instant.EPOCH)
+        val updated = source.replan(setOf("off-cs101" to "cs101-a"), saved)
+        val alternative = CourseSandboxPlanner.evaluate(updated).generatedPlans.first()
+        val selected = alternative.solution.selections.map { it.option.id }
+        assertTrue("cs101-b" in selected && "mus101-a" in selected)
+        assertTrue(saved.toManualCsv().contains("cs101-a"))
+        assertTrue(saved.toManualCsv().contains("未提交"))
+        val same = CourseSandboxPlanner.scenarioFromPlan(source, plan, "重复保存", java.time.Instant.EPOCH.plusSeconds(3))
+        assertEquals(saved.id, same.id)
+        assertEquals(2, source.draft.entries.size)
+        assertEquals(2, source.offerings.first().classes.size)
+    }
+
+    @Test
+    fun fullClassCanMoveToSameCodeWithoutReleasingOtherPinsOrExplicitRequirements() {
+        val base = input(listOf(
+            draftEntry("off-cs101", "cs101-a", "程序设计基础"),
+            draftEntry("off-mus101", "mus101-a", "音乐欣赏", 1, 3, 4)
+        ))
+        val (course, music) = base.offerings
+        val other = course.copy(id = "other", courseCode = " cs101 ",
+            classes = listOf(course.classes.last().copy(offeringId = "other")))
+        val source = base.copy(
+            offerings = listOf(course.copy(classes = course.classes.take(1)), other, music),
+            constraints = SandboxConstraints()
+        )
+        val original = CourseSandboxPlanner.evaluate(source).generatedPlans.single()
+        val saved = CourseSandboxPlanner.scenarioFromPlan(source, original, "原班", Instant.EPOCH)
+        val full = setOf(course.id to "cs101-a")
+        val updated = source.replan(full, saved)
+        assertEquals("mus101-a", updated.draft.entries.single().teachingClassId)
+        val plan = CourseSandboxPlanner.evaluate(updated).generatedPlans.single()
+        assertCreditsEqual("4", plan.metrics.totalCredits)
+        val replacement = CourseSandboxPlanner.scenarioFromPlan(updated, plan, "替补", Instant.EPOCH)
+        assertEquals(mapOf("other" to "cs101-b", music.id to "mus101-a"),
+            replacement.exportDraft().entries.associate { it.offeringId to it.teachingClassId })
+        assertTrue(replacement.requirementCoverages.any { it.offeringId == "other" })
+        val pinned = saved.copy(constraints = saved.constraints.copy(requiredOfferingIds = setOf(course.id)))
+        assertTrue(CourseSandboxPlanner.evaluate(source.replan(full, pinned)).solveResult is SolveResult.Infeasible)
+    }
+
+    @Test
+    fun separateCatalogIdsForTheSameCodeCannotSupplySixCredits() {
+        val base = input(emptyList())
+        val course = base.offerings.first()
+        val other = course.copy(id = "other", courseCode = "cs101",
+            classes = listOf(course.classes.last().copy(offeringId = "other")))
+        val six = base.copy(
+            offerings = listOf(course.copy(classes = course.classes.take(1)), other),
+            constraints = SandboxConstraints(creditMinimum = BigDecimal("6"))
+        )
+        assertTrue(CourseSandboxPlanner.evaluate(six).solveResult is SolveResult.Infeasible)
+        val distinct = six.copy(offerings = listOf(six.offerings.first(), other.copy(courseCode = "CS102")))
+        assertCreditsEqual("6", CourseSandboxPlanner.evaluate(distinct).generatedPlans.single().metrics.totalCredits)
+    }
+
+    @Test
+    fun savedMixedCaseIdsResolveAgainstNewCatalogWithoutRewritingHistory() {
+        val course = offerings().first()
+        val oldId = "local-code:CS101"
+        val currentId = localOfferingIdForCode("cs101")
+        fun local(id: String) = course.copy(id = id, classes = course.classes.map { it.copy(offeringId = id) })
+        val savedInput = input(listOf(draftEntry(oldId, "cs101-a", course.name))).copy(
+            offerings = listOf(local(oldId)),
+            constraints = SandboxConstraints(requiredOfferingIds = setOf(oldId), commuteBufferMinutes = 25)
+        )
+        val savedPlan = CourseSandboxPlanner.evaluate(savedInput).generatedPlans.single()
+        val saved = CourseSandboxPlanner.scenarioFromPlan(savedInput, savedPlan, "历史方案", Instant.EPOCH)
+        val text = CourseSandboxScenarioCodec.toCanonicalText(saved)
+        val previous = CourseSandboxScenarioCodec.fromCanonicalText(text)
+        val current = input(emptyList()).copy(
+            offerings = listOf(local(currentId)), draft = previous.exportDraft(4), constraints = SandboxConstraints()
+        )
+        val locked = current.replan(emptySet())
+        assertEquals(currentId, locked.draft.entries.single().offeringId)
+        assertEquals("cs101-a", CourseSandboxPlanner.evaluate(locked).generatedPlans.single().solution.selections.single().option.id)
+        val replacement = current.replan(setOf(oldId to "cs101-a"), previous)
+        assertEquals(setOf(currentId), replacement.constraints.requiredOfferingIds)
+        assertEquals(25, replacement.constraints.commuteBufferMinutes)
+        assertEquals("cs101-b", CourseSandboxPlanner.evaluate(replacement).generatedPlans.single().solution.selections.single().option.id)
+        assertEquals(oldId, current.draft.entries.single().offeringId)
+        assertEquals(text, CourseSandboxScenarioCodec.toCanonicalText(previous))
+    }
+
     private fun assertCreditsEqual(expected: String, actual: BigDecimal) {
         assertEquals("学分数值不等，expected=" + expected + " actual=" + actual.toPlainString(), 0, BigDecimal(expected).compareTo(actual))
     }

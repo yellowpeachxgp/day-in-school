@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.opportunities
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -110,6 +113,74 @@ class OpportunitiesSemanticsTest {
             "UI 禁止渲染裸英文枚举名 UNVERIFIED",
             composeRule.onAllNodesWithText("UNVERIFIED", substring = true).fetchSemanticsNodes().isEmpty()
         )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_SEMANTICS_FONT_200_QUALIFIERS)
+    fun oldCertificateCanBeReadAndCollapsedWithoutDispatchingAnEdit() {
+        val actions = mutableListOf<OpportunitiesUiAction>()
+        val state = OpportunitiesPreviewFixtures.readOnlyHistory()
+        val item = state.items.single()
+        composeRule.setContent {
+            CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                OpportunitiesScreen(state, { actions += it }, {})
+            }
+        }
+        composeRule.onNodeWithTag("opportunities_catalog_list").performScrollToKey(item.id)
+        fun historyToggle() = composeRule.onNodeWithTag("opportunity_history_${item.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 节点集合会保留首次查询的节点编号。展开和收起会增删正文，每次都要重新查询。
+        fun assertEvidenceCount(expected: Int) {
+            composeRule.onAllNodesWithText("合成证书依据", substring = true).assertCountEquals(expected)
+        }
+
+        val expand = historyToggle()
+        assertEvidenceCount(0)
+        expand.performClick()
+        assertEvidenceCount(1)
+        composeRule.onNodeWithText(item.archivedRecords.single())
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        historyToggle().performClick()
+        historyToggle()
+        assertEvidenceCount(0)
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    fun applicationAndSourceActionsAreReachableFromDetails() {
+        val actions = mutableListOf<OpportunitiesUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                OpportunitiesScreen(OpportunitiesPreviewFixtures.manualOverride(), { actions += it }, {})
+            }
+        }
+        for (tag in listOf("apply", "source_0")) {
+            for (action in listOf("open", "copy", "report")) {
+                composeRule.onNodeWithTag("opportunity_${action}_$tag").performScrollTo().assertIsDisplayed().performClick()
+            }
+        }
+        assertEquals(listOf("OPEN", "COPY", "REPORT", "OPEN", "COPY", "REPORT"),
+            actions.filterIsInstance<OpportunitiesUiAction.Link>().map { it.operation.name })
+    }
+
+    @Test
+    fun personalEditorAndVersionActionsAreReachableFromTrackedDetails() {
+        val actions = mutableListOf<OpportunitiesUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                OpportunitiesScreen(OpportunitiesPreviewFixtures.manualOverride(), { actions += it }, {})
+            }
+        }
+        listOf("opportunity_version_0", "opportunity_add_task", "opportunity_plan").forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        }
+        assertEquals(listOf("MATERIAL", "TASK", "PLAN"),
+            actions.filterIsInstance<OpportunitiesUiAction.Edit>().map { it.draft?.mode?.name })
     }
 
     @Test

@@ -19,8 +19,8 @@
     <string name="cis_facilityradar_state_empty_desc">可清空关键词或调整设施类型与能力筛选后重试。</string>
     <string name="cis_facilityradar_state_partial_title">部分状态暂不可用</string>
     <string name="cis_facilityradar_state_partial_desc">部分状态不可用，已保留可核验内容。</string>
-    <string name="cis_facilityradar_state_stale_title">状态快照可能陈旧</string>
-    <string name="cis_facilityradar_state_stale_desc">状态快照可能陈旧；TTL 过期仍显示未知。</string>
+    <string name="cis_facilityradar_state_stale_title">设施状态可能已过期</string>
+    <string name="cis_facilityradar_state_stale_desc">这里显示上次保存的报告。超过有效期的状态会显示为“未知”。</string>
     <string name="cis_facilityradar_state_error_retryable_title">设施状态加载失败</string>
     <string name="cis_facilityradar_state_error_retryable_desc">加载失败，可稍后重试。</string>
     <string name="cis_facilityradar_state_error_terminal_title">云端数据暂不可用</string>
@@ -52,7 +52,7 @@
     <string name="cis_facilityradar_capabilities_prefix">能力：%1$s</string>
 
     <string name="cis_facilityradar_map_title">校园设施示意雷达图</string>
-    <string name="cis_facilityradar_map_subtitle">按设施坐标相对投影；用于状态发现，不作为精确导航。</string>
+    <string name="cis_facilityradar_map_subtitle">图中仅显示设施的大致相对位置，不能用于精确导航。</string>
     <string name="cis_facilityradar_a11y_map_marker">雷达点位：%1$s，%2$s，%3$s，点按查看详情</string>
     <string name="cis_facilityradar_map_legend_available">近期可用</string>
     <string name="cis_facilityradar_map_legend_contested">上报分歧</string>
@@ -68,16 +68,16 @@
     <string name="cis_facilityradar_cloud_unverifiable">云端未返回或未登记该设施，当前状态不可核验；这不等同于已登记但无近期上报。</string>
     <string name="cis_facilityradar_status_unknown_empty">状态未知：无近期上报或上报已过期</string>
     <string name="cis_facilityradar_divergence_prefix">分歧同时展示：%1$s</string>
-    <string name="cis_facilityradar_divergence_note">多方同学近期观测不一致，已并列保留全部计数供自行判断。</string>
+    <string name="cis_facilityradar_divergence_note">近期报告不一致，请对照各项报告数量判断。</string>
     <string name="cis_facilityradar_unknown_reason_prefix">未知原因：%1$s</string>
 
     <string name="cis_facilityradar_report_title">上报状态</string>
-    <string name="cis_facilityradar_report_subtitle">上报将作为公开众包观测，按 TTL 汇总且不冒充官方状态</string>
+    <string name="cis_facilityradar_report_subtitle">你提交的报告会公开显示。这里只汇总有效期内的同学报告，不代表学校官方状态。</string>
     <string name="cis_facilityradar_report_note_label">备注（可选，最多 280 字）</string>
     <string name="cis_facilityradar_report_privacy_warning">请勿填写姓名、学号、电话、宿舍床号、人脸/证件信息或他人隐私；备注会作为公开众包证据提交。</string>
     <string name="cis_facilityradar_correction_active">正在追加纠错：%1$s</string>
     <string name="cis_facilityradar_action_clear_correction">取消纠错</string>
-    <string name="cis_facilityradar_action_submit_report">提交观测</string>
+    <string name="cis_facilityradar_action_submit_report">公开上报</string>
     <string name="cis_facilityradar_action_submit_correction">追加纠错</string>
     <string name="cis_facilityradar_action_subscribe">订阅</string>
     <string name="cis_facilityradar_action_unsubscribe">取消订阅</string>
@@ -101,4 +101,12 @@
     <string name="cis_facilityradar_action_timer_edit">修改</string>
     <string name="cis_facilityradar_action_timer_complete">完成</string>
     <string name="cis_facilityradar_action_timer_cancel">取消</string>
+    <string name="cis_facilityradar_unconfirmed_place">该地点尚未在线核实。可收藏、手动计时，联网后请重新选择地点核对。</string>
+    <string name="cis_facilityradar_filter_verified">可订阅地点</string>
+    <string name="cis_facilityradar_filter_favorites">我的收藏</string>
+    <string name="cis_facilityradar_show_more">显示更多地点（还有 %1$d 个）</string>
+    <string name="cis_facilityradar_pilot_room">5 号楼目标门牌（如 5126）</string>
+    <string name="cis_facilityradar_plan_access">避开受阻入口，计算室内路线</string>
+    <string name="cis_facilityradar_open_map">在校园地图查看楼宇</string>
+    <string name="cis_facilityradar_missing_subscription">这个订阅的地点不在当前目录中，可能已下架或变更编号。原编号 %1$s</string>
 </resources>

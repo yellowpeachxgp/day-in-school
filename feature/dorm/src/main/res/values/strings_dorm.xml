@@ -18,8 +18,8 @@
     <string name="cis_dorm_state_empty_desc">创建宿舍群组并邀请室友后，即可开始只记账、值日轮班和报修协调。</string>
     <string name="cis_dorm_state_partial_title">部分宿舍协作数据未完整加载</string>
     <string name="cis_dorm_state_partial_desc">部分协作列表暂未完整返回，以下内容可供参考。</string>
-    <string name="cis_dorm_state_stale_title">群组元数据为本地缓存</string>
-    <string name="cis_dorm_state_stale_desc">群组元数据可能陈旧；账本、值日和报修明细不会在离线时伪装成新数据。</string>
+    <string name="cis_dorm_state_stale_title">正在显示本机保存的群组信息</string>
+    <string name="cis_dorm_state_stale_desc">群组信息可能已过期。请联网刷新后查看成员、账本、值日和报修明细。</string>
     <string name="cis_dorm_state_error_retryable_title">暂时无法加载</string>
     <string name="cis_dorm_state_error_non_retryable_title">无法安全使用宿舍协作</string>
     <string name="cis_dorm_state_needs_permission_title">需要授权</string>
@@ -37,7 +37,7 @@
     <string name="cis_dorm_group_default_title">宿舍群组</string>
     <string name="cis_dorm_group_unselected">未选择群组</string>
     <string name="cis_dorm_group_meta">成员 %1$d · 我的角色 %2$s</string>
-    <string name="cis_dorm_group_meta_stale">%1$s · 群组元数据为缓存</string>
+    <string name="cis_dorm_group_meta_stale">%1$s · 上次保存的信息</string>
 
     <string name="cis_dorm_utility_title">水电余额联动</string>
     <string name="cis_dorm_utility_subtitle">只读取本机已授权水电数据；低余额提醒不代表已缴费或扣款</string>
@@ -75,17 +75,17 @@
     <string name="cis_dorm_ledger_reverse_action">追加全额冲正</string>
 
     <string name="cis_dorm_duty_create_title">创建值日轮班</string>
-    <string name="cis_dorm_duty_create_subtitle">轮班由云端生成近期任务；换班/请假接受前不改派</string>
+    <string name="cis_dorm_duty_create_subtitle">创建轮班后，系统会生成近期值日任务。</string>
     <string name="cis_dorm_duty_title_label">轮班标题</string>
     <string name="cis_dorm_duty_freq_weekly">每周</string>
     <string name="cis_dorm_duty_freq_daily">每日</string>
-    <string name="cis_dorm_duty_leave_reason_label">请假/跳过审计原因</string>
+    <string name="cis_dorm_duty_leave_reason_label">请假原因（请假时必填，最多 240 字）</string>
     <string name="cis_dorm_duty_create_action">创建轮班</string>
     <string name="cis_dorm_duty_tasks_title">值日任务</string>
-    <string name="cis_dorm_duty_tasks_subtitle">完成需要再确认；请假/跳过审计不算完成</string>
+    <string name="cis_dorm_duty_tasks_subtitle">值日完成后需要其他成员确认。请假不计为完成。</string>
     <string name="cis_dorm_duty_tasks_empty">暂无值日任务</string>
     <string name="cis_dorm_duty_swaps_title">待处理换班/代值</string>
-    <string name="cis_dorm_duty_swaps_subtitle">接受后才会按服务端规则改派；拒绝或取消保留原任务</string>
+    <string name="cis_dorm_duty_swaps_subtitle">接受后才会改派。拒绝或取消后，仍由原负责人值日。</string>
 
     <string name="cis_dorm_repair_create_title">创建报修协调单</string>
     <string name="cis_dorm_repair_create_subtitle">这里只协调宿舍内部处理，不声称学校或物业系统已受理</string>

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
@@ -186,6 +187,18 @@ class ReminderSystemReceiver : BroadcastReceiver() {
     }
 }
 
+/** 擦除必须等待持久化取消完成，随后核对指定账号任务均已退出队列。 */
+suspend fun cancelProfileWorkForWipe(context: Context, vararg names: String) =
+    runInterruptible(Dispatchers.IO) {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        for (name in names) {
+            manager.cancelUniqueWork(name).result.get(10, TimeUnit.SECONDS)
+            check(manager.getWorkInfosForUniqueWork(name).get(10, TimeUnit.SECONDS).all { it.state.isFinished }) {
+                "当前档案仍有后台任务未停，请重试清除"
+            }
+        }
+    }
+
 class ReminderReconcileWorker(
     appContext: Context,
     params: WorkerParameters
@@ -228,6 +241,12 @@ class ReminderReconcileWorker(
         private fun immediateWorkName(accountScope: AccountBackgroundScope): String =
             "$UNIQUE_IMMEDIATE_WORK_NAME_PREFIX:${accountScope.profileId}:${accountScope.epoch}"
 
+        internal suspend fun cancelForWipe(context: Context, accountScope: AccountBackgroundScope) =
+            cancelProfileWorkForWipe(
+                context, periodicWorkName(accountScope), immediateWorkName(accountScope),
+                LEGACY_PERIODIC_WORK_NAME, LEGACY_IMMEDIATE_WORK_NAME
+            )
+
         suspend fun cancelPeriodicAndImmediate(
             context: Context,
             accountScope: AccountBackgroundScope
@@ -244,6 +263,17 @@ class ReminderReconcileWorker(
         }
 
         fun enqueuePeriodic(context: Context, accountScope: AccountBackgroundScope) {
+            runCatching { registerPeriodic(context, accountScope) }
+        }
+
+        /** 注册和擦除顺序由档案屏障保证，收到任务持久化结果再放行下一次清除。 */
+        internal suspend fun ensurePeriodic(context: Context, accountScope: AccountBackgroundScope) {
+            runInterruptible(Dispatchers.IO) {
+                registerPeriodic(context, accountScope).result.get(10, TimeUnit.SECONDS)
+            }
+        }
+
+        private fun registerPeriodic(context: Context, accountScope: AccountBackgroundScope): androidx.work.Operation {
             val request = PeriodicWorkRequestBuilder<ReminderReconcileWorker>(
                 12, TimeUnit.HOURS
             )
@@ -257,16 +287,14 @@ class ReminderReconcileWorker(
                 )
                 .build()
 
-            runCatching {
-                val workManager = WorkManager.getInstance(context)
-                workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
-                workManager.cancelUniqueWork(LEGACY_IMMEDIATE_WORK_NAME)
-                workManager.enqueueUniquePeriodicWork(
-                    periodicWorkName(accountScope),
-                    ExistingPeriodicWorkPolicy.UPDATE,
-                    request
-                )
-            }
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
+            workManager.cancelUniqueWork(LEGACY_IMMEDIATE_WORK_NAME)
+            return workManager.enqueueUniquePeriodicWork(
+                periodicWorkName(accountScope),
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
         }
 
         fun enqueueImmediate(

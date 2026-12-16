@@ -800,7 +800,7 @@ internal class E2eeSyncEngine(
     companion object {
         private val runMutexes = ConcurrentHashMap<String, Mutex>()
 
-        private fun mutexFor(stateStore: E2eeSyncStateStore): Mutex =
+        internal fun mutexFor(stateStore: E2eeSyncStateStore): Mutex =
             runMutexes.getOrPut(stateStore.lockKey) { Mutex() }
     }
 }

@@ -19,13 +19,10 @@ import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.EntityType
-import cn.edu.haut.campus.core.model.ExamScheduleItem
-import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
 import cn.edu.haut.campus.core.model.ImportDiffPreview
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.StudentProfile
-import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -42,6 +39,7 @@ import kotlinx.coroutines.withContext
  * 编排器逐次现读同一实例，保持搬迁前触发与回连时序。
  */
 internal interface SyncOrchestratorRuntimePort {
+    val wiper: ProfileDataWiper
     val preferencesFlow: Flow<AppPreferencesState>
 
     fun cloudHttpTransportForTest(): CloudHttpTransportForTest?
@@ -74,6 +72,7 @@ class SyncOrchestrator internal constructor(
 ) {
     private val database = environment.database
     private val preferences = environment.preferences
+        .guardCampusCatalog(environment.accountProfile.schoolId, manualRefresh = false)
     private val dao = environment.dao
     private val cloudAndParcelDao = database.cloudAndParcelDao()
 
@@ -85,6 +84,11 @@ class SyncOrchestrator internal constructor(
 
     private val timeZone
         get() = environment.timeZone
+
+    /** 待查状态只接受同单结果，不能重新建单、提交撤回或要求恢复授权。 */
+    private fun LibraryBookingPlanEntity.hasUnresolvedBooking(): Boolean =
+        status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN") ||
+            fireStatus in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN", "STOP_PROCESSING")
 
     /** 惰性读取门面 preferencesFlow（实例固定），保持原读取时点。 */
     private val preferencesFlow: Flow<AppPreferencesState>
@@ -119,22 +123,61 @@ class SyncOrchestrator internal constructor(
             bookingPlanStateMutex.withLock { block(studentId) }
         }
 
+    // 与登录和擦除保持同一锁序，网络请求不持有这些锁。
+    private suspend fun withSnapshotCommit(
+        start: ProfileDataWipeState,
+        block: suspend (String?) -> CloudSyncSnapshotResult
+    ) = runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+        withBookingCommit(block)
+    } ?: error("已丢弃清除前的同步结果")
+
+    /** 退座不能用同日相似座位猜配。锁内按原任务复核，冲突时连同父计划的其他任务和订单暂缓。 */
+    private fun CloudSyncSnapshotResult.checkCancellationOwners(
+        local: List<LibraryBookingPlanEntity>
+    ): CloudSyncSnapshotResult {
+        val rejected = jobs.filter { job ->
+            job.state == "SCHOOL_CANCELLED" && local.any { row ->
+                row.ownerCloudUserId?.trim() == cloudUserId.trim() &&
+                    (row.cloudJobId == job.jobId || (row.cloudJobId.isNullOrBlank() && row.id == job.planId)) &&
+                    (row.schoolId != schoolId || row.targetLocalDate != job.targetLocalDate ||
+                        (row.externalBookingId != null && row.externalBookingId != job.externalBookingId) ||
+                        (!row.ownerStudentId.isNullOrBlank() && job.studentNo != null && row.ownerStudentId != job.studentNo))
+            }
+        }.mapTo(mutableSetOf()) { it.planId }
+        if (rejected.isEmpty()) return this
+        val rejectedJobs = jobs.filter { it.planId in rejected }.mapTo(mutableSetOf()) { it.jobId }
+        return copy(
+            jobs = jobs.filterNot { it.planId in rejected },
+            orders = orders.filterNot { it.jobId in rejectedJobs },
+            bookingSnapshotComplete = false,
+            syncStatus = if (syncStatus == "FULLY_SYNCED") "PARTIAL_BOOKINGS" else syncStatus,
+            syncSummaryMessage = if (syncStatus == "PARTIAL_NEEDS_RECONFIRMATION") {
+                "部分预约状态待核实，另有授权需要重新确认"
+            } else "部分预约状态待核实，请稍后重新同步"
+        )
+    }
+
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步：
-     * 1. 上推本机学号绑定、快递包裹、已取件状态与已取消的预约任务
+     * 1. 仅上推归属已核实的运单和已取件状态；普通同步不发起预约或停止请求
      * 2. 拉取 XPeach 最新 🍑 余额、网页端创建的占座预约计划与快递取件码并落库 Room
      */
-    suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
+    suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = syncWithParcelSession {}
+
+    internal suspend fun syncWithParcelSession(checkSession: () -> Unit): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
+        val start = runtimePort.wiper.wipeState.value
+        fun requireCurrentSync() {
+            requireActiveSession()
+            check(start.allowsAccess && runtimePort.wiper.wipeState.value == start) { "已丢弃清除前的同步结果" }
+        }
         cloudSyncMutex.withLock {
             runCatching {
-                CampusCloudOidcHelper.configurePersistentAuthStorageDir(
-                    java.io.File(appContext.filesDir, "cloud_auth_provenance")
-                )
+                requireCurrentSync()
                 CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                     java.io.File(appContext.filesDir, "cloud_auth_provenance")
                 )
                 val identitySession = snapshotCloudIdentitySession()
-                    ?: throw IllegalStateException("尚未连接 XPeach 通行证")
+                    ?: throw ParcelSourceUnbound("尚未连接 XPeach 通行证")
                 val expectedCloudUserId = identitySession.cloudUserId.trim()
                 if (expectedCloudUserId.isEmpty()) {
                     throw IllegalStateException("当前 XPeach 通行证标识异常，请重新登录")
@@ -157,6 +200,7 @@ class SyncOrchestrator internal constructor(
                 val activeCloudPlans = existingPlansSnapshot.filter {
                     it.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                         cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(it, expectedCloudUserId, expectedStudentNo) &&
+                        !it.hasUnresolvedBooking() &&
                         it.status !in setOf(
                             "CANCELLED",
                             "FAILED",
@@ -169,12 +213,13 @@ class SyncOrchestrator internal constructor(
                 val hasActiveCloudBookingPlan = existingPlansSnapshot.any {
                     it.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                         cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(it, expectedCloudUserId, expectedStudentNo) &&
+                        !it.hasUnresolvedBooking() &&
                         it.status !in setOf("CANCELLED", "FAILED", "EXPIRED", "SCHOOL_CANCELLED")
                 }
                 val effectiveDelegatedSecret = if (hasActiveCloudBookingPlan) localDelegatedSecret else null
                 val cloudBaseUrl = identitySession.apiBaseUrl
 
-                // 正常同步可读取既有云端任务、同步停止委托和快递。创建及重绑预约仅用于合成传输。
+                // 正常同步可读取既有云端任务、同步快递。创建及重绑预约仅用于合成传输。
                 val localPlanUpserts = activeCloudPlans.takeIf { syntheticCloudTransport != null }.orEmpty().map { plan ->
                     val seats = plan.preferredSeatLabel
                         .split(",", "，", "、", "/", "|", ";", "；")
@@ -194,60 +239,49 @@ class SyncOrchestrator internal constructor(
                     )
                 }
 
-                val localParcels = cloudAndParcelDao.getParcelItemsSnapshot().map { p ->
+                val requestedParcels = cloudAndParcelDao.getParcelItemsSnapshot().associateBy { it.trackingNumber }
+                val localParcels = requestedParcels.values.filter { it.belongsToParcelAccount(expectedCloudUserId) }.map { p ->
                     CloudSyncedParcelDto(
                         id = p.id,
                         trackingNumber = p.trackingNumber,
                         carrierCode = p.carrierCode,
                         carrierName = p.carrierName,
                         status = p.status,
-                        pickupCode = p.pickupCode,
+                        pickupCode = p.pickupCode.takeIf { p.isPendingPickup() },
                         stationName = p.stationName,
                         itemTitle = p.itemTitle,
                         rawNotificationText = p.estimatedDeliveryText
                     )
                 }
-                val cancelledJobIds = existingPlansSnapshot
-                    .filter {
-                        it.ownerCloudUserId?.trim() == expectedCloudUserId &&
-                            (expectedStudentNo.isEmpty() || it.ownerStudentId.isNullOrBlank() || it.ownerStudentId.trim() == expectedStudentNo) &&
-                            it.status in setOf("CANCELLED", "DELEGATION_STOPPED_RESULT_UNKNOWN") &&
-                            !it.cloudJobId.isNullOrBlank() &&
-                            !it.cloudJobId.startsWith("cjob_")
-                    }
-                    .mapNotNull { it.cloudJobId?.trim()?.takeIf { id -> id.isNotEmpty() } }
-
-                var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
+                // 停止委托只由显式操作发送。同步不能从本地终态推导新的撤回请求。
+                requireCurrentSync()
+                val authUpdate = CampusCloudOidcHelper.SnapshotAuthUpdate()
+                fun requestSnapshot() = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
                     studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                     delegatedSecret = effectiveDelegatedSecret,
                     localParcels = localParcels,
-                    cancelledJobOrPlanIds = cancelledJobIds,
+                    cancelledJobOrPlanIds = emptyList(),
                     localActiveCloudPlans = localPlanUpserts,
                     cloudBaseUrl = cloudBaseUrl,
                     expectedCloudUserId = expectedCloudUserId,
+                    expectedSchoolId = schoolId,
+                    authUpdate = authUpdate,
                     httpTransport = syntheticCloudTransport
                 )
+                var snapshot = requestSnapshot()
                 if (snapshot == null) {
                     token = cloudIdentityRepository.resolveValidCloudAccessToken(
                         forceRefresh = true, failedAccessToken = token, expectedIdentity = identitySession
                     )
                     if (token.isNotBlank()) {
-                        snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
-                            accessToken = token,
-                            studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
-                            delegatedSecret = effectiveDelegatedSecret,
-                            localParcels = localParcels,
-                            cancelledJobOrPlanIds = cancelledJobIds,
-                            localActiveCloudPlans = localPlanUpserts,
-                            cloudBaseUrl = cloudBaseUrl,
-                            expectedCloudUserId = expectedCloudUserId,
-                            httpTransport = syntheticCloudTransport
-                        )
+                        requireCurrentSync()
+                        snapshot = requestSnapshot()
                     }
                 }
-                val verifiedSnapshot = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
-                if (verifiedSnapshot.cloudUserId.trim() != expectedCloudUserId) {
+                requireCurrentSync()
+                val received = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
+                if (received.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("云端同步返回账号与当前绑定账号不一致，已拒绝落库")
                 }
                 // 世代复核：同步期间解绑/换号/同号重登/换 base-url 一律丢弃整份旧会话响应
@@ -260,20 +294,11 @@ class SyncOrchestrator internal constructor(
                 }
                 val now = System.currentTimeMillis()
 
-            // 1) 更新本地 XPeach 通行证与 🍑 余额：身份锁内世代守卫条件 UPDATE（rows=0 即丢弃），
-            //    绝不 upsert 旧快照整行覆盖新账号绑定或复活已解绑行
-            val bindingWritten = cloudIdentityRepository.writeBackCloudBindingIfCurrent(
-                snapshot = identitySession,
-                newPeachBalanceMicropeach = kotlin.math.round(verifiedSnapshot.peachBalance * 10_000.0).toLong(),
-                newDisplayName = verifiedSnapshot.displayName
-            )
-            if (!bindingWritten) {
-                throw IllegalStateException("云端账号已切换或解绑，已忽略旧会话同步结果")
-            }
-
-            // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
-            withBookingCommit { liveStuLocked ->
+            var addedParcelCount = 0
+            var parcelConflict = false
+            val committed = withSnapshotCommit(start) { liveStuLocked ->
+                requireCurrentSync()
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("同步落库前云端账号已切换或解绑，已放弃写入旧会话同步结果")
@@ -287,68 +312,79 @@ class SyncOrchestrator internal constructor(
                 }
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
                 syncCommitBarrierHookForTest?.invoke()
-                    // 2) 合并云端快递包裹到本地 Room — moved INSIDE the identity-checked lock:
-                    // a stale-session merge must never commit account-A parcels after
-                    // an account switch that the final recheck would reject.
-                for (rp in verifiedSnapshot.parcels) {
-                    val cleanTracking = rp.trackingNumber.cleanNullLiteral()
-                    if (cleanTracking.isBlank()) continue
-                    val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
-                    val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
-                    val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
-                    val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
-                    val mergedStation = rp.stationName.cleanNullableLiteral()
-                        ?: existing?.stationName.cleanNullableLiteral()
-                        ?: "莲花街北苑菜鸟驿站"
-                    val mergedTitle = rp.itemTitle.cleanNullableLiteral()
-                        ?: existing?.itemTitle.cleanNullableLiteral()
-                    val mergedCarrier = rp.carrierName.cleanNullLiteral(
-                        existing?.carrierName.cleanNullLiteral("校园快递")
-                    )
-                    val mergedStatus = when {
-                        existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName || rp.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
-                            ParcelLifecycleStatus.PICKED_UP.wireName
-                        !mergedPickup.isNullOrBlank() ->
-                            ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-                        rp.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName && mergedPickup == null ->
-                            ParcelLifecycleStatus.IN_TRANSIT.wireName
-                        else -> rp.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
-                    }
-                    if (existing == null ||
-                        existing.status != mergedStatus ||
-                        existing.pickupCode != mergedPickup ||
-                        existing.stationName != mergedStation ||
-                        existing.itemTitle != mergedTitle
-                    ) {
-                        parcelChanged = true
-                        cloudAndParcelDao.upsertParcelItem(
-                            ParcelItemEntity(
-                                id = existing?.id ?: rp.id.cleanNullLiteral("prc_${UUID.randomUUID().toString().replace("-", "").take(12)}"),
-                                trackingNumber = cleanTracking,
-                                carrierCode = rp.carrierCode.cleanNullLiteral(existing?.carrierCode.cleanNullLiteral("CAINIAO")),
-                                carrierName = mergedCarrier,
-                                status = mergedStatus,
-                                pickupCode = mergedPickup,
-                                stationName = mergedStation,
-                                itemTitle = mergedTitle,
-                                estimatedDeliveryText = when (mergedStatus) {
-                                    ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
-                                    ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
-                                    else -> existing?.estimatedDeliveryText.cleanNullableLiteral() ?: "运输中，预计 1-2 日送达校园驿站"
-                                },
-                                sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
-                                fieldProvenanceJson = existing?.fieldProvenanceJson ?: """{"provider_id":"parcel.cloud-sync","updated_at":$now}""",
-                                checkpointsJson = existing?.checkpointsJson ?: "[]",
-                                createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
-                                updatedAtEpochMillis = now
-                            )
-                        )
-                    }
-                }
-    
-                    val syncedCloudUserId = expectedCloudUserId
-                val activeStuNo = expectedStudentNo.ifEmpty { liveStuLocked }.takeIf { it.isNotEmpty() }
+                requireCurrentSync()
+                checkSession()
+                check(cloudIdentityRepository.writeBackCloudBindingIfCurrent(
+                    snapshot = identitySession,
+                    newPeachBalanceMicropeach = kotlin.math.round(received.peachBalance * 10_000.0).toLong(),
+                    newDisplayName = received.displayName
+                )) { "云端账号已切换或解绑，已忽略旧会话同步结果" }
                 val allExistingInLock = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
+                val verifiedSnapshot = received.checkCancellationOwners(allExistingInLock)
+                // 缺失或畸形清单不能当作空列表。只统计本次事务真正新增的运单。
+                if (verifiedSnapshot.parcelSnapshotComplete) database.withTransaction {
+                    checkSession()
+                    for (rp in verifiedSnapshot.parcels) {
+                        val cleanTracking = rp.trackingNumber.cleanNullLiteral()
+                        if (cleanTracking.isBlank()) continue
+                        val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
+                        if (existing != requestedParcels[cleanTracking]) continue
+                        if (existing != null && !existing.belongsToParcelAccount(expectedCloudUserId)) {
+                            parcelConflict = true
+                            continue
+                        }
+                        // 云端标识不能覆盖另一张本地运单，也不能复活本次请求期间删除的行。
+                        if (existing == null && rp.id.isNotBlank() && cloudAndParcelDao.getParcelById(rp.id) != null) continue
+                        val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
+                        val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
+                        val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
+                        val mergedStation = rp.stationName.cleanNullableLiteral()
+                            ?: existing?.stationName.cleanNullableLiteral()
+                        val mergedTitle = rp.itemTitle.cleanNullableLiteral()
+                            ?: existing?.itemTitle.cleanNullableLiteral()
+                        val mergedCarrier = rp.carrierName.cleanNullLiteral(
+                            existing?.carrierName.cleanNullLiteral("校园快递")
+                        )
+                        val mergedStatus = existing.mergeParcelStatus(ParcelLifecycleStatus.fromWire(rp.status))
+                        if (existing == null ||
+                            existing.status != mergedStatus ||
+                            existing.pickupCode != mergedPickup ||
+                            existing.stationName != mergedStation ||
+                            existing.itemTitle != mergedTitle
+                        ) {
+                            parcelChanged = true
+                            if (existing == null) addedParcelCount++
+                            cloudAndParcelDao.upsertParcelItem(
+                                ParcelItemEntity(
+                                    id = existing?.id ?: rp.id.cleanNullLiteral("prc_${UUID.randomUUID().toString().replace("-", "").take(12)}"),
+                                    trackingNumber = cleanTracking,
+                                    carrierCode = rp.carrierCode.cleanNullLiteral(existing?.carrierCode.cleanNullLiteral("CAINIAO")),
+                                    carrierName = mergedCarrier,
+                                    status = mergedStatus,
+                                    pickupCode = mergedPickup,
+                                    stationName = mergedStation,
+                                    itemTitle = mergedTitle,
+                                    estimatedDeliveryText = when (mergedStatus) {
+                                        ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
+                                        ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
+                                        else -> ParcelLifecycleStatus.fromWire(mergedStatus).label
+                                    },
+                                    sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
+                                    fieldProvenanceJson = existing?.fieldProvenanceJson ?: org.json.JSONObject()
+                                        .put("provider_id", "parcel.cloud-sync").put("updated_at", now)
+                                        .withParcelOwner(null, expectedCloudUserId),
+                                    checkpointsJson = existing?.checkpointsJson ?: "[]",
+                                    createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
+                                    updatedAtEpochMillis = now
+                                )
+                            )
+                        }
+                    }
+                    checkSession()
+                }
+
+                val syncedCloudUserId = expectedCloudUserId
+                val activeStuNo = expectedStudentNo.ifEmpty { liveStuLocked }.takeIf { it.isNotEmpty() }
                 val mutableExistingById = allExistingInLock.associateBy { it.id }.toMutableMap()
                 val claimedLocalPlanIds = HashSet<String>()
                 val authoritativeServerMergedPlanIds = HashSet<String>()
@@ -382,6 +418,7 @@ class SyncOrchestrator internal constructor(
                     }
                 )
 
+                val requestedPlans = existingPlansSnapshot.associateBy { it.id }
                 for (rj in orderedRemoteJobs) {
                     // 3.1 先按稳定云端 jobId（次选精确 planId）在实时 mutableExistingById 中一对一查找（已认领行严禁二次复用！）
                     val existingByStableJob = mutableExistingById.values.firstOrNull {
@@ -421,19 +458,19 @@ class SyncOrchestrator internal constructor(
                     }
                     val resolvedJobStudentId: String? = existingImmutableStu ?: verifiedRemoteStu
 
-                    // 3.3 一对一认领同日未绑定（cloudJobId 为空）本地计划：
+                    // 3.3 退座只认精确匹配。其他任务可一对一认领同日未绑定（cloudJobId 为空）本地计划：
                     //     - 已被前序 job 认领或已被精确 jobId/planId 预留的本地行绝不重复匹配；
                     //     - 远端已取消/失败/过期的历史 job 绝不抢占本地排队中的 ARMED 待绑定行；
                     //     - 同日存在多个待绑定本地行时按目标时间、区域、座位相似度最佳一对一配对。
                     val rjIsTerminal = rj.state in terminalRemoteStates || rj.displayStatus in terminalRemoteStates
-                    val matchingLocal = existingByStableJob ?: if (resolvedJobStudentId != null) {
+                    val matchingLocal = existingByStableJob ?: if (resolvedJobStudentId != null && rj.state != "SCHOOL_CANCELLED") {
                         val unboundCandidates = mutableExistingById.values.filter { cand ->
                             cand.id !in claimedLocalPlanIds &&
                                 cand.id !in preReservedExactLocalIds &&
                                 cand.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                                 cand.ownerCloudUserId?.trim() == syncedCloudUserId &&
                                 cand.ownerStudentId?.trim() == resolvedJobStudentId &&
-                                cand.cloudJobId.isNullOrBlank() &&
+                                cand.cloudJobId.isNullOrBlank() && !cand.hasUnresolvedBooking() &&
                                 cand.targetLocalDate == rj.targetLocalDate &&
                                 if (rjIsTerminal) {
                                     cand.status in terminalRemoteStates
@@ -441,6 +478,8 @@ class SyncOrchestrator internal constructor(
                                     cand.status !in terminalRemoteStates
                                 }
                         }
+                        // 部分快照中，同日未绑定行可能属于被隔离的计划，不能借另一组任务认领或重复插入。
+                        if (!verifiedSnapshot.bookingSnapshotComplete && unboundCandidates.isNotEmpty()) continue
                         unboundCandidates.maxWithOrNull(
                             compareBy<LibraryBookingPlanEntity> { cand ->
                                 var score = 0
@@ -453,18 +492,20 @@ class SyncOrchestrator internal constructor(
                     } else {
                         null
                     }
-                    // 若本地任务当前正处于本进程或已领取的 EXECUTING/DISPATCH_INTENT、或本地已请求取消而云端快照尚停留在排队态，拒绝被旧排队状态回退覆盖！
+                    // 用提交锁内的最新行判断。停止可发生在快照请求发出后，旧排队和执行态不能重新激活它。
                     if (matchingLocal != null) {
-                        val localIsExecuting =
-                            matchingLocal.status == "EXECUTING" || matchingLocal.fireStatus.startsWith("DISPATCH_INTENT")
-                        if (localIsExecuting && rj.state in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                            continue
-                        }
-                        if (matchingLocal.status in setOf("CANCELLED", "CANCEL_RESULT_UNKNOWN", "SCHOOL_CANCELLED") &&
-                            rj.state in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                        ) {
-                            continue
-                        }
+                        // 普通同步的子任务投影缺少父计划与同组任务证据，待查结果只由专用回读处理。
+                        if (matchingLocal.hasUnresolvedBooking() || requestedPlans[matchingLocal.id] != matchingLocal) continue
+                        if (matchingLocal.status == "SCHOOL_CANCELLED") continue
+                        if (matchingLocal.status == "CANCELLED" && rj.state != "SCHOOL_CANCELLED") continue
+                        val keepLocalProgress = matchingLocal.fireStatus.startsWith("DISPATCH_INTENT") ||
+                            matchingLocal.status in setOf(
+                                "EXECUTING", "CANCELLED", "SCHOOL_CANCELLED", "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
+                            )
+                        val queued = rj.state in setOf(
+                            "ARMED", "QUEUED", "PRECHECK_OK", "FINAL_CHECK_OK", "READY_TO_FIRE", "NEEDS_RECONFIRMATION"
+                        ) || rj.displayStatus == "NEEDS_RECONFIRMATION"
+                        if (keepLocalProgress && queued) continue
                     }
                     val matchingOrder = verifiedSnapshot.orders.firstOrNull { it.jobId == rj.jobId }
                     val cleanAreaName = (rj.bookedRegionAlias ?: rj.areaName).cleanNullLiteral(
@@ -592,7 +633,7 @@ class SyncOrchestrator internal constructor(
                         allowAlternativeSeat = matchingLocal?.allowAlternativeSeat ?: (rj.candidateSeats.size > 1),
                         cloudJobId = rj.jobId.cleanNullableLiteral(),
                         externalBookingId = when {
-                            isConfirmedOnSchool -> rj.externalBookingId.cleanNullableLiteral()
+                            isConfirmedOnSchool || effectiveStatus == "SCHOOL_CANCELLED" -> rj.externalBookingId.cleanNullableLiteral()
                             effectiveStatus == "CANCEL_RESULT_UNKNOWN" ->
                                 rj.externalBookingId.cleanNullableLiteral() ?: matchingLocal?.externalBookingId.cleanNullableLiteral()
                             else -> null
@@ -627,14 +668,17 @@ class SyncOrchestrator internal constructor(
                 }
 
                 // 4) 对因新授权世代未确认而被安全阻断上推的当前账号本地计划，显式标记为 NEEDS_RECONFIRMATION 并取消闹钟（绝不改动其他账号保留记录！）
-                if (verifiedSnapshot.needsReconfirmationPlanIds.isNotEmpty() ||
-                    verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty()
+                // 授权降级还可能按绑定批量改写并撤销闹钟。缺少完整计划组时，等下次完整同步再做兜底。
+                if (verifiedSnapshot.bookingSnapshotComplete &&
+                    (verifiedSnapshot.needsReconfirmationPlanIds.isNotEmpty() ||
+                        verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty())
                 ) {
                     val reconfirmSet = verifiedSnapshot.needsReconfirmationPlanIds.toSet()
                     val latestLocalPlans = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
                     for (lp in latestLocalPlans) {
                         if (lp.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                            lp.id !in authoritativeServerMergedPlanIds &&
+                            lp.id !in authoritativeServerMergedPlanIds && !lp.hasUnresolvedBooking() &&
+                            requestedPlans[lp.id] == lp && lp.status !in terminalRemoteStates &&
                             cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(lp, syncedCloudUserId, activeStuNo.orEmpty()) &&
                             (lp.id in reconfirmSet ||
                                 (verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty() &&
@@ -652,20 +696,36 @@ class SyncOrchestrator internal constructor(
                         }
                     }
                 }
+                // 上述本地写入和缓存发布共享擦除、学号及云身份屏障，失败或迟到的响应不留学号键。
+                requireCurrentSync()
+                checkSession()
+                authUpdate.publish()
+                verifiedSnapshot
             }
 
-            val rawCampusContent = verifiedSnapshot.campusContentRawJson
+            val rawCampusContent = committed.campusContentRawJson
             if (!rawCampusContent.isNullOrBlank()) {
-                preferences.edit { prefs ->
-                    prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON] = rawCampusContent
-                    prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS] = now
-                }
+                runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+                    preferences.edit { prefs ->
+                        prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON] = rawCampusContent
+                        prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS] = now
+                    }
+                } ?: error("档案清除期间已停止缓存写回")
             }
 
+            requireCurrentSync()
             if (parcelChanged) {
                 notifyScheduleOrPolicyChanged("PARCEL_CLOUD_SYNCED")
             }
-            verifiedSnapshot
+            if (!committed.parcelSnapshotComplete || parcelConflict) {
+                val message = if (parcelConflict) "部分运单归属无法核实，已保留本机记录" else "云端快递清单不完整，已保留本机记录"
+                val other = committed.syncSummaryMessage.takeUnless { committed.syncStatus == "FULLY_SYNCED" }
+                committed.copy(
+                    parcelSnapshotComplete = false, addedParcelCount = addedParcelCount,
+                    syncStatus = if (other == null) "PARTIAL_PARCELS" else committed.syncStatus,
+                    syncSummaryMessage = listOfNotNull(other, message).joinToString("。")
+                )
+            } else committed.copy(addedParcelCount = addedParcelCount)
             }
         }
     }
@@ -675,6 +735,7 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         runCatching {
+            requireActiveSession()
             val transport = checkNotNull(cloudHttpTransportForTest) {
                 "请前往学校官方入口手动办理座位预约或管理座位"
             }
@@ -778,32 +839,6 @@ class SyncOrchestrator internal constructor(
     private suspend fun saveStudentProfile(profile: StudentProfile) =
         gradesRepository.saveStudentProfile(profile)
 
-    private suspend fun saveImportedGrades(
-        attempts: List<GradeAttempt>,
-        officialGpa: BigDecimal? = null,
-        officialNote: String? = null,
-        replaceExisting: Boolean = false
-    ) = gradesRepository.saveImportedGrades(
-        attempts = attempts,
-        officialGpa = officialGpa,
-        officialNote = officialNote,
-        replaceExisting = replaceExisting
-    )
-
-    private suspend fun saveImportedExams(
-        exams: List<ExamScheduleItem>,
-        replaceExisting: Boolean = true,
-        targetTermId: String? = null,
-        targetTermComplete: Boolean = true,
-        completedTermIds: Set<String> = emptySet()
-    ) = examRepository.saveImportedExams(
-        exams = exams,
-        replaceExisting = replaceExisting,
-        targetTermId = targetTermId,
-        targetTermComplete = targetTermComplete,
-        completedTermIds = completedTermIds
-    )
-
     private suspend fun ensureTermExistsAndUpdateCalendar(
         termId: String,
         semesterStart: LocalDate? = null,
@@ -820,11 +855,11 @@ class SyncOrchestrator internal constructor(
         termId: String,
         source: CourseSource,
         candidates: List<ImportCourseCandidate>
-    ): ImportDiffPreview = timetableRepository.previewCourseImportDiff(
-        termId = termId,
-        source = source,
-        candidates = candidates
-    )
+    ): ImportDiffPreview {
+        // 常规排课与手动排好的实践课必须各自对账，缺少实践课分项时尤其不能随课表删除。
+        check(source == CourseSource.OFFICIAL_JW)
+        return environment.previewWebTimetable(termId, candidates).diff
+    }
 
     private suspend fun commitCourseImportDiff(
         preview: ImportDiffPreview,
@@ -844,19 +879,58 @@ class SyncOrchestrator internal constructor(
     internal suspend fun migrateLegacyAcademicCredentialsIfNeededForFacade() =
         migrateLegacyAcademicCredentialsIfNeeded()
 
-    suspend fun setAutoSyncEnabled(enabled: Boolean) {
-        preferences.edit { it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = enabled }
+    /** 先核实请求发起时的擦除世代，再依次取凭据锁和业务锁。网络等待不占擦除屏障。 */
+    private suspend fun <T> withAcademicWrite(start: ProfileDataWipeState, block: suspend () -> T): T {
+        requireActiveSession()
+        check(start.allowsAccess) { "清除期间不能发起教务同步" }
+        val written = runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+            requireActiveSession()
+            Result.success(block())
+        } ?: error("档案已清除，已丢弃此前的教务请求")
+        return written.getOrThrow()
+    }
+
+    suspend fun fetchAcademicData(
+        studentId: String,
+        passwordPlain: String,
+        xnm: String,
+        xqm: String,
+        start: ProfileDataWipeState,
+        expectedAccountId: String? = null
+    ): Result<HautLiveSyncResult> {
+        requireActiveSession()
+        check(start.allowsAccess && runtimePort.wiper.wipeState.value == start) { "档案已清除，请重新发起教务同步" }
+        return HautLiveAcademicClient.fetchLiveAcademicData(studentId, passwordPlain, xnm, xqm) { publish ->
+            withAcademicWrite(start) {
+                academicCredentialMutex.withLock {
+                    if (expectedAccountId != null) requireCurrentAcademicAccount(expectedAccountId)
+                    publish()
+                }
+            }
+        }
+    }
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean, start: ProfileDataWipeState = runtimePort.wiper.wipeState.value) {
+        withAcademicWrite(start) {
+            preferences.edit { it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = enabled }
+        }
     }
 
     suspend fun saveAuthorizedSyncCredentials(
         studentId: String,
         passwordPlain: String,
         xnm: String,
-        xqm: String
+        xqm: String,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
     ) = withContext(Dispatchers.IO) {
-        requireActiveSession()
+        withAcademicWrite(start) { saveCredentialsForCurrentRequest(studentId, passwordPlain, xnm, xqm) }
+    }
+
+    private suspend fun saveCredentialsForCurrentRequest(
+        studentId: String, passwordPlain: String, xnm: String, xqm: String
+    ): Result<Unit>? {
         check(supportsHautServices) { "当前学校教务登录尚未适配，可使用离线导入" }
-        academicCredentialMutex.withLock {
+        return academicCredentialMutex.withLock {
             val previousPrefs = preferences.data.first()
             val previousId = previousPrefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             val accountId = UUID.randomUUID().toString()
@@ -874,7 +948,7 @@ class SyncOrchestrator internal constructor(
                     prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = xnm
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
-                    prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
+                    // 凭据落盘不代表四个教务分项都成功。同步时间只由完整提交更新。
                 }
                 runtimePort.revokeLibrarySeatSessionLocked()
                 val nextStudentId = studentId.trim()
@@ -930,54 +1004,85 @@ class SyncOrchestrator internal constructor(
         }
     }
 
-    /**
-     * 应用全部实时教务同步数据（学籍名片 + 课表差异合并 + 成绩明细 + 期初/期中/期末全部考试安排）。
-     */
-    suspend fun applyLiveSyncData(
-        syncData: HautLiveSyncResult,
-        overwriteUserConflicts: Boolean = false
-    ) {
-        requireActiveSession()
+    /** 网页渠道只允许完整分项进入替换流程。文件导入的覆盖选择不适用于网页同步。 */
+    suspend fun applyWebAcademicSync(
+        snapshot: WebAcademicSnapshot,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): WebAcademicSnapshot = withAcademicWrite(start) { applyCurrentWebSnapshot(snapshot) }
+
+    private suspend fun applyCurrentWebSnapshot(snapshot: WebAcademicSnapshot): WebAcademicSnapshot {
         check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
-        syncData.studentProfile?.let { profile ->
-            saveStudentProfile(profile)
+        require(snapshot.termId.isNotBlank())
+        var result = snapshot
+        snapshot.grades.rowsOrNull?.let { grades ->
+            if (!gradesRepository.replaceOfficialGrades(grades, "web-grades-import")) {
+                result = result.copy(grades = WebAcademicRows.Partial)
+            }
         }
-        if (syncData.gradesComplete) {
-            saveImportedGrades(
-                attempts = syncData.gradeAttempts,
-                replaceExisting = true
+        snapshot.targetExams.rowsOrNull?.let { exams ->
+            if (!examRepository.replaceOfficialExams(exams, setOf(snapshot.termId), "web-exams-import")) {
+                result = result.copy(targetExams = WebAcademicRows.Partial)
+            }
+        }
+        snapshot.otherExams.rowsOrNull?.let { exams ->
+            val terms = exams.mapTo(mutableSetOf()) { it.termId }
+            if (snapshot.termId in terms || !examRepository.replaceOfficialExams(exams, terms, "web-exams-import")) {
+                result = result.copy(otherExams = WebAcademicRows.Partial)
+            }
+        }
+
+        // 课表响应无效时，连同依附于该响应的待排课、校历、学籍、激活学期和刷新时间一起保留。
+        val candidates = snapshot.timetable.rowsOrNull ?: return if (snapshot.practices.rowsOrNull != null) {
+            result.copy(practices = WebAcademicRows.Partial)
+        } else result
+        val termId = snapshot.termId
+        val pending = snapshot.practices.rowsOrNull?.let {
+            try {
+                it.toUnscheduledEntities(termId)
+            } catch (_: IllegalArgumentException) {
+                result = result.copy(practices = WebAcademicRows.Partial)
+                null
+            }
+        }
+        val preview = environment.previewWebTimetable(termId, candidates)
+        try {
+            timetableRepository.commitCourseImportSnapshot(
+                preview = preview.diff,
+                overwriteUserConflicts = false,
+                setAsCurrentTerm = false,
+                actor = Actor.SYNC
+            ) {
+                dao.requireCurrentWebTimetable(preview)
+                snapshot.studentProfile?.let { saveStudentProfile(it) }
+                ensureTermExistsAndUpdateCalendar(
+                    termId = termId,
+                    semesterStart = snapshot.calendar?.first,
+                    totalWeeks = snapshot.calendar?.second,
+                    setCurrent = false
+                )
+                if (pending != null) replacePracticalCourses(termId, pending, overwriteUserConflicts = false)
+            }
+        } catch (_: CourseImportConflictException) {
+            return result.copy(
+                timetable = WebAcademicRows.Partial,
+                practices = if (pending == null) result.practices else WebAcademicRows.Partial
             )
         }
-        if (syncData.examsComplete || syncData.targetTermExamsComplete) {
-            saveImportedExams(
-                exams = syncData.examItems,
-                replaceExisting = true,
-                targetTermId = syncData.termId,
-                targetTermComplete = syncData.targetTermExamsComplete,
-                completedTermIds = syncData.completedExamTermIds
-            )
-        }
-        for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
-            if (sibTermId == syncData.termId) continue
-            val sibCal = syncData.additionalTermCalendars[sibTermId]
-            ensureTermExistsAndUpdateCalendar(
-                termId = sibTermId,
-                semesterStart = sibCal?.first,
-                totalWeeks = sibCal?.second,
-                setCurrent = false
-            )
-            val sibDiff = previewCourseImportDiff(
-                termId = sibTermId,
-                source = CourseSource.OFFICIAL_JW,
-                candidates = sibCandidates
-            )
-            commitCourseImportDiff(
-                preview = sibDiff,
-                overwriteUserConflicts = overwriteUserConflicts,
-                setAsCurrentTerm = false
-            )
-        }
-        val targetTermId = syncData.termId
+        val viewing = finishAcademicImport(
+            targetTermId = termId,
+            preferredTermId = termId,
+            today = LocalDate.now(timeZone),
+            rememberTarget = false,
+            complete = result.complete
+        )
+        return result.copy(viewingTermId = viewing)
+    }
+
+    private suspend fun replacePracticalCourses(
+        targetTermId: String,
+        incomingUnscheduledEntities: List<UnscheduledAcademicCourseEntity>,
+        overwriteUserConflicts: Boolean
+    ) {
         environment.academicEntityWritePort.writeMany(
             refsProvider = {
                 if (!overwriteUserConflicts) {
@@ -1028,7 +1133,6 @@ class SyncOrchestrator internal constructor(
                 }
                 .mapNotNull { it.externalId }
                 .toSet()
-            val incomingUnscheduledEntities = syncData.unscheduledCourses.toUnscheduledEntities(targetTermId)
             val remainingUnscheduledEntities = if (overwriteUserConflicts) {
                 incomingUnscheduledEntities
             } else {
@@ -1040,23 +1144,94 @@ class SyncOrchestrator internal constructor(
             dao.upsertUnscheduledCourses(remainingUnscheduledEntities)
             }
         }
-        val seasonalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone))
-        val targetHasAnyAcademicContent = syncData.timetableCandidates.isNotEmpty() ||
+    }
+
+    /**
+     * 应用全部实时教务同步数据（学籍名片 + 课表差异合并 + 成绩明细 + 期初/期中/期末全部考试安排）。
+     */
+    suspend fun applyLiveSyncData(
+        syncData: HautLiveSyncResult,
+        overwriteUserConflicts: Boolean = false,
+        rememberTarget: Boolean = true,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): HautLiveSyncResult = withAcademicWrite(start) {
+        applyCurrentLiveSnapshot(syncData, LocalDate.now(timeZone), overwriteUserConflicts, rememberTarget)
+    }
+
+    internal suspend fun applyLiveSyncDataForDate(
+        syncData: HautLiveSyncResult,
+        today: LocalDate,
+        overwriteUserConflicts: Boolean = false,
+        rememberTarget: Boolean = true
+    ): HautLiveSyncResult = withAcademicWrite(runtimePort.wiper.wipeState.value) {
+        applyCurrentLiveSnapshot(syncData, today, overwriteUserConflicts, rememberTarget)
+    }
+
+    private suspend fun applyCurrentLiveSnapshot(
+        syncData: HautLiveSyncResult, today: LocalDate, overwriteUserConflicts: Boolean, rememberTarget: Boolean
+    ): HautLiveSyncResult {
+        check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
+        syncData.studentProfile?.let { profile ->
+            saveStudentProfile(profile)
+        }
+        val gradesRejected = syncData.gradesComplete &&
+            !gradesRepository.replaceOfficialGrades(syncData.gradeAttempts, "grades-import")
+        // 历年查询可能含目标学期的行，只有该学期的独立查询成功才允许替换它。
+        val completedTerms = syncData.completedExamTermIds.toMutableSet()
+        if (syncData.examsComplete && completedTerms.isEmpty()) {
+            syncData.examItems.mapTo(completedTerms) { it.termId }
+        }
+        if (syncData.targetTermExamsComplete) {
+            completedTerms.add(syncData.termId)
+        } else {
+            completedTerms.remove(syncData.termId)
+        }
+        val examsRejected = !examRepository.replaceOfficialExams(
+            syncData.examItems.filter { it.termId in completedTerms }, completedTerms, "exams-import"
+        )
+        for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
+            if (sibTermId == syncData.termId) continue
+            val sibCal = syncData.additionalTermCalendars[sibTermId]
+            ensureTermExistsAndUpdateCalendar(
+                termId = sibTermId,
+                semesterStart = sibCal?.first,
+                totalWeeks = sibCal?.second,
+                setCurrent = false
+            )
+            val sibDiff = previewCourseImportDiff(
+                termId = sibTermId,
+                source = CourseSource.OFFICIAL_JW,
+                candidates = sibCandidates
+            )
+            commitCourseImportDiff(
+                preview = sibDiff,
+                overwriteUserConflicts = overwriteUserConflicts,
+                setAsCurrentTerm = false
+            )
+        }
+        val targetTermId = syncData.termId
+        if (syncData.practicesComplete) {
+            replacePracticalCourses(
+                targetTermId,
+                syncData.unscheduledCourses.toUnscheduledEntities(targetTermId),
+                overwriteUserConflicts
+            )
+        }
+        val keepTarget = targetTermId == AcademicTermResolver.defaultTermId(today) ||
+            syncData.timetableCandidates.isNotEmpty() ||
             syncData.unscheduledCourses.isNotEmpty() ||
-            syncData.examItems.any { it.termId == targetTermId } ||
-            targetTermId == seasonalTermId
-        val fallbackPopulatedSiblingTermId = if (!targetHasAnyAcademicContent) {
-            syncData.additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-                sibId != targetTermId && cands.isNotEmpty() && !termRepository.isTermOlderThan(sibId, targetTermId)
-            }?.key
-        } else null
-        val activateTargetTerm = fallbackPopulatedSiblingTermId == null
+            syncData.examItems.any { it.termId == targetTermId }
+        val preferredTermId = if (keepTarget) targetTermId else {
+            syncData.additionalTermTimetables.entries
+                .filter { (id, candidates) -> candidates.isNotEmpty() && termRepository.isTermOlderThan(targetTermId, id) }
+                .minOfOrNull { it.key } ?: targetTermId
+        }
 
         ensureTermExistsAndUpdateCalendar(
             termId = targetTermId,
             semesterStart = syncData.semesterStart,
             totalWeeks = syncData.totalWeeks,
-            setCurrent = activateTargetTerm
+            setCurrent = false
         )
         val diff = previewCourseImportDiff(
             termId = targetTermId,
@@ -1066,88 +1241,148 @@ class SyncOrchestrator internal constructor(
         commitCourseImportDiff(
             preview = diff,
             overwriteUserConflicts = overwriteUserConflicts,
-            setAsCurrentTerm = activateTargetTerm
+            setAsCurrentTerm = false
         )
-        if (fallbackPopulatedSiblingTermId != null) {
-            ensureTermExistsAndUpdateCalendar(termId = fallbackPopulatedSiblingTermId, setCurrent = true)
-        }
-        val (syncXnm, syncXqm) = HautAcademicEndpoints.fromTermId(targetTermId)
+        val viewing = finishAcademicImport(
+            targetTermId, preferredTermId, today, rememberTarget,
+            complete = syncData.practicesComplete && syncData.syncWarnings.isEmpty() && !gradesRejected && !examsRejected
+        )
+        return syncData.copy(
+            viewingTermId = viewing,
+            gradesComplete = syncData.gradesComplete && !gradesRejected,
+            examsComplete = syncData.examsComplete && !examsRejected,
+            targetTermExamsComplete = syncData.targetTermExamsComplete && !examsRejected,
+            completedExamTermIds = if (examsRejected) emptySet() else completedTerms,
+            syncWarnings = syncData.syncWarnings + listOfNotNull(
+                if (gradesRejected) "成绩与本机记录冲突，已保留原成绩" else null,
+                if (examsRejected) "考试与本机记录冲突，已保留原考试" else null
+            )
+        )
+    }
+
+    /** 课表提交不顺带改写后台参数。提交完再检查手动锁定，最后回读与各页面共享的查看学期。 */
+    private suspend fun finishAcademicImport(
+        targetTermId: String,
+        preferredTermId: String,
+        today: LocalDate,
+        rememberTarget: Boolean,
+        complete: Boolean
+    ): String {
+        val context = termRepository.currentTermContext(today)
+        val changeViewing = !context.isLockedByUser && dao.getCurrentTerm()?.id != preferredTermId
+        if (changeViewing) dao.setCurrentTerm(preferredTermId)
+        val (year, semester) = HautAcademicEndpoints.fromTermId(targetTermId)
+        val now = System.currentTimeMillis()
         preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = syncXnm
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = syncXqm
-            prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
+            if (rememberTarget && !context.isLockedByUser) {
+                prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = year
+                prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = semester
+            }
+            if (complete) {
+                prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS] = now
+                prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_TERM_ID] = preferredTermId
+                val backgroundYear = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
+                val backgroundSemester = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
+                val backgroundTerm = if (backgroundYear != null && backgroundSemester != null) {
+                    HautAcademicEndpoints.toTermId(backgroundYear, backgroundSemester)
+                } else context.naturalTermId
+                if (targetTermId == backgroundTerm) prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = now
+            }
         }
+        if (changeViewing) runtimePort.notifyScheduleOrPolicyChanged("TERM_CHANGED")
+        return termRepository.currentTermContext(today).viewingTermId
     }
 
     /**
      * 后台或一键动态刷新：使用本地已授权保存的教务凭据，从正方教务系统拉取最新课表、期初/期中/期末考试安排与成绩。
      * @param force 若为 false，则距离上次自动同步不足 15 分钟时跳过，避免频繁请求。
      */
-    suspend fun performDynamicAcademicSync(force: Boolean = false): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
-        requireActiveSession()
-        if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
-        migrateLegacyAcademicCredentialsIfNeeded()
-        ensureSeasonalTermRolloverIfNeeded()
-        academicCredentialMutex.withLock {
-        val prefs = preferences.data.first()
-        val autoEnabled = prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] ?: true
-        if (!force && !autoEnabled) return@withLock null
+    suspend fun performDynamicAcademicSync(
+        force: Boolean = false,
+        requestedTermId: String? = null,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): Result<HautLiveSyncResult>? = performDynamicAcademicSyncWith(force, requestedTermId, start, ::fetchAcademicData)
 
-        val lastSyncMs = prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] ?: 0L
-        val nowMs = System.currentTimeMillis()
-        if (!force && (nowMs - lastSyncMs) < 15 * 60 * 1000L) {
-            return@withLock null
-        }
+    private val dynamicSyncMutex = Mutex()
 
-        val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
-        val credentialResult = academicCredentialVault.read(academicCredentialScope(accountId))
-        if (credentialResult !is AcademicCredentialReadResult.Available) {
-            preferences.edit {
-                it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-            return@withLock Result.failure(IllegalStateException("安全凭据已失效，请重新登录；本地课表和成绩已保留"))
-        }
+    private class AcademicReadRequest(
+        val accountId: String, val credentials: AcademicCredentials, val year: String, val semester: String
+    )
 
-        val currentTermEntity = dao.getCurrentTerm()
-        val defaultPair = currentTermEntity?.id?.let { HautAcademicEndpoints.fromTermId(it) }
-            ?: (AcademicTermResolver.defaultAcademicYearCode() to AcademicTermResolver.defaultSemesterCode())
-        val xnm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] ?: defaultPair.first
-        val xqm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] ?: defaultPair.second
-
-        credentialResult.credentials.use { credentials ->
-            val result = HautLiveAcademicClient.fetchLiveAcademicData(
-                studentId = credentials.studentId,
-                passwordPlain = credentials.passwordPlain,
-                xnm = xnm,
-                xqm = xqm
-            )
-            val failure = result.exceptionOrNull()
-            if (failure is AcademicReadException && failure.code in setOf(
-                    "AUTH_REJECTED", "CAPTCHA_REQUIRED", "SESSION_EXPIRED", "MANUAL_VERIFICATION"
-                )) {
-                preferences.edit {
-                    it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-                    it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                }
-            }
-            result.fold(
-                onSuccess = { syncData ->
-                    try {
-                        applyLiveSyncData(syncData, overwriteUserConflicts = false)
-                        Result.success(syncData)
-                    } catch (error: Exception) {
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        Result.failure(IllegalStateException("教务数据保存失败，请稍后重试；已保留尚未完成更新的数据"))
-                    }
-                },
-                onFailure = { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    Result.failure(error)
-                }
-            )
-        }
+    private suspend fun requireCurrentAcademicAccount(accountId: String) {
+        check(preferences.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] == accountId) {
+            "教务账号已变更，请重新同步"
         }
     }
 
+    private suspend fun prepareAcademicRead(force: Boolean, requestedTermId: String?): AcademicReadRequest? {
+        migrateLegacyAcademicCredentialsIfNeeded()
+        ensureSeasonalTermRolloverIfNeeded()
+        return academicCredentialMutex.withLock {
+            val prefs = preferences.data.first()
+            val lastSyncMs = prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] ?: 0L
+            if (!force && (prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] == false ||
+                    System.currentTimeMillis() - lastSyncMs < 15 * 60 * 1000L)
+            ) return@withLock null
+            val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
+            val requested = requestedTermId?.let(HautAcademicEndpoints::fromTermId)
+            val today = LocalDate.now(timeZone)
+            val year = requested?.first ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
+                ?: AcademicTermResolver.defaultAcademicYearCode(today)
+            val semester = requested?.second ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
+                ?: AcademicTermResolver.defaultSemesterCode(today)
+            val read = academicCredentialVault.read(academicCredentialScope(accountId))
+            if (read !is AcademicCredentialReadResult.Available) {
+                requireAcademicReauthentication()
+                throw AcademicReadException("SESSION_EXPIRED", "安全凭据已失效，请重新登录，本地课表和成绩已保留")
+            }
+            AcademicReadRequest(accountId, read.credentials, year, semester)
+        }
+    }
+
+    private suspend fun requireAcademicReauthentication() {
+        preferences.edit {
+            it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
+            it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
+        }
+    }
+
+    internal suspend fun performDynamicAcademicSyncWith(
+        force: Boolean,
+        requestedTermId: String?,
+        start: ProfileDataWipeState,
+        fetch: suspend (String, String, String, String, ProfileDataWipeState, String?) -> Result<HautLiveSyncResult>
+    ): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
+        requireActiveSession()
+        if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
+        dynamicSyncMutex.withLock {
+            try {
+                val request = withAcademicWrite(start) { prepareAcademicRead(force, requestedTermId) }
+                    ?: return@withLock null
+                val result = request.credentials.use {
+                    fetch(it.studentId, it.passwordPlain, request.year, request.semester, start, request.accountId)
+                }
+                withAcademicWrite(start) {
+                    academicCredentialMutex.withLock {
+                        requireCurrentAcademicAccount(request.accountId)
+                        val failure = result.exceptionOrNull()
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        if (failure is AcademicReadException && failure.code in setOf(
+                                "AUTH_REJECTED", "CAPTCHA_REQUIRED", "SESSION_EXPIRED", "MANUAL_VERIFICATION"
+                            )
+                        ) requireAcademicReauthentication()
+                        result.map { data ->
+                            applyCurrentLiveSnapshot(data, LocalDate.now(timeZone), false, requestedTermId == null)
+                        }
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (failure: AcademicReadException) {
+                Result.failure(failure)
+            } catch (_: Exception) {
+                Result.failure(IllegalStateException("教务同步未完成，请检查账号和档案后重试"))
+            }
+        }
+    }
 }

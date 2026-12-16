@@ -17,10 +17,13 @@ enum class ProceduresStatus {
     UNSUPPORTED
 }
 
+enum class MapPrecision { CAMPUS, BUILDING, UNKNOWN }
+
 data class ProcedureMapTargetUi(
     val placeRef: String,
     val label: String,
-    val destinationRef: String?
+    val destinationRef: String?,
+    val precision: MapPrecision = MapPrecision.UNKNOWN
 )
 
 data class ProcedureContactUi(
@@ -137,6 +140,7 @@ data class ProcedureFeedbackDraft(
 )
 
 data class ProceduresUiState(
+    val history: List<String> = emptyList(),
     val status: ProceduresStatus = ProceduresStatus.LOADING,
     val errorMessage: String? = null,
     val query: String = "",
@@ -150,6 +154,20 @@ data class ProceduresUiState(
     val scheduleDraft: ProcedureScheduleDraft? = null,
     val feedbackDraft: ProcedureFeedbackDraft? = null,
     val linkOpenFailure: ProcedureLinkOpenFailure? = null,
+    val restartRevision: Long? = null,
     val restartConfirmItemId: String? = null,
     val outdatedProgressCount: Int = 0
 )
+
+/** 合并当前筛选内已排期的个人步骤。缺失地点只保留时间，不退回校区中心。 */
+data class ProcedureVisit(val item: ProcedureItemUi, val step: ProcedureStepUi, val at: Instant)
+
+fun ProceduresUiState.itinerary(): List<ProcedureVisit> = items
+    .filter { it.tracked && !it.definitionChanged }
+    .flatMap { item ->
+        item.steps.mapNotNull { step ->
+            if (step.status == GuideStepStatus.COMPLETED) null
+            else step.scheduledStartAt?.let { at -> ProcedureVisit(item, step, at) }
+        }
+    }
+    .sortedBy { it.at }

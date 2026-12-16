@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,13 +73,79 @@ class BackupCenterSectionTest {
             BackupCenterSection(state = resolvedState, actions = actions)
         }
 
-        composeRule.onNodeWithText("格式 v1 · schema v12 · 42 条目").assertIsDisplayed()
+        composeRule.onNodeWithText("文件格式 v1 · 数据结构 v12 · 共 42 项").assertIsDisplayed()
         composeRule.onNodeWithText("冲突行（逐条选择）").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("backup-conflict-use").performScrollTo().performClick()
         composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled().performClick()
 
         assertTrue(actions.events.contains("resolve:courses:USE_BACKUP"))
-        assertTrue(actions.events.contains("restore"))
+        assertFalse(actions.events.contains("restore"))
+        composeRule.onNodeWithTag("backup-restore-confirm").performClick()
+        assertEquals(1, actions.events.count { it == "restore" })
+    }
+
+    @Test
+    fun replaceExplainsLocalOnlyRowsHidesChoicesAndAllowsCancellation() {
+        val actions = RecordingActions()
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.restoreReplace, actions = actions)
+        }
+        composeRule.onNodeWithTag("backup-restore-removals").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("backup-restore-resets").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("仅重置本机字段 · personal_events · 日程-0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("移除 · personal_events · 本机日程").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("本机附件 128 字节").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("全部保留本机").assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-conflict-keep").assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-conflict-use").assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-restore-run").performClick()
+        composeRule.onNodeWithTag("backup-restore-resets").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("backup-restore-cancel").performClick()
+        composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled()
+        assertTrue(actions.events.isEmpty())
+    }
+
+    @Test
+    fun moreThanTwentyConflictsCanBeResolvedIndividually() {
+        val actions = RecordingActions()
+        val sample = BackupCenterPreviewFixtures.samplePreview
+        val conflicts = List(21) { index ->
+            sample.conflicts.single().copy(key = BackupRowKey("courses", "course-$index"))
+        }
+        val preview = sample.copy(
+            conflicts = conflicts,
+            rows = conflicts.map { sample.rows.first().copy(key = it.key) }
+        )
+        val fixture = BackupCenterPreviewFixtures.restorePreview
+        composeRule.setContent {
+            BackupCenterSection(state = fixture.copy(restoreWizard = fixture.restoreWizard.copy(preview = preview)), actions = actions)
+        }
+        repeat(2) { composeRule.onNodeWithTag("backup-restore-next").performScrollTo().performClick() }
+        composeRule.onNodeWithText("待选择 · courses · course-20").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("backup-conflict-keep").performScrollTo().performClick()
+        assertTrue(actions.events.contains("resolve:courses:KEEP_EXISTING"))
+    }
+
+    @Test
+    fun interruptedCommitShowsUncertaintyWithoutSuccessMessage() {
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.restoreCommitUncertain, actions = RecordingActions())
+        }
+        composeRule.onNodeWithTag("backup-refresh-uncertain").assertExists()
+        composeRule.onNodeWithText("数据已提交", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-refresh-retry").assertIsEnabled()
+    }
+
+    @Test
+    fun committedWithPendingRefreshOnlyOffersRefreshAndClose() {
+        val actions = RecordingActions()
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.restoreRefreshFailed, actions = actions)
+        }
+        composeRule.onNodeWithTag("backup-inspect").assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-restore-run").assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-refresh-retry").performScrollTo().performClick()
+        assertEquals(listOf("refresh"), actions.events)
     }
 
     @Test
@@ -226,11 +293,13 @@ class BackupCenterSectionTest {
         override fun openRestoreWizard() { events += "open-restore" }
         override fun closeRestoreWizard() { events += "close-restore" }
         override fun inspectBackup(source: Uri, passphrase: CharArray) { events += "inspect" }
-        override fun setRestoreMode(mode: RestoreMode) { events += "mode:" + mode.name }
-        override fun setConflictResolution(key: BackupRowKey, resolution: BackupConflictResolution) {
-            events += "resolve:" + key.table + ":" + resolution.name
+        override fun invalidateRestoreSource() { events += "invalidate" }
+        override fun setRestoreMode(version: Long, mode: RestoreMode) { events += "mode:" + mode.name }
+        override fun setConflictResolution(version: Long, key: BackupRowKey?, resolution: BackupConflictResolution) {
+            events += "resolve:" + key?.table + ":" + resolution.name
         }
-        override fun restoreBackup() { events += "restore" }
+        override fun restoreBackup(confirmed: RestoreWizardUiState) { events += "restore" }
+        override fun retryRestoreRefresh() { events += "refresh" }
         override fun openSyncConsent() { events += "sync-open-consent" }
         override fun closeSyncConsent() { events += "sync-close-consent" }
         override fun enableSyncWithNewKey(deviceLabel: String) { events += "sync-enable-new" }

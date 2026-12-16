@@ -75,6 +75,7 @@ fun BackupCenterSection(
             BackupSecurityNoticeWell()
             BackupCoverageButton(state.identityLabel)
             BackupMatrixStatusView(state.matrix)
+            if (!state.restoreWizard.visible) RestoreRefreshBlock(state.restoreRefresh, actions)
 
             if (stackActions) {
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {

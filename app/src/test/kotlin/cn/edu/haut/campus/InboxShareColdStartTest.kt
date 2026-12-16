@@ -40,6 +40,7 @@ import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxScope
+import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
@@ -97,6 +98,8 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.security.Provider
+import java.security.Security
 import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -130,9 +133,16 @@ class InboxShareColdStartTest {
     private val savedProfile = "stored-inbox-profile-" + UUID.randomUUID()
     private val savedAccount = "stored-inbox-account-" + UUID.randomUUID()
 
+    // 实际应用装配会清除 AI 和同步密钥。Robolectric 未提供设备密钥库，复用合成回跳测试的端口。
+    private val wipeKeystore = object : Provider("AndroidKeyStore", 1.0, "合成擦除密钥库") {
+        init { put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name) }
+    }
+    private var installedKeystore = false
+
     @Before
     fun startInIsolatedProcessFixture() {
         assertTrue(app is InboxColdStartHostApplication)
+        installedKeystore = Security.addProvider(wipeKeystore) != -1
         ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
         InboxRuntime.deactivateCurrent()
     }
@@ -143,6 +153,7 @@ class InboxShareColdStartTest {
             stopProcessFixture()
         } finally {
             background.cancel()
+            if (installedKeystore) Security.removeProvider(wipeKeystore.name)
         }
     }
 
@@ -429,6 +440,47 @@ class InboxShareColdStartTest {
     }
 
     @Test
+    fun failedRecoveryDeniesSessionAndSyncUntilUserRetriesFromRecoveryScreen() {
+        val first = configuredOfflineSession()
+        seedOrdinaryNotice(first, OLD_NOTICE)
+        val failureKey = "a_synthetic_stopped_task"
+        first.repository.profileDataWiper.registerBeforeWipeHook(failureKey) { error("合成任务尚未停止") }
+        assertTrue(await(background.async { runCatching { first.repository.profileDataWiper.wipeAllPersonalData() }.isFailure }))
+        restartOnSameStorage()
+        // 重新装配缺少该钩子时仍应保留待办。普通会话与提交许可必须拒绝本档案。
+        val restored = restoreWithoutShare()
+        val wiper = restored.repository.profileDataWiper
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertNull(sessions.currentSnapshot())
+        assertNull(await(background.async { sessions.withActiveSession(restored.profileId, restored.generation) { true } }))
+        assertNull(sessions.submitWhileCurrent(restored, {}, { error("不得提交") }))
+        assertEquals(1, inboxCount(restored))
+        assertTrue(hasCompletedOnboarding(restored))
+        assertEquals("当前档案清除未完成，已暂停同步", await(background.async {
+            restored.repository.syncOrchestrator.syncWithCampusCloud().exceptionOrNull()?.message
+        }))
+        wiper.registerBeforeWipeHook(failureKey) {}
+        var retry: Deferred<Boolean>? = null
+        withInboxPage(content = {
+            val state by wiper.wipeState.collectAsState()
+            HautCampusTheme {
+                if (!state.allowsAccess) ProfileWipeRecoveryScreen(state) { generation ->
+                    retry = background.async { wiper.retryPendingWipe(generation) }
+                }
+            }
+        }) { route ->
+            route.requireText(app.getString(R.string.cis_profile_wipe_pending), 10_000)
+            route.requireNoText(OLD_NOTICE)
+            assertTrue(route.clickText(app.getString(R.string.cis_shell_retry)))
+            assertTrue(await(checkNotNull(retry)))
+        }
+        assertSame(restored, sessions.currentSnapshot())
+        assertFalse(hasCompletedOnboarding(restored))
+        assertEquals(0, inboxCount(restored))
+        assertEquals(0, originalCount(restored))
+    }
+
+    @Test
     fun ordinaryInboxClosesOpenPreviewBeforeRoomWipeAndAfterFailedRestart() {
         val recorder = InboxSelectRecorder()
         val active = configuredOfflineSession(recorder)
@@ -473,15 +525,12 @@ class InboxShareColdStartTest {
         restartOnSameStorage()
         val restored = restoreWithoutShare()
         assertEquals(active.profileId, restored.profileId)
-        assertTrue(hasCompletedOnboarding(restored))
-        assertEquals(1, inboxCount(restored))
-        assertEquals(1, originalCount(restored))
+        // 故障已解除，真实 Application 在同一分区重启后应自动完成余项，仍需重新配置。
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, restored.repository.profileDataWiper.wipeState.value.phase)
+        assertFalse(hasCompletedOnboarding(restored))
+        assertEquals(0, inboxCount(restored))
+        assertEquals(0, originalCount(restored))
         withOrdinaryInbox({ restored }) { route ->
-            assertOrdinaryInboxClosed(route)
-            await(background.async { restored.repository.profileDataWiper.wipeAllPersonalData() })
-            assertFalse(hasCompletedOnboarding(restored))
-            assertEquals(0, inboxCount(restored))
-            assertEquals(0, originalCount(restored))
             assertOrdinaryInboxClosed(route)
             await(background.async { restored.repository.campusServicesRepository.completeOnboarding() })
             route.requireText("暂无待确认通知", 10_000)

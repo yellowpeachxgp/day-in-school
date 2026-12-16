@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.inbox.InboxActionJsonCodec
 import cn.edu.haut.campus.core.inbox.InboxIngestDecisions
 import cn.edu.haut.campus.core.inbox.InboxItemStatus
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
+import cn.edu.haut.campus.core.inbox.ProposalGeneration
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.inbox.Confidence
 import cn.edu.haut.campus.core.inbox.TextSpan
@@ -89,6 +90,22 @@ class RoomInboxStore(
     suspend fun insertProposal(entity: InboxProposalEntity) {
         require(entity.scopeMatches()) { "只能写入本 scope 的收件箱候选" }
         dao.insertProposalOrIgnore(entity)
+    }
+
+    /** 调用者持有事务。只允许撤销当前通知尚未确认的模型候选。 */
+    internal suspend fun withdrawModelProposal(itemId: String, proposalId: String, now: Instant): Boolean {
+        val item = getItem(itemId) ?: return false
+        val view = getProposal(proposalId) ?: return false
+        if (view.entity.inboxItemId != itemId || view.status != InboxProposalStatus.PENDING ||
+            view.action.generation != ProposalGeneration.MODEL_GENERATED
+        ) return false
+        if (dao.deleteProposalById(proposalId) != 1) return false
+        if (getProposals(itemId).isEmpty()) {
+            updateItemStatus(itemId, InboxItemStatus.PARSE_FAILED, item.parserError, now)
+        } else {
+            recomputeItemStatus(itemId, now)
+        }
+        return true
     }
 
     suspend fun deletePendingProposals(itemId: String) {

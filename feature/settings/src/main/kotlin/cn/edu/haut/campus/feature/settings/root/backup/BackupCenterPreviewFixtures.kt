@@ -17,6 +17,9 @@ import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
+import cn.edu.haut.campus.core.vault.RestoreRowDifference
+import cn.edu.haut.campus.core.vault.RestoreRowPreview
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
@@ -26,6 +29,22 @@ object BackupCenterPreviewFixtures {
     private val shaB = "b".repeat(64)
 
     val samplePreview = RestorePreviewSummary(
+        version = 1L,
+        rows = buildList {
+            add(RestoreRowPreview(BackupRowKey("courses", "t:8:course-1"), RestoreRowDifference.CONFLICT))
+            add(RestoreRowPreview(BackupRowKey("personal_events", "本机日程"), RestoreRowDifference.LOCAL_ONLY))
+            add(RestoreRowPreview(BackupRowKey("blob_store", "本机附件"), RestoreRowDifference.LOCAL_ONLY, 128L))
+            repeat(2) {
+                add(RestoreRowPreview(BackupRowKey("blob_store", "附件-$it"), RestoreRowDifference.NEW, null, 256L))
+            }
+            add(RestoreRowPreview(BackupRowKey("courses", "新课程"), RestoreRowDifference.NEW))
+            repeat(36) {
+                add(RestoreRowPreview(
+                    BackupRowKey("personal_events", "日程-$it"), RestoreRowDifference.SAME,
+                    generatedColumns = setOf("provenanceJson")
+                ))
+            }
+        },
         formatVersion = 1,
         schemaVersion = 12,
         entryCount = 42,
@@ -40,22 +59,9 @@ object BackupCenterPreviewFixtures {
             )
         ),
         tables = listOf(
-            BackupTableSummary(
-                table = "courses",
-                incomingRows = 8,
-                unchangedRows = 7,
-                newRows = 0,
-                conflictRows = 1,
-                removableRowsInReplace = 0
-            ),
-            BackupTableSummary(
-                table = "personal_events",
-                incomingRows = 4,
-                unchangedRows = 4,
-                newRows = 0,
-                conflictRows = 0,
-                removableRowsInReplace = 1
-            )
+            BackupTableSummary("courses", 2, 0, 1, 1, 0),
+            BackupTableSummary("personal_events", 36, 36, 0, 0, 1),
+            BackupTableSummary("blob_store", 2, 0, 2, 0, 1)
         )
     )
 
@@ -138,6 +144,10 @@ object BackupCenterPreviewFixtures {
         )
     )
 
+    val restoreReplace = restorePreview.copy(
+        restoreWizard = restorePreview.restoreWizard.copy(mode = RestoreMode.REPLACE)
+    )
+
     val matrixStates: Map<String, BackupCenterUiState> = linkedMapOf(
         "loading" to loading,
         "empty" to empty,
@@ -189,8 +199,17 @@ object BackupCenterPreviewFixtures {
         restoreWizard = RestoreWizardUiState(
             visible = true,
             fileLabel = "fixture-backup.disbackup",
-            resultMessage = "恢复完成：新增 3，更新 1，保留 36，移除 0",
+            resultMessage = "数据已提交，新增 3，更新 1，未变化 36，保留 2，移除 0",
         ),
+    )
+    val restoreRefreshFailed = restoreWizardCompleted.copy(
+        restoreRefresh = RestoreRefreshUiState(setOf(RestoreRefreshStep.SEARCH, RestoreRefreshStep.REMINDERS))
+    )
+    val restoreCommitUncertain = content.copy(
+        restoreRefresh = RestoreRefreshUiState(setOf(RestoreRefreshStep.SEARCH), commitUncertain = true)
+    )
+    val restoreRefreshing = restoreRefreshFailed.copy(
+        restoreRefresh = restoreRefreshFailed.restoreRefresh.copy(running = true)
     )
 }
 
@@ -201,9 +220,11 @@ internal object PreviewNoopBackupActions : BackupCenterUiAction {
     override fun openRestoreWizard() = Unit
     override fun closeRestoreWizard() = Unit
     override fun inspectBackup(source: Uri, passphrase: CharArray) = Unit
-    override fun setRestoreMode(mode: RestoreMode) = Unit
-    override fun setConflictResolution(key: BackupRowKey, resolution: BackupConflictResolution) = Unit
-    override fun restoreBackup() = Unit
+    override fun invalidateRestoreSource() = Unit
+    override fun setRestoreMode(version: Long, mode: RestoreMode) = Unit
+    override fun setConflictResolution(version: Long, key: BackupRowKey?, resolution: BackupConflictResolution) = Unit
+    override fun restoreBackup(confirmed: RestoreWizardUiState) = Unit
+    override fun retryRestoreRefresh() = Unit
     override fun openSyncConsent() = Unit
     override fun closeSyncConsent() = Unit
     override fun enableSyncWithNewKey(deviceLabel: String) = Unit
