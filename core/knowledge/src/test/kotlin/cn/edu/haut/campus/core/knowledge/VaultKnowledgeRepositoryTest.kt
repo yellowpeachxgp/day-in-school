@@ -121,6 +121,92 @@ class VaultKnowledgeRepositoryTest {
     }
 
     @Test
+    fun selectedPackageKeepsOnlyChosenDocumentsInTheSameWeekAndTerm() = runBlocking {
+        suspend fun save(title: String, owner: CourseAssociation) = repository.archiveMaterial(
+            ArchiveMaterialRequest(scope, owner, CourseMaterialKind.NOTE, title, null,
+                "$title.txt", "text/plain", title.toByteArray())
+        )
+        val chosen = save("矩阵", course)
+        save("行列式", course)
+        val other = save("矩阵", course.copy(termId = "next-term"))
+        assertTrue(runCatching { repository.prepareTermPackage(scope, course, setOf(chosen.id, other.id)) }.isFailure)
+        assertTrue(runCatching { repository.prepareTermPackage(scope, course, emptySet()) }.isFailure)
+        val plan = repository.prepareTermPackage(scope, course, setOf(chosen.id))
+        save("选址期间新增", course)
+        val output = ByteArrayOutputStream()
+        val result = plan.writeTo { output }
+        assertEquals(1, result.materialCount)
+        assertEquals(2, result.fileCount)
+        CoursePackageImport.read(ByteArrayInputStream(output.toByteArray()), scope, course).use { restored ->
+            assertEquals("矩阵", restored.documents.single().title)
+            assertEquals(course, restored.documents.single().course)
+        }
+    }
+
+    @Test
+    fun sameCourseAcrossTermsKeepsSeparateOriginalsAndMovesOnlySelectedWeeks() = runBlocking {
+        suspend fun save(inCourse: CourseAssociation) = repository.archiveMaterial(
+            ArchiveMaterialRequest(scope, inCourse, CourseMaterialKind.NOTE, "复习笔记", null,
+                "笔记.txt", "text/plain", "学期隔离".toByteArray())
+        )
+        val first = save(course)
+        val second = save(course.copy(termId = "next-term"))
+        assertTrue(first.id != second.id)
+        assertEquals(first, repository.getMaterial(scope, first.id))
+        assertEquals(2, repository.listMaterials(scope, course.courseId).size)
+        val exact = repository.searchWithinCourse(scope, "学期隔离", course.courseId, "next-term", limit = 1)
+        assertEquals(second.id, exact.single().materialId)
+        val output = ByteArrayOutputStream()
+        assertEquals(1, repository.exportTermPackage(scope, course, output).materialCount)
+        val destination = course.copy(courseId = "other-class", teachingWeek = 1)
+        val restored = CoursePackageImport.read(ByteArrayInputStream(output.toByteArray()), scope, destination)
+        val request = restored.documents.single()
+        try {
+            assertEquals(course, restored.sourceCourse)
+            assertEquals(destination.copy(teachingWeek = 7), request.course)
+            repository.archiveMaterial(request)
+            assertEquals(1, repository.searchMaterials(scope, "学期隔离", destination.courseId).size)
+        } finally {
+            restored.close()
+        }
+        assertTrue(request.contentBytes.all { it == 0.toByte() })
+        val invalid = runCatching {
+            CoursePackageImport.read(ByteArrayInputStream(output.toByteArray().copyOf(24)), scope, destination)
+        }
+        assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun selfTestUsesConfirmedSourceAndRetainsTheMistakeWhenCorrected() = runBlocking {
+        val note = repository.archiveMaterial(ArchiveMaterialRequest(
+            scope, course, CourseMaterialKind.NOTE, "先修关系", null, "关系.txt", "text/plain",
+            "矩阵是按行列排列的数表。\n\n特征值依赖矩阵。".toByteArray()
+        ))
+        val guide = CourseStudyGuide(repository, scope, course) { now }
+        assertTrue(CourseStudyGuide(repository, scope, course.copy(termId = "next")).points(null).isEmpty())
+        assertTrue(guide.points(6).isEmpty())
+        val point = guide.points(7).single { it.concept == "特征值" }
+        assertEquals("矩阵", point.prerequisite)
+        assertEquals("____依赖矩阵。", point.prompt)
+        assertEquals(2, point.line.lineIndex)
+        val wrong = guide.record(point, "行列式")
+        assertEquals(1, wrong.quiz?.mistakes)
+        assertTrue(runCatching { guide.record(point, "特征值") }.isFailure)
+        val current = guide.points(7).single { it.taskId == wrong.id }
+        val corrected = guide.record(current, "特征值")
+        assertEquals(2, corrected.quiz?.attempts)
+        assertEquals(1, corrected.quiz?.mistakes)
+        assertTrue(corrected.masteryPercent > wrong.masteryPercent)
+        val end = now.plusSeconds(7 * 86400L)
+        assertTrue(SpacedRepetitionPolicy.targetInstants(wrong, now, end).size >
+            SpacedRepetitionPolicy.targetInstants(corrected, now, end).size)
+        assertEquals(note.id, repository.listReviewTasks(scope, course.courseId).single().materialId)
+        repository.setExtractionConfirmed(scope, note.id, false)
+        assertTrue(guide.points(null).isEmpty())
+        assertTrue(runCatching { guide.record(current, "特征值") }.isFailure)
+    }
+
+    @Test
     fun pdfSearchHitKeepsZeroBasedPageAndBoundingBoxUntilUiProjection() = runBlocking {
         extractor.pdfLines = listOf(
             extractedLine(0, 2, "特征值与特征向量", 10f, 20f, 180f, 34f),
@@ -151,6 +237,19 @@ class VaultKnowledgeRepositoryTest {
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, hits[0].confirmationState)
 
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, confirmed.extraction?.confirmationState)
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+        suspend fun locate(page: Int = 2, id: String = course.courseId, term: String? = course.termId,
+                           revision: Long = confirmed.revision, excerpt: String = "矩阵") =
+            reader.readOriginal(material.id, page, id, term, revision, 1, excerpt) { _, lines, bytes ->
+                assertTrue(bytes.contentEquals(byteArrayOf(1, 2, 3, 4)))
+                lines.single { it.lineIndex == 1 }.text
+            }
+        assertEquals("矩阵可对角化的判定", locate())
+        assertNull(locate(page = 1))
+        assertNull(locate(id = "another-class"))
+        assertNull(locate(term = "another-term"))
+        assertNull(locate(revision = material.revision))
+        assertNull(locate(excerpt = "另一个段落"))
         assertEquals(2L, confirmed.revision)
         assertEquals(2, database.vaultDao().countEntityJournal())
         repository.setExtractionConfirmed(scope, material.id, confirmed = false)
@@ -245,6 +344,8 @@ class VaultKnowledgeRepositoryTest {
         journal.revert(history[0].changeId, Actor.USER)
 
         assertNull(repository.getMaterial(scope, material.id))
+        assertNull(KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+            .readOriginal(material.id, 0) { _, _, _ -> "已删除" })
         assertTrue(repository.searchMaterials(scope, "撤销搜索").isEmpty())
     }
 

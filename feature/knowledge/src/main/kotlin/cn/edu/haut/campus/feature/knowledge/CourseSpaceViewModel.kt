@@ -1,6 +1,12 @@
 package cn.edu.haut.campus.feature.knowledge
 
 import androidx.lifecycle.ViewModel
+import cn.edu.haut.campus.core.knowledge.ReviewBlockState
+import cn.edu.haut.campus.feature.knowledge.state.CourseBlockUi
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
 import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
 import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
@@ -40,9 +46,11 @@ class CourseSpaceViewModel(
     private val scope: SchoolAccountScope,
     private val courseId: String,
     courseName: String,
-    termLabel: String
+    termLabel: String,
+    private val termId: String? = null,
+    private val zone: ZoneId = java.time.ZoneOffset.UTC
 ) : ViewModel() {
-    private val repository = repositoryFactory()
+    internal val repository = repositoryFactory()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var refreshJob: Job? = null
     private var searchJob: Job? = null
@@ -72,7 +80,9 @@ class CourseSpaceViewModel(
         when (action) {
             is CourseSpaceUiAction.QueryChanged -> updateQuery(action.value)
             is CourseSpaceUiAction.WeekSelected -> selectWeek(action.week)
-            is CourseSpaceUiAction.MaterialOpened -> emit(CourseSpaceUiEffect.OpenMaterial(action.materialId))
+            is CourseSpaceUiAction.MaterialOpened -> emit(CourseSpaceUiEffect.OpenMaterial(action.materialId, action.pageIndex, action.lineIndex))
+            is CourseSpaceUiAction.Complete -> emit(CourseSpaceUiEffect.Complete(action.taskId, action.blockId))
+            is CourseSpaceUiAction.Reschedule -> emit(CourseSpaceUiEffect.Reschedule(action.taskId))
             CourseSpaceUiAction.ExportClicked -> emit(CourseSpaceUiEffect.ExportCoursePackage(courseId))
             CourseSpaceUiAction.RetryClicked -> refresh()
             CourseSpaceUiAction.PermissionRequested -> emit(CourseSpaceUiEffect.RequestFilePermission)
@@ -80,21 +90,26 @@ class CourseSpaceViewModel(
         }
     }
 
-    private fun refresh() {
+    internal fun refresh() {
+        searchJob?.cancel()
         refreshJob?.cancel()
         refreshJob = coroutineScope.launch {
             _uiState.update { it.copy(status = CourseSpaceStatus.LOADING, errorMessage = null, notice = null) }
             try {
-                loadedMaterials = repository.listMaterials(scope = scope, courseId = courseId)
-                loadedReviewTasks = repository.listReviewTasks(scope = scope, courseId = courseId)
+                val materials = repository.listMaterials(scope, courseId).filter { it.course.termId == termId }
+                val tasks = repository.listReviewTasks(scope, courseId).filter { it.course.termId == termId }
+                currentCoroutineContext().ensureActive()
+                loadedMaterials = materials
+                loadedReviewTasks = tasks
                 applyLoadedState()
+                _uiState.value.query.takeIf { it.isNotBlank() }?.let(::updateQuery)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
                 _uiState.update {
                     it.copy(
                         status = CourseSpaceStatus.ERROR_RETRYABLE,
-                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "课程资料加载失败"
+                        errorMessage = "课程资料加载失败，请重试。"
                     )
                 }
             }
@@ -111,44 +126,52 @@ class CourseSpaceViewModel(
     private fun applyLoadedState() {
         val selectedWeek = _uiState.value.selectedWeek
         val visibleMaterials = loadedMaterials.filter { selectedWeek == null || it.course.teachingWeek == selectedWeek }
-        val status = if (loadedMaterials.isEmpty()) CourseSpaceStatus.EMPTY else CourseSpaceStatus.CONTENT
+        val status = if (loadedMaterials.isEmpty() && loadedReviewTasks.isEmpty()) CourseSpaceStatus.EMPTY else CourseSpaceStatus.CONTENT
         _uiState.update {
             it.copy(
                 status = status,
-                availableWeeks = loadedMaterials.map { material -> material.course.teachingWeek }.distinct().sorted(),
+                availableWeeks = (loadedMaterials.map { row -> row.course.teachingWeek } +
+                    loadedReviewTasks.map { row -> row.course.teachingWeek }).distinct().sorted(),
+                exportEnabled = loadedMaterials.isNotEmpty(),
                 materials = visibleMaterials.map(::toMaterialCard),
                 deadlines = visibleMaterials.mapNotNull(::toDeadlineCard),
-                reviewTasks = loadedReviewTasks.map(::toReviewTaskCard),
+                reviewTasks = loadedReviewTasks.filter { row ->
+                    selectedWeek == null || row.course.teachingWeek == selectedWeek
+                }.map(::toReviewTaskCard),
                 errorMessage = null
             )
         }
     }
 
     private fun updateQuery(value: String) {
-        _uiState.update { it.copy(query = value) }
+        _uiState.update { it.copy(query = value, searchHits = emptyList()) }
         searchJob?.cancel()
         if (value.isBlank()) {
             _uiState.update { it.copy(searchHits = emptyList()) }
             return
         }
+        val week = _uiState.value.selectedWeek
         searchJob = coroutineScope.launch {
             try {
-                val hits = repository.searchMaterials(
+                val hits = repository.searchWithinCourse(
+                    termId = termId,
                     scope = scope,
                     text = value,
                     courseId = courseId,
-                    teachingWeek = _uiState.value.selectedWeek,
+                    teachingWeek = week,
                     limit = 20
                 )
                 _uiState.update {
-                    if (it.query == value) it.copy(searchHits = hits.map(::toSearchHitCard), notice = null) else it
+                    if (it.query == value && it.selectedWeek == week) it.copy(
+                        searchHits = hits.filter { hit -> hit.course.termId == termId }.map(::toSearchHitCard), notice = null
+                    ) else it
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
                 _uiState.update {
-                    if (it.query == value) {
-                        it.copy(notice = error.message?.takeIf(String::isNotBlank) ?: "搜索暂时不可用")
+                    if (it.query == value && it.selectedWeek == week) {
+                        it.copy(notice = "搜索暂时不可用")
                     } else {
                         it
                     }
@@ -177,7 +200,7 @@ class CourseSpaceViewModel(
                 else -> "抽取待确认"
             },
             extractionNeedsConfirmation = extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED,
-            updatedLabel = material.updatedAt.toString().replace('T', ' ').take(16)
+            updatedLabel = material.updatedAt.atZone(zone).toLocalDateTime().toString().replace('T', ' ').take(16)
         )
     }
 
@@ -199,8 +222,26 @@ class CourseSpaceViewModel(
             ReviewTaskState.DONE -> "已完成"
             ReviewTaskState.ARCHIVED -> "已归档"
         },
-        dueLabel = task.dueAt?.toString()?.replace('T', ' ')?.take(16) ?: "未设截止",
-        estimatedLabel = task.estimatedMinutes?.let { "约 " + it + " 分钟" } ?: "未估时"
+        dueLabel = task.dueAt?.atZone(zone)?.toLocalDateTime()?.toString()?.replace('T', ' ')?.take(16) ?: "未设截止",
+        estimatedLabel = task.estimatedMinutes?.let { "约 " + it + " 分钟" } ?: "未估时",
+        pending = task.state == ReviewTaskState.TODO,
+        mastery = task.masteryPercent,
+        materialId = task.materialId,
+        detail = task.quiz?.let {
+            "自测 ${it.attempts} 次 · 答错 ${it.mistakes} 次 · " + if (it.lastCorrect) "上次答对" else "待巩固"
+        } ?: task.note,
+        pageIndex = task.quiz?.pageIndex,
+        lineIndex = task.quiz?.lineIndex,
+        blocks = task.schedule?.blocks.orEmpty().map { block ->
+            val state = when (block.state) {
+                ReviewBlockState.DONE -> "已完成"
+                ReviewBlockState.MISSED -> "漏做"
+                ReviewBlockState.PLANNED -> if (block.end <= Instant.now()) "已过时，可重排" else "待复习"
+            }
+            val start = block.start.atZone(zone).toLocalDateTime().toString().replace('T', ' ').take(16)
+            val end = block.end.atZone(zone).toLocalTime().toString().take(5)
+            CourseBlockUi(block.id, "$start 至 $end · $state", block.state != ReviewBlockState.DONE)
+        }
     )
 
     private fun toSearchHitCard(hit: KnowledgeSearchHit): CourseSearchHitUi {
@@ -215,7 +256,8 @@ class CourseSpaceViewModel(
                 pageIndex != null -> "第 " + (pageIndex + 1) + " 页"
                 else -> "资料信息"
             },
-            needsConfirmation = hit.confirmationState == ExtractionConfirmationState.UNCONFIRMED
+            needsConfirmation = hit.confirmationState == ExtractionConfirmationState.UNCONFIRMED,
+            pageIndex = pageIndex, lineIndex = hit.lineIndex
         )
     }
 

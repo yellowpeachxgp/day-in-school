@@ -21,6 +21,8 @@ import kotlinx.coroutines.runInterruptible
 
 private val materialKinds = mapOf(
     "application/pdf" to CourseMaterialKind.PDF,
+    "application/vnd.ms-powerpoint" to CourseMaterialKind.SLIDES,
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation" to CourseMaterialKind.SLIDES,
     "image/jpeg" to CourseMaterialKind.PHOTO,
     "image/png" to CourseMaterialKind.PHOTO,
     "image/webp" to CourseMaterialKind.PHOTO,
@@ -127,6 +129,13 @@ private fun InputStream.readCourseMaterialBytes(permit: CourseMaterialImportPerm
             buffer.fill(0)
         }
     }
+
+internal fun validatePackageDocument(request: ArchiveMaterialRequest, maxPixels: Long) {
+    val kind = requireNotNull(materialKinds[request.mimeType])
+    require(request.kind == kind || request.kind == CourseMaterialKind.SLIDES ||
+        (request.kind == CourseMaterialKind.ASSIGNMENT && kind == CourseMaterialKind.NOTE))
+    validateCourseMaterialBytes(kind, request.contentBytes, maxPixels)
+}
 
 private fun validateCourseMaterialBytes(kind: CourseMaterialKind, bytes: ByteArray, maxPhotoPixels: Long) {
     when (kind) {

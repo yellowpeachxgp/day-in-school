@@ -206,6 +206,36 @@ class TimelineReviewSchedulerTest {
     }
 
     @Test
+    fun coursePlanChoosesExactExamRetainsHistoryAndReloadsAfterRestart() = runBlocking {
+        val early = timedEvent("exam:early", TimelineKind.EXAM, course.courseName, now.plusSeconds(3600),
+            now.plusSeconds(7200), EntityType.EXAM, "early")
+        val selected = timedEvent("exam:later", TimelineKind.EXAM, course.courseName, now.plus(Duration.ofDays(6)),
+            now.plus(Duration.ofDays(6)).plusSeconds(3600), EntityType.EXAM, "later")
+        val timeline = DatabaseBackedTimelineService(listOf(early, selected))
+        fun plan(owner: CourseAssociation) = CourseReviewPlan(repository, scope, owner, zone, timeline) { now }
+        val study = plan(course)
+        val manual = study.add("手动复习", 7, 30, null, now.plusSeconds(7200))
+        val untouched = plan(course.copy(termId = "other")).add("另一学期", 7, 30, null)
+        val from = java.time.LocalTime.of(8, 0)
+        val until = java.time.LocalTime.of(22, 0)
+        val rejected = study.scheduleWeek(from, from.plusMinutes(1), "later")
+        assertEquals(ReviewScheduleResultStatus.INFEASIBLE, rejected.status)
+        assertEquals(manual.schedule, repository.listReviewTasks(scope).single { it.id == manual.id }.schedule)
+        now = manual.schedule!!.blocks.single().end.plusSeconds(60)
+        val result = study.scheduleWeek(from, until, "later")
+        assertEquals(selected.start, result.scheduledTasks.single().schedule!!.deadlineAt)
+        assertTrue(result.placements.all { it.end <= selected.start && it.taskId == manual.id })
+        assertTrue(result.scheduledTasks.single().schedule!!.blocks.any { it.state == ReviewBlockState.MISSED })
+        study.complete(manual.id, result.placements.first().blockId, 85)
+        repository.close()
+        repository = KnowledgeRuntimeFactory.create(database, scope, UnusedTextExtractPort, clock = { now })
+        val saved = repository.listReviewTasks(scope)
+        assertEquals(untouched, saved.single { it.id == untouched.id })
+        assertEquals(85, saved.single { it.id == manual.id }.masteryPercent)
+        assertEquals(ReviewTaskState.DONE, plan(course).complete(manual.id, null, 90).state)
+    }
+
+    @Test
     fun expiredPlannedBlockBecomesMissedAndReplacementKeepsTaskAndHistory() = runBlocking {
         insertTask(id = "review-linear", masteryPercent = 20, estimatedMinutes = 120, dueAt = null)
         val scheduler = schedulerWith(staticEvents = emptyList())

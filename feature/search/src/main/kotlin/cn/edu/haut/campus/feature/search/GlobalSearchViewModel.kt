@@ -323,14 +323,18 @@ class GlobalSearchViewModel(
 
     private fun locate(hit: GlobalSearchHitUi) {
         when (hit.destination) {
-            SearchHitDestination.TIMETABLE -> emit(GlobalSearchUiEffect.NavigateToTimetable(hit.ref.id, hit.searchGeneration))
+            SearchHitDestination.TIMETABLE -> emit(GlobalSearchUiEffect.NavigateToTimetable(
+                hit.ref.id, hit.searchGeneration, hit.termLabel, hit.ref.type == EntityType.COURSE
+            ))
             SearchHitDestination.GRADES -> emit(GlobalSearchUiEffect.NavigateToGrades(hit.searchGeneration))
             SearchHitDestination.TODAY -> emit(GlobalSearchUiEffect.NavigateToToday(hit.searchGeneration))
             SearchHitDestination.KNOWLEDGE -> {
                 if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE && hit.pageIndex == null) {
                     mutableState.update { it.copy(notice = hit.navigationHint) }
                 } else if (knowledgeNavigationAvailable) {
-                    emit(GlobalSearchUiEffect.NavigateToKnowledge(knowledgeMaterialId(hit), hit.pageIndex, hit.searchGeneration))
+                    emit(GlobalSearchUiEffect.NavigateToKnowledge(
+                        knowledgeMaterialId(hit), hit.pageIndex, hit.searchGeneration, hit.termLabel, hit.materialCourseId
+                    ))
                 } else {
                     mutableState.update {
                         it.copy(notice = "暂时无法从搜索结果打开资料，请按资料名称和页码查找原文。")
@@ -560,6 +564,7 @@ class GlobalSearchViewModel(
                 else -> "跳转后可按返回键回到搜索"
             },
             pageIndex = pageIndex,
+            materialCourseId = document.facets["courseId"].takeIf { destination == SearchHitDestination.KNOWLEDGE },
             searchGeneration = generation,
         )
     }

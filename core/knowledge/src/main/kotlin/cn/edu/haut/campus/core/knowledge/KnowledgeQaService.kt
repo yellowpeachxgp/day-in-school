@@ -43,13 +43,13 @@ class KnowledgeQaService(
         )
     }
 
-    /** 课程筛选只按稳定 courseId 去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
+    /** 课程筛选按稳定 courseId 和学期去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
     suspend fun listCourses(scope: SchoolAccountScope): List<CourseAssociation> = catalog(scope).courses
 
     suspend fun catalog(scope: SchoolAccountScope): KnowledgeQaCatalog {
         val materials = repository.listMaterials(scope).filter { it.scope == scope }
         return KnowledgeQaCatalog(
-            courses = materials.map { it.course }.distinctBy { it.courseId }
+            courses = materials.map { it.course }.distinctBy { it.courseId to it.termId }
                 .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId }),
             pendingExtractions = materials.filter { it.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED }
         )
@@ -143,13 +143,12 @@ class KnowledgeQaService(
         if (terms.isEmpty()) return emptyList()
         val candidates = linkedMapOf<EvidenceKey, EvidenceCandidate>()
         terms.take(MAX_TERM_QUERIES).forEachIndexed { termIndex, term ->
-            val hits = repository.searchMaterials(
-                scope = request.scope,
-                text = term,
-                courseId = request.courseId,
-                teachingWeek = request.teachingWeek,
-                limit = SEARCH_LIMIT_PER_TERM
-            )
+            val hits = if (request.exactTerm) {
+                repository.searchWithinCourse(request.scope, term, requireNotNull(request.courseId), request.termId,
+                    request.teachingWeek, SEARCH_LIMIT_PER_TERM)
+            } else {
+                repository.searchMaterials(request.scope, term, request.courseId, request.teachingWeek, SEARCH_LIMIT_PER_TERM)
+            }
             hits.forEach { hit ->
                 val pageIndex = hit.pageIndex ?: return@forEach
                 val key = EvidenceKey(hit.materialId, pageIndex)
@@ -180,6 +179,7 @@ class KnowledgeQaService(
                 ?: return@mapIndexedNotNull null
             if (material.scope != request.scope ||
                 (request.courseId != null && material.course.courseId != request.courseId) ||
+                (request.exactTerm && request.termId != material.course.termId) ||
                 material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
             ) return@mapIndexedNotNull null
             val lines = repository.readExtractionLines(
@@ -210,7 +210,8 @@ class KnowledgeQaService(
                     bounds = anchorLine?.bounds,
                     coordinateSpace = anchorLine?.coordinateSpace,
                     confirmationState = material.extraction?.confirmationState,
-                    retrievalTerms = candidate.terms.toList()
+                    retrievalTerms = candidate.terms.toList(),
+                    materialRevision = material.revision
                 )
             }
         }

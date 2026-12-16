@@ -19,7 +19,9 @@ data class ReviewScheduleRequest(
     val taskIds: Set<String> = emptySet(),
     val maxTasks: Int = 20,
     val maxCandidatesPerTask: Int = 12,
-    val solverBudget: Duration = Duration.ofSeconds(2)
+    val solverBudget: Duration = Duration.ofSeconds(2),
+    /** 非空时只使用用户选定的考试，空集合表示只避开考试占用。 */
+    val examIds: Set<String>? = null
 ) {
     init {
         require(courseId == null || courseId.isNotBlank()) { "courseId 不能为空白" }
