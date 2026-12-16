@@ -92,6 +92,8 @@ SOFTWARE.
 
 ---
 
+界面光学效果参考 [Glass-HQ/liquid-glass](https://github.com/Glass-HQ/liquid-glass) 的折射与高光设计，详见 [LiquidGlassOptics.kt](core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/LiquidGlassOptics.kt)。网络请求使用 [OkHttp](https://github.com/square/okhttp)。[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi) 和 [JSON-java](https://github.com/stleary/JSON-java) 用于测试。表中的 [Coil](https://github.com/coil-kt/coil) 与 [Jsoup](https://github.com/jhy/jsoup) 是历史可选组件，当前依赖清单未直接引用。
+
 ## 4. 外部公开协议与资料参考说明（非代码复制声明）
 
 1. **教务系统接口与字段事实（`yusixian/AISchedule_myparser`、`openschoolcn/zfn_api`）**：
