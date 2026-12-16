@@ -8,7 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.packages.v2.ExtensionPublisherInfo
+import cn.edu.haut.campus.feature.settings.plugin.revocationSummary
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
+import cn.edu.haut.campus.feature.settings.plugin.state.PluginReviewUi
+import cn.edu.haut.campus.feature.settings.plugin.state.PublisherDirectoryUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginPermissionDiff
 import cn.edu.haut.campus.feature.settings.plugin.ui.PluginManagementScreen
@@ -84,6 +88,23 @@ object PluginManagementPreviewFixtures {
     val offline = content.copy(matrix = SettingsUiMatrix.Offline)
     val unsupported = PluginManagementUiState(matrix = SettingsUiMatrix.Unsupported)
 
+    private val samplePublisher = ExtensionPublisherInfo(
+        "fixture-independent", "fixture-school", "fixture-issuer", 2, "0123456789abcdef".repeat(4),
+        listOf(enabledPlugin.pluginId), false
+    )
+    private val directory = PublisherDirectoryUi(listOf(enabledPlugin.publisherId), true, listOf(samplePublisher))
+    val publisherStates = listOf(
+        empty.copy(directory = directory.copy(configured = false, publishers = emptyList())),
+        empty.copy(directory = directory.copy(publishers = emptyList())),
+        empty.copy(directory = directory, importing = true),
+        empty.copy(directory = directory, review = PluginReviewUi(
+            "审核发布者更新", listOf("原目录第 1 版", "新目录第 2 版", "请核对限定插件和公钥指纹。"), "确认接入"
+        )),
+        content.copy(directory = directory, review = samplePublisher.revocationSummary()),
+        empty.copy(directory = directory.copy(publishers = listOf(samplePublisher.copy(revoked = true)))),
+        empty.copy(directory = directory.copy(publishers = emptyList(), unreadable = true))
+    )
+
     val states11: Map<String, PluginManagementUiState> = linkedMapOf(
         "Loading" to loading,
         "Empty" to empty,
@@ -121,6 +142,18 @@ object PluginManagementPreviewFixtures {
         plugins = listOf(unverifiedErrorPlugin, disabledPlugin),
         feedback = "插件包已验证，请复核升级权限"
     )
+}
+
+@Preview(name = "发布者撤销审核", showBackground = true)
+@Composable
+private fun PluginPublisherReviewPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        PluginManagementScreen(
+            state = PluginManagementPreviewFixtures.publisherStates.first { it.review?.confirmLabel == "确认撤销" },
+            onAction = {},
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(SpacingTokens.Xl)
+        )
+    }
 }
 
 @Preview(name = "Plugin Management Light", showBackground = true)

@@ -33,6 +33,20 @@ class PluginManagementScreenTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun 宿主缺少签发根时显示原因且保留内置包入口() {
+        val state = PluginManagementPreviewFixtures.publisherStates.single { it.directory?.configured == false }
+        composeRule.setContent {
+            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                PluginManagementScreen(state = state, onAction = {})
+            }
+        }
+        composeRule.onNodeWithTag("publisher-directory").performScrollTo().performClick()
+        composeRule.onNodeWithText("当前宿主未配置", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("publisher-import").assertDoesNotExist()
+        composeRule.onNodeWithText("导入签名插件包").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
     fun publisherPermissionsAndUpgradeDiffAreVisible() {
         composeRule.setContent {
             Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
