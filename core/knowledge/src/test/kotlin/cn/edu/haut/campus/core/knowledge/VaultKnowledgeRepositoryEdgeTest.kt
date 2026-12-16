@@ -529,10 +529,24 @@ class VaultKnowledgeRepositoryEdgeTest {
         assertEquals(setOf("2", "4"), pageHits.hits.map { it.document.facets["pageIndex"] }.toSet())
         for (hit in pageHits.hits) {
             assertEquals(EntityType.COURSE_MATERIAL_PAGE, hit.document.type)
+            assertEquals("2", hit.document.facets["materialRevision"])
+            assertEquals("0", hit.document.facets["partIndex"])
             assertEquals(setOf(SearchHitChannel.BODY), hit.matchedChannels)
             assertTrue(hit.document.body.contains("对角化"))
         }
-        assertEquals(setOf(2, 4), repository.searchMaterials(scope, "对角化").map { it.pageIndex }.toSet())
+        val hits = repository.searchMaterials(scope, "对角化")
+        assertEquals(setOf(2, 4), hits.map { it.pageIndex }.toSet())
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+        for (hit in hits) {
+            val row = reader.readOriginal(
+                hit.materialId, requireNotNull(hit.pageIndex), hit.course.courseId, hit.course.termId,
+                hit.materialRevision, hit.lineIndex
+            ) { _, lines, _ ->
+                lines[locateKnowledgePassages(lines, "对角化", hit.partIndex, hit.lineIndex).single().firstRow]
+            }
+            assertEquals(hit.pageIndex, requireNotNull(row).pageIndex)
+            assertEquals(hit.lineIndex, row.lineIndex)
+        }
     }
 
     @Test

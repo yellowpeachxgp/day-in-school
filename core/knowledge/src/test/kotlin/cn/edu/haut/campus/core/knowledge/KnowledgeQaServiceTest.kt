@@ -150,6 +150,23 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
+    fun answerWithoutAnActualVerifiedCitationCannotClaimLocalEvidence() = runBlocking {
+        val service = KnowledgeQaService(repository, FakeAiProvider(), clock = { now }, closeRepositoryOnClose = false)
+        archiveNote()
+        val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+        assertTrue(preparation.hasConfirmedEvidence)
+        val answer = service.parseModelAnswer(
+            question = preparation.question,
+            responseText = """{"segments":[{"text":"自行解释","citations":[]}],"insufficient_evidence":false}""",
+            evidence = preparation.evidence,
+            usage = null
+        )
+        assertTrue(answer.insufficientEvidence)
+        assertTrue(answer.segments.single().citationIds.isEmpty())
+        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
+    }
+
+    @Test
     fun extractionLineReadbackIsPagedAndKeepsZeroBasedLocation() = runBlocking {
         val material = archiveNote()
 

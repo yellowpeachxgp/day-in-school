@@ -260,7 +260,7 @@ class GlobalSearchViewModel(
                         degraded -> GlobalSearchStatus.PARTIAL
                         else -> GlobalSearchStatus.CONTENT
                     },
-                    results = merged,
+                    results = distinguishCourses(merged),
                     totalCount = page.totalCount,
                     nextOffset = page.nextOffset,
                     searching = false,
@@ -290,6 +290,19 @@ class GlobalSearchViewModel(
                     errorMessage = "搜索失败：" + errorDescription(error, it.hideGradeScores),
                 )
             }
+        }
+    }
+
+    /** 合并分页后再区分同名教学班。显示提示不参与定位，跳转只使用原始标识与学期。 */
+    private fun distinguishCourses(hits: List<GlobalSearchHitUi>): List<GlobalSearchHitUi> {
+        val names = hits.filter { it.ref.type == EntityType.COURSE }.groupingBy { it.title }.eachCount()
+        if (names.values.none { it > 1 }) return hits
+        val occurrences = mutableMapOf<String, Int>()
+        return hits.map { hit ->
+            if (hit.ref.type != EntityType.COURSE || names.getValue(hit.title) == 1) return@map hit
+            val ordinal = (occurrences[hit.title] ?: 0) + 1
+            occurrences[hit.title] = ordinal
+            hit.copy(locationLabel = "同名课程 $ordinal · 课程标识 " + hit.ref.id.takeLast(8))
         }
     }
 
@@ -329,11 +342,17 @@ class GlobalSearchViewModel(
             SearchHitDestination.GRADES -> emit(GlobalSearchUiEffect.NavigateToGrades(hit.searchGeneration))
             SearchHitDestination.TODAY -> emit(GlobalSearchUiEffect.NavigateToToday(hit.searchGeneration))
             SearchHitDestination.KNOWLEDGE -> {
-                if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE && hit.pageIndex == null) {
+                if (!hit.canNavigate && knowledgeNavigationAvailable) {
                     mutableState.update { it.copy(notice = hit.navigationHint) }
                 } else if (knowledgeNavigationAvailable) {
                     emit(GlobalSearchUiEffect.NavigateToKnowledge(
-                        knowledgeMaterialId(hit), hit.pageIndex, hit.searchGeneration, hit.termLabel, hit.materialCourseId
+                        materialId = knowledgeMaterialId(hit),
+                        pageIndex = hit.pageIndex,
+                        searchGeneration = hit.searchGeneration,
+                        termId = hit.termLabel,
+                        courseId = hit.materialCourseId,
+                        materialRevision = hit.materialRevision,
+                        partIndex = hit.partIndex
                     ))
                 } else {
                     mutableState.update {
@@ -512,10 +531,25 @@ class GlobalSearchViewModel(
     private fun SearchHit.toUi(hideGradeScores: Boolean, generation: Long): GlobalSearchHitUi {
         val document = document
         val hasBodyEvidence = channel == SearchHitChannel.BODY || SearchHitChannel.BODY in matchedChannels
-        val pageIndex = document.facets["pageIndex"]?.toIntOrNull()
-            ?.takeIf { document.type == EntityType.COURSE_MATERIAL_PAGE && hasBodyEvidence && it >= 0 }
         val destination = destinationFor(document.type)
-        val hasValidPageLocation = document.type != EntityType.COURSE_MATERIAL_PAGE || pageIndex != null
+        val material = destination == SearchHitDestination.KNOWLEDGE
+        val page = document.type == EntityType.COURSE_MATERIAL_PAGE
+        val parentId = if (page) document.ref.id.substringBeforeLast("/page-") else document.ref.id
+        val facets = document.facets
+        val revision = facets["materialRevision"]?.toLongOrNull()?.takeIf { it > 0 }
+        val part = facets["partIndex"]?.toIntOrNull()?.takeIf { it >= 0 }
+        val pageIndex = facets["pageIndex"]?.toIntOrNull()?.takeIf { index ->
+            if (!page || !hasBodyEvidence || index < 0) return@takeIf false
+            val suffix = document.ref.id.substringAfterLast("/page-")
+            val encodedPart = suffix.substringAfter("-part-", "").toIntOrNull() ?: return@takeIf false
+            encodedPart >= 0 && suffix == "$index-part-$encodedPart" &&
+                ("partIndex" !in facets || part == encodedPart)
+        }
+        val hasValidMaterial = !material || (parentId.isNotBlank() &&
+            ("materialId" !in facets || facets["materialId"] == parentId) &&
+            ("materialRevision" !in facets || revision != null) &&
+            ("courseId" !in facets || !facets["courseId"].isNullOrBlank()))
+        val hasValidPageLocation = hasValidMaterial && (!page || pageIndex != null)
         val canNavigate = when (destination) {
             SearchHitDestination.TIMETABLE,
             SearchHitDestination.GRADES,
@@ -556,6 +590,8 @@ class GlobalSearchViewModel(
             destination = destination,
             canNavigate = canNavigate,
             navigationHint = when {
+                maskedGrade -> "已按隐私设置隐藏分数，可前往学业查看记录。"
+                !hasValidMaterial -> "资料归属或版本无法核对，请重新检索。"
                 destination == SearchHitDestination.KNOWLEDGE && !hasValidPageLocation ->
                     "缺少有效页码，可查看资料历史"
                 destination == SearchHitDestination.KNOWLEDGE && !knowledgeNavigationAvailable ->
@@ -564,7 +600,9 @@ class GlobalSearchViewModel(
                 else -> "跳转后可按返回键回到搜索"
             },
             pageIndex = pageIndex,
-            materialCourseId = document.facets["courseId"].takeIf { destination == SearchHitDestination.KNOWLEDGE },
+            materialCourseId = facets["courseId"].takeIf { material },
+            materialRevision = revision.takeIf { material && hasValidPageLocation },
+            partIndex = part.takeIf { page && hasValidPageLocation },
             searchGeneration = generation,
         )
     }
@@ -692,7 +730,7 @@ class GlobalSearchViewModel(
 
     private fun knowledgeMaterialId(hit: GlobalSearchHitUi): String =
         if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE) {
-            hit.ref.id.substringBefore("/page-", hit.ref.id)
+            hit.ref.id.substringBeforeLast("/page-", hit.ref.id)
         } else {
             hit.ref.id
         }

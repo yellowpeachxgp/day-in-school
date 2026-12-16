@@ -6,27 +6,9 @@
 
 已有问答路由提供「课程空间 · 资料与复习」。不配置 AI 时也能使用。未选课时列出当前档案课表、历史归档和本地课程。无课表可新建本地课程，首次保存资料或任务后可从列表重开。问答选择教学班后可直接进入该课。
 
-课表接线由宿主维护者完成。给单次课和学期规则的详情操作加「课程空间」。单次课传 `editingOccurrence.occurrence.courseId` 与 `editingOccurrence.ownerTermId`，学期规则传 `editingMasterRule.courseId` 与 `editingMasterRule.termId`。宿主保留原详情和查看周次，按当前会话调用以下入口。返回时恢复详情，切档销毁旧目标。不要用课程名称、单次课 ID 或规则 ID 替代课程 ID。
+正式宿主 `MainActivity` 向课表详情提供 `CourseSpaceRoute`。单次课使用 `occurrence.courseId` 与 `ownerTermId`，总课表规则使用 `courseId` 与 `termId`。课程空间在详情上层打开，返回保留查看周次和未提交的编辑。写入进行中禁止重复进入。无宿主插槽的旧课表调用不显示该按钮。
 
-```kotlin
-CourseSpaceRoute(activeSession, courseId, termId, onBack = closeStudy)
-```
-
-全局搜索接线也由宿主维护者完成。在现有 `GlobalSearchRoute` 调用中传入下列两个具名参数，保留 `hideGradeScores` 和原回调。保持旧的 `onNavigateToKnowledge` 为空，否则优先走该回调。两个目标都由搜索页面持有，点击返回保留查询和筛选，不需要新建搜索会话。
-
-```kotlin
-courseSpace = { id, term, back ->
-    CourseSpaceRoute(activeSession, id, term, onBack = back)
-},
-original = { hit, query, back ->
-    CourseOriginalRoute(
-        activeSession, hit.materialId, hit.pageIndex,
-        courseId = hit.courseId, termId = hit.termId, searchText = query, onBack = back
-    )
-}
-```
-
-两个入口位于 `cn.edu.haut.campus.feature.knowledge`。未接入插槽时，搜索仍沿用课表跳转和原来的资料页预览。问答引用、发送预览、课程空间搜索和自测已直接调用原件查看器。
+全局搜索的 `courseSpace` 插槽按课程与学期打开课程空间，单次课和规则仍走课表。资料命中由 `original` 插槽将当前档案、资料标识、页码、课程、学期和原查询交给 `CourseOriginalRoute`。返回时搜索保留查询、筛选与滚动位置。问答引用、发送预览、课程空间搜索和自测共用同一原件查看器。
 
 ## 数据边界和逐项验收
 
@@ -44,4 +26,4 @@ original = { hit, query, back ->
 - `:core:knowledge` 核对归档、撤销、来源、迁入、错题、自测间隔、同名考试、无解保护、漏做与仓库重开。
 - `:feature:knowledge` 核对关闭 AI 的正式入口、系统文件选择、原件页行、账户撤权、交互语义及截图差异。重点复核课程空间、原文徽标、大字体和深色主题。
 - `:feature:search` 核对课程与学期标识、有效页码、失效搜索代际、成绩遮盖和返回筛选。
-- 宿主接线后联验 `:app` 和 `:feature:timetable` 的单次课、课程规则详情、全局搜索返回和同代会话重开。现场门禁与设备结果由主线程记录。
+- `:app` 的 `CourseSpaceAppNavigationTest` 启动真实 `MainActivity`，使用本机合成档案覆盖单次课和规则详情、未保存编辑、同名班级与学期、成绩遮盖、搜索回跳和切档。联验 `:feature:timetable` 及上述模块，现场门禁与设备结果由主线程记录。

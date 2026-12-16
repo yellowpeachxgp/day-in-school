@@ -329,7 +329,7 @@ class GlobalSearchViewModelTest {
     @Test
     fun onlyValidPageWithBodyEvidenceEnablesKnowledgeJump() = runTest {
         val pageHits = listOf(null, "-1", "2", "2").mapIndexed { index, pageIndex ->
-            val hit = courseHit("material-1/page-$index-part-0", EntityType.COURSE_MATERIAL_PAGE)
+            val hit = courseHit("material-1/page-2-part-$index", EntityType.COURSE_MATERIAL_PAGE)
             hit.copy(
                 document = hit.document.copy(
                     facets = mapOf("materialId" to "material-1", "courseId" to "class-b") +
@@ -367,6 +367,83 @@ class GlobalSearchViewModelTest {
         runCurrent()
         assertTrue(effect.isCompleted)
         assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2, located.searchGeneration, located.termLabel, "class-b"), effect.await())
+    }
+
+    @Test
+    fun materialLocationComesFromTheDisplayedVersionAndPartAndPreservesAllFilters() = runTest {
+        val page = courseHit("folder/page-notes/page-4-part-2", EntityType.COURSE_MATERIAL_PAGE)
+        val hit = page.copy(
+            document = page.document.copy(facets = mapOf(
+                "materialId" to "folder/page-notes", "courseId" to "class-b",
+                "materialRevision" to "7", "pageIndex" to "4", "partIndex" to "2"
+            )),
+            channel = SearchHitChannel.BODY
+        )
+        val inputs = GlobalSearchInputs("线性 变换", SearchTypeFilter.MATERIAL, "2025-2026-1", SearchTimeFilter.LAST_30_DAYS)
+        val model = newViewModel(FakeCampusSearch(listOf(hit)), FakeChangeJournal(), inputs = inputs)
+        advanceUntilIdle()
+        val row = model.uiState.value.results.single()
+        val effect = backgroundScope.async { model.effects.first() }
+        runCurrent()
+        // 回调传来的位置可能已被下一次搜索替换，只能取当前列表中的材料身份。
+        model.dispatch(GlobalSearchUiAction.ResultLocateClicked(row.copy(
+            pageIndex = 0, partIndex = 0, materialCourseId = "class-a", materialRevision = 99
+        )))
+        runCurrent()
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge(
+            "folder/page-notes", 4, row.searchGeneration, inputs.termInput, "class-b", 7L, 2
+        ), effect.await())
+        assertEquals(inputs, model.uiState.value.inputs())
+        assertEquals(row, model.uiState.value.results.single())
+    }
+
+    @Test
+    fun conflictingMaterialIdentityPagePartOrRevisionCannotOpenAnUnrelatedOriginal() = runTest {
+        val mismatches = listOf(
+            "pageIndex" to "0", "partIndex" to "40", "materialRevision" to "0",
+            "materialRevision" to "invalid", "materialId" to "another", "courseId" to ""
+        ).mapIndexed { index, wrong ->
+            val source = courseHit("material-$index/page-1-part-0", EntityType.COURSE_MATERIAL_PAGE)
+            source.copy(
+                document = source.document.copy(facets = mapOf(
+                    "materialId" to "material-$index", "pageIndex" to "1", "partIndex" to "0",
+                    "materialRevision" to "3", "courseId" to "class-b", wrong
+                )),
+                channel = SearchHitChannel.BODY
+            )
+        }
+        val model = newViewModel(FakeCampusSearch(mismatches), FakeChangeJournal())
+        model.dispatch(GlobalSearchUiAction.QueryChanged("线性"))
+        advanceUntilIdle()
+        val effect = backgroundScope.async { model.effects.first() }
+        runCurrent()
+        val displayed = model.uiState.value.results
+        assertEquals(mismatches.size, displayed.size)
+        for (row in displayed) {
+            assertFalse(row.canNavigate)
+            assertNull(row.deeplink)
+            model.dispatch(GlobalSearchUiAction.ResultLocateClicked(row))
+        }
+        runCurrent()
+        assertFalse(effect.isCompleted)
+        assertTrue(model.uiState.value.notice.orEmpty().contains("重新检索"))
+    }
+
+    @Test
+    fun sameNamedCoursesKeepTheChosenClassAndTerm() = runTest {
+        val a = courseHit("class-a")
+        val b = courseHit("class-b")
+        val model = newViewModel(FakeCampusSearch(listOf(a, b)), FakeChangeJournal())
+        model.dispatch(GlobalSearchUiAction.QueryChanged("高等数学"))
+        advanceUntilIdle()
+        val rows = model.uiState.value.results
+        assertEquals(rows[0].title, rows[1].title)
+        assertTrue(rows[0].locationLabel != rows[1].locationLabel)
+        val effect = backgroundScope.async { model.effects.first() }
+        runCurrent()
+        model.dispatch(GlobalSearchUiAction.ResultLocateClicked(rows[1]))
+        runCurrent()
+        assertEquals(GlobalSearchUiEffect.NavigateToTimetable("class-b", rows[1].searchGeneration, "2025-2026-1"), effect.await())
     }
 
     @Test
@@ -512,6 +589,9 @@ class GlobalSearchViewModelTest {
         assertTrue(search.queries.last().hideGradeScores)
         val (masked, currentCourse) = model.uiState.value.results
         assertEquals("∗∗", masked.snippet)
+        assertTrue(masked.navigationHint.contains("隐藏分数"))
+        assertNull(masked.materialRevision)
+        assertNull(masked.partIndex)
         assertNull(masked.deeplink)
         model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(masked))
         advanceUntilIdle()

@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.search
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +21,12 @@ import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
 import cn.edu.haut.campus.feature.search.ui.GlobalSearchScreen
+
+/** 原件显示期间即使结果列表刷新，仍用点击时的查询在原页定位。 */
+private data class OpenMaterial(
+    val target: GlobalSearchUiEffect.NavigateToKnowledge,
+    val query: String
+)
 
 /** 全局搜索装配边界：组合 owner、当前 Profile 的 Vault 只读 runtime、ViewModel 与一次性导航 Effect。 */
 @Composable
@@ -51,9 +58,10 @@ fun GlobalSearchRoute(
         factory = factory,
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var material by remember(sessionKey) { mutableStateOf<GlobalSearchUiEffect.NavigateToKnowledge?>(null) }
+    var material by remember(sessionKey) { mutableStateOf<OpenMaterial?>(null) }
     var course by remember(sessionKey) { mutableStateOf<GlobalSearchUiEffect.NavigateToTimetable?>(null) }
     val hasCourseSpace by rememberUpdatedState(courseSpace != null)
+    val hasOriginal by rememberUpdatedState(original != null)
     val back by rememberUpdatedState(onBack)
     val timetable by rememberUpdatedState(onNavigateToTimetable)
     val grades by rememberUpdatedState(onNavigateToGrades)
@@ -88,19 +96,22 @@ fun GlobalSearchRoute(
                 }
                 is GlobalSearchUiEffect.NavigateToKnowledge -> {
                     val host = openKnowledge
-                    if (host != null) {
+                    if (host != null && !hasOriginal) {
                         saveInputs(viewModel.uiState.value.inputs())
                         host(effect.materialId, effect.pageIndex)
                     } else {
                         viewModel.dispatch(GlobalSearchUiAction.HistoryDismissed)
-                        material = effect
+                        material = OpenMaterial(effect, viewModel.uiState.value.query)
                     }
                 }
             }
         }
     }
 
-    val target = material
+    // 搜索结果切到课程页时暂时离开组合，返回后恢复原来的滚动位置。
+    val listState = rememberLazyListState()
+    val opened = material
+    val target = opened?.target
     val selected = course
     if (selected != null && courseSpace != null) {
         courseSpace(selected.courseId, selected.termId) { course = null }
@@ -124,9 +135,14 @@ fun GlobalSearchRoute(
             notice = null,
             errorMessage = null,
         )
-        GlobalSearchScreen(state = visible, onAction = viewModel::dispatch)
-        if (target != null && original != null) {
-            original(target, state.query) { material = null }
+        GlobalSearchScreen(
+            state = visible,
+            onAction = viewModel::dispatch,
+            courseSpaceAvailable = courseSpace != null,
+            listState = listState
+        )
+        if (opened != null && original != null) {
+            original(opened.target, opened.query) { material = null }
         }
     }
 }
