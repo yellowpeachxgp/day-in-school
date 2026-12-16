@@ -121,6 +121,29 @@ class VaultKnowledgeRepositoryTest {
     }
 
     @Test
+    fun selectedPackageKeepsOnlyChosenDocumentsInTheSameWeekAndTerm() = runBlocking {
+        suspend fun save(title: String, owner: CourseAssociation) = repository.archiveMaterial(
+            ArchiveMaterialRequest(scope, owner, CourseMaterialKind.NOTE, title, null,
+                "$title.txt", "text/plain", title.toByteArray())
+        )
+        val chosen = save("矩阵", course)
+        save("行列式", course)
+        val other = save("矩阵", course.copy(termId = "next-term"))
+        assertTrue(runCatching { repository.prepareTermPackage(scope, course, setOf(chosen.id, other.id)) }.isFailure)
+        assertTrue(runCatching { repository.prepareTermPackage(scope, course, emptySet()) }.isFailure)
+        val plan = repository.prepareTermPackage(scope, course, setOf(chosen.id))
+        save("选址期间新增", course)
+        val output = ByteArrayOutputStream()
+        val result = plan.writeTo { output }
+        assertEquals(1, result.materialCount)
+        assertEquals(2, result.fileCount)
+        CoursePackageImport.read(ByteArrayInputStream(output.toByteArray()), scope, course).use { restored ->
+            assertEquals("矩阵", restored.documents.single().title)
+            assertEquals(course, restored.documents.single().course)
+        }
+    }
+
+    @Test
     fun sameCourseAcrossTermsKeepsSeparateOriginalsAndMovesOnlySelectedWeeks() = runBlocking {
         suspend fun save(inCourse: CourseAssociation) = repository.archiveMaterial(
             ArchiveMaterialRequest(scope, inCourse, CourseMaterialKind.NOTE, "复习笔记", null,

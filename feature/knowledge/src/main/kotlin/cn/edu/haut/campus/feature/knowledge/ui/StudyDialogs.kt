@@ -49,7 +49,9 @@ internal data class StudyForm(
     val blockId: String? = null,
     val materialId: String? = null,
     val mastery: String = "80",
-    val exam: StudyExam? = null
+    val exam: StudyExam? = null,
+    val exportIds: Set<String>? = null,
+    val exportWarning: String? = null
 ) {
     val valid: Boolean get() = when (action) {
         StudyAction.FILE -> validWeek
@@ -59,7 +61,8 @@ internal data class StudyForm(
             (due.isBlank() || dateTime(due) != null) && (start.isBlank() || dateTime(start) != null)
         StudyAction.PLAN -> runCatching { LocalTime.parse(until) > LocalTime.parse(from) }.getOrDefault(false)
         StudyAction.COMPLETE -> (mastery.toIntOrNull() ?: -1) in 0..100
-        StudyAction.EXPORT, StudyAction.RESTORE -> true
+        StudyAction.EXPORT -> exportIds == null || exportIds.isNotEmpty()
+        StudyAction.RESTORE -> true
     }
     private val validWeek get() = (week.toIntOrNull() ?: 0) in 1..60
     fun dateTime(value: String): LocalDateTime? =
@@ -160,15 +163,38 @@ internal fun StudyDialog(
                         Text(if (form.blockId == null) "完成整项后将移除未开始的复习时段。" else "完成这次复习，下次重排会参考新的掌握度。")
                         StudyField("掌握度（0 至 100）", form.mastery) { form = form.copy(mastery = it) }
                     }
-                    StudyAction.EXPORT -> Text("导出本课本学期所有教学周的原件、识别文字、作业和档案标识。资料包未加密，不含复习记录，请保存在可信位置。")
-                    StudyAction.RESTORE -> Text("选择本应用导出的课程资料包。请仅选择可信文件，解压后总量限 48 MiB，最多 250 份。下一步核对来源后再迁入。")
+                    StudyAction.EXPORT -> {
+                        Text("导出原件、识别文字、作业和档案标识，不含复习记录。资料包未加密，请保存在可信位置。")
+                        Text("每包最多 250 份，原件和识别内容合计不超过 48 MiB，清单不超过 1 MiB。")
+                        form.exportWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        val ids = form.exportIds
+                        XPeachFilterPill(label = "本课本学期全部资料", selected = ids == null,
+                            onClick = { form = form.copy(exportIds = null, exportWarning = null) })
+                        XPeachFilterPill(label = "分批选择", selected = ids != null,
+                            onClick = { form = form.copy(exportIds = ids.orEmpty(), exportWarning = null) })
+                        if (ids != null) {
+                            Text("从当前教学周筛选结果中选择，已选 ${ids.size} 份。每批请保存为不同文件。")
+                            if (materials.isEmpty()) Text("当前筛选没有资料，请返回切换教学周。")
+                            materials.forEach { item ->
+                                XPeachFilterPill(
+                                    label = "第 ${item.teachingWeek} 周 · ${item.title} · ${item.fileLabel}",
+                                    selected = item.id in ids,
+                                    onClick = {
+                                        val selected = if (item.id in ids) ids - item.id else ids + item.id
+                                        form = form.copy(exportIds = selected, exportWarning = null)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    StudyAction.RESTORE -> Text("请仅选择可信的课程资料包。每包最多 250 份，原件和识别内容合计不超过 48 MiB，清单不超过 1 MiB。下一步核对来源后再迁入。")
                 }
             }
         },
         confirmButton = {
             CampusPrimaryButton(label = when (action) {
                 StudyAction.FILE, StudyAction.RESTORE -> "选择文件"
-                StudyAction.EXPORT -> "选择保存位置"
+                StudyAction.EXPORT -> "核对大小并选择保存位置"
                 StudyAction.PLAN -> "确认安排"
                 else -> "保存"
             }, enabled = form.valid, onClick = { onConfirm(form) })

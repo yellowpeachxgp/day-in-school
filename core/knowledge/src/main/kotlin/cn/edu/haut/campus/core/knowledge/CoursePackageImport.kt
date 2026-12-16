@@ -16,8 +16,10 @@ class CoursePackageImport private constructor(
     override fun close() = documents.forEach { it.contentBytes.fill(0) }
 
     companion object {
-        private const val MAX_TOTAL = 48 * 1024 * 1024
-        private const val MAX_MANIFEST = 1024 * 1024
+        internal const val MAX_TOTAL = 48 * 1024 * 1024
+        internal const val MAX_MANIFEST = 1024 * 1024
+        internal const val MAX_MATERIALS = 250
+        internal val MATERIAL_ID = Regex("mat-[0-9a-f]{32}")
 
         suspend fun read(input: InputStream, scope: SchoolAccountScope, destination: CourseAssociation): CoursePackageImport {
             val requests = mutableListOf<ArchiveMaterialRequest>()
@@ -25,9 +27,9 @@ class CoursePackageImport private constructor(
                 ZipInputStream(input.buffered()).use { zip ->
                     require(zip.nextEntry?.name == "manifest.json")
                     val manifest = requireNotNull(Json.parse(zip.entryBytes(MAX_MANIFEST).toString(Charsets.UTF_8)).asObjOrNull)
-                    require(manifest.requiredString("format") == "dis-course-knowledge/v1")
+                    require(manifest.requiredString("format") == VaultKnowledgeRepository.EXPORT_FORMAT)
                     val items = manifest.requiredArray("materials")
-                    require(items.size in 1..250)
+                    require(items.size in 1..MAX_MATERIALS)
                     val materials = items.map { item ->
                         requireNotNull(decodeCourseMaterialDocument(requireNotNull(item.asObjOrNull)))
                     }
@@ -37,7 +39,7 @@ class CoursePackageImport private constructor(
                     var remaining = MAX_TOTAL
                     for (material in materials) {
                         require(material.course.courseId == source.courseId && material.course.termId == source.termId)
-                        require(material.id.matches(Regex("mat-[0-9a-f]{32}")))
+                        require(material.id.matches(MATERIAL_ID))
                         val name = safeExportFileName(material.fileName, "material.bin")
                         require(zip.nextEntry?.name == "materials/${material.id}/$name")
                         require(material.byteCount in 1L..minOf(remaining, ArchiveMaterialRequest.MAX_CONTENT_BYTES).toLong())
