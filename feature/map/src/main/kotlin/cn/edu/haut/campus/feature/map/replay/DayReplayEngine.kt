@@ -28,25 +28,26 @@ internal object DayReplayEngine {
         matrix: TravelTimeMatrix,
         estimator: WalkingLegEstimator
     ): DayReplayPlan {
-        val stops = inputs
+        val (reminders, trips) = inputs
             .filter { it.status != EventStatus.CANCELLED_TODAY }
             .sortedWith(
                 compareBy<DayReplayStopInput> { it.startMinute }
                     .thenBy { it.endMinute ?: it.startMinute }
                     .thenBy { it.eventId }
             )
-            .map { input ->
-                DayReplayStop(
-                    eventId = input.eventId,
-                    kind = input.kind,
-                    title = input.title,
-                    startMinute = input.startMinute,
-                    endMinute = input.endMinute,
-                    rawRoom = input.rawRoom,
-                    building = resolveBuilding(input),
-                    status = input.status
-                )
-            }
+            .partition { it.timeOnly }
+        val stops = trips.map { input ->
+            DayReplayStop(
+                eventId = input.eventId,
+                kind = input.kind,
+                title = input.title,
+                startMinute = input.startMinute,
+                endMinute = input.endMinute,
+                rawRoom = input.rawRoom,
+                building = resolveBuilding(input),
+                status = input.status
+            )
+        }
 
         val legs = mutableListOf<DayReplayLeg>()
         for (index in 0 until (stops.size - 1).coerceAtLeast(0)) {
@@ -59,7 +60,8 @@ internal object DayReplayEngine {
             date = date,
             stops = stops,
             legs = legs,
-            stats = computeStats(legs)
+            stats = computeStats(legs),
+            reminders = reminders
         )
     }
 

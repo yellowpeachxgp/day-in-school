@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.core.database
 
+import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.domain.ReminderRevision
 import cn.edu.haut.campus.core.model.AcademicTermResolver
@@ -10,12 +12,17 @@ import cn.edu.haut.campus.core.model.PresetMirrorNode
 import cn.edu.haut.campus.core.model.ProxyMode
 import cn.edu.haut.campus.core.model.ThemeVisualDefaults
 import cn.edu.haut.campus.core.model.WidgetInstanceConfig
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 应用偏好、主题/壁纸、首页卡片、网络代理、提醒外的功能开关、餐饮评价、
@@ -24,11 +31,15 @@ import kotlinx.coroutines.flow.onStart
  */
 internal class AppPreferencesStore(
     private val environment: CampusRepositoryEnvironment,
-    private val runtimePort: CampusServicesRuntimePort
+    private val runtimePort: CampusServicesRuntimePort,
+    private val appContext: Context
 ) {
     private val database = environment.database
     private val dao = environment.dao
     private val preferences = environment.preferences
+    private val wallpaperMutex = Mutex()
+    private val wallpaperKey = CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH
+    private val wipePhaseKey = stringPreferencesKey("profile_data_wipe_phase_v1")
     private val supportsHautServices: Boolean get() = environment.supportsHautServices
 
     val widgetConfigsFlow: Flow<List<WidgetInstanceConfig>> =
@@ -43,7 +54,18 @@ internal class AppPreferencesStore(
     }
 
     val preferencesFlow: Flow<AppPreferencesState> = preferences.data
-        .onStart { migrateLegacyAcademicCredentialsIfNeeded() }
+        .onStart {
+            migrateLegacyAcademicCredentialsIfNeeded()
+            if (WallpaperSwap.isPending(preferences.data.first()[wallpaperKey])) {
+                wallpaperMutex.withLock {
+                    try {
+                        finishWallpaperSwap()
+                    } catch (_: IOException) {
+                        // 保留两条路径供下次进入或档案擦除重试。只展示已经提交的那一侧。
+                    }
+                }
+            }
+        }
         .map { prefs ->
         val credentialResult = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]?.let { accountId ->
             runtimePort.readAcademicCredential(accountId)
@@ -91,7 +113,7 @@ internal class AppPreferencesStore(
                     else -> 0xFF053968L
                 }
             },
-            customWallpaperPath = prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
+            customWallpaperPath = visibleWallpaper(prefs[wallpaperKey]),
             wallpaperAlpha = ThemeVisualDefaults.clampWallpaperAlpha(
                 prefs[CampusRepositoryPrefKeys.WALLPAPER_ALPHA] ?: ThemeVisualDefaults.DEFAULT_WALLPAPER_ALPHA
             ),
@@ -129,9 +151,9 @@ internal class AppPreferencesStore(
             lastAcademicDataSyncTermId = prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_TERM_ID],
             customChannelUrls = decodeKeyValueMap(prefs[CampusRepositoryPrefKeys.CUSTOM_CHANNEL_URLS]),
             customClubGroupNumbers = decodeKeyValueMap(prefs[CampusRepositoryPrefKeys.CUSTOM_CLUB_GROUPS]),
-            campusCommunityCatalog = CampusCloudOidcHelper.parseCampusContentJsonString(
-                prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON]
-            ) ?: cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog(),
+            campusCommunityCatalog = cachedCampusCatalog(
+                prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON], environment.accountProfile.schoolId
+            ),
             lastCampusContentSyncEpochMillis = prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS],
             reminderConfig = reminderConfig,
             reminderPolicyRevision = prefs[CampusRepositoryPrefKeys.REMINDER_POLICY_REVISION]
@@ -189,7 +211,7 @@ internal class AppPreferencesStore(
             selectedCampusId = prefs[CampusRepositoryPrefKeys.SELECTED_CAMPUS_ID] ?: "auto",
             customCampusZonesJson = prefs[CampusRepositoryPrefKeys.CUSTOM_CAMPUS_ZONES_JSON] ?: "[]"
         )
-    }.flowOn(Dispatchers.IO)
+    }.withCurrentCampusCatalog().flowOn(Dispatchers.IO)
 
 
     private fun extractNetworkProxyConfig(prefs: androidx.datastore.preferences.core.Preferences): NetworkProxyConfig {
@@ -292,7 +314,10 @@ internal class AppPreferencesStore(
                 }
             }
             if (clearWallpaper) {
+                deleteImportedWallpaper(appContext, prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
                 prefs.remove(CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH)
+                prefs.remove(CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS)
+                prefs.remove(CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB)
             }
         }
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
@@ -325,17 +350,53 @@ internal class AppPreferencesStore(
         extractedSwatches: List<Long>,
         enableLiquidGlass: Boolean = false
     ) {
-        preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH] = localPath
-            prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] = "CUSTOM"
-            prefs[CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB] = primarySeedArgb
-            prefs[CampusRepositoryPrefKeys.DYNAMIC_COLOR] = false
-            prefs[CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS] = extractedSwatches.joinToString(",")
-            if (enableLiquidGlass) {
-                prefs[CampusRepositoryPrefKeys.UI_DESIGN_STYLE] = "LIQUID_GLASS"
+        val generation = runtimePort.activeSessionGeneration
+        val jpeg = withContext(Dispatchers.IO) { decodeWallpaperImport(localPath) }
+        wallpaperMutex.withLock {
+            finishWallpaperSwap()
+            val target = newWallpaperTarget(appContext, environment.accountProfile.id)
+            // 先登记再创建。擦除、清除背景和替换图片共用同一条偏好，任一入口都能回收中断的导入。
+            val prepared = preferences.edit { prefs ->
+                check(generation != null && generation == runtimePort.activeSessionGeneration) { "档案已切换" }
+                check(prefs[wipePhaseKey] == null || prefs[wipePhaseKey] == ProfileDataWipePhase.SUCCEEDED.name) {
+                    "档案清除未完成，暂时无法保存壁纸"
+                }
+                prefs[wallpaperKey] = WallpaperSwap(prefs[wallpaperKey], target.absolutePath).encode()
+            }
+            val registration = checkNotNull(prepared[wallpaperKey])
+            val previous = visibleWallpaper(registration)
+            try {
+                preferences.edit { prefs ->
+                    // 清除在两次提交之间发生时，不允许旧操作重新创建文件或写回偏好。
+                    check(prefs[wallpaperKey] == registration && runtimePort.activeSessionGeneration == generation &&
+                        prefs[wipePhaseKey] == prepared[wipePhaseKey]
+                    ) {
+                        "壁纸已清除或档案已切换"
+                    }
+                    writeRegisteredWallpaper(target, jpeg)
+                    prefs[wallpaperKey] = if (previous == null) target.absolutePath
+                        else WallpaperSwap(target.absolutePath, previous).encode()
+                    prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] = "CUSTOM"
+                    prefs[CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB] = primarySeedArgb
+                    prefs[CampusRepositoryPrefKeys.DYNAMIC_COLOR] = false
+                    prefs[CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS] = extractedSwatches.joinToString(",")
+                    if (enableLiquidGlass) prefs[CampusRepositoryPrefKeys.UI_DESIGN_STYLE] = "LIQUID_GLASS"
+                }
+            } finally {
+                // 以实际提交的记录为准。取消或磁盘异常不能让错误的一侧被当成旧图。
+                withContext(NonCancellable) { finishWallpaperSwap() }
             }
         }
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
+    }
+
+    private suspend fun finishWallpaperSwap() {
+        preferences.edit { prefs ->
+            val swap = WallpaperSwap.read(prefs[wallpaperKey]) ?: return@edit
+            swap.requireOwner(environment.accountProfile.id)
+            deleteWallpaperCopy(appContext, swap.discard)
+            if (swap.visible == null) prefs.remove(wallpaperKey) else prefs[wallpaperKey] = swap.visible
+        }
     }
 
     suspend fun saveExtractedDesktopSwatches(
@@ -374,10 +435,8 @@ internal class AppPreferencesStore(
 
     suspend fun clearCustomWallpaperTheme() {
         preferences.edit { prefs ->
-            val oldPath = prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH]
-            if (!oldPath.isNullOrBlank()) {
-                runCatching { java.io.File(oldPath).delete() }
-            }
+            deleteImportedWallpaper(appContext, prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
+            prefs.remove(CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB)
             prefs.remove(CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH)
             prefs.remove(CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS)
             if (prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] == "CUSTOM") {

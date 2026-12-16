@@ -135,7 +135,7 @@
     <string name="settings_sec_update_dialog_new_title">发现新版本 %1$s</string>
     <string name="settings_sec_update_dialog_notes_title">版本更新日志 %1$s</string>
     <string name="settings_sec_update_dialog_upgrade_summary">当前版本 v%1$s → 最新版本 %2$s（%3$s）</string>
-    <string name="settings_sec_update_dialog_latest_summary">当前版本 v%1$s 已是最新（%2$s）</string>
+    <string name="settings_sec_update_dialog_latest_summary">当前版本 v%1$s，未发现更新（%2$s）。</string>
     <string name="settings_sec_update_default_changelog">常规性能优化与体验改进。</string>
     <string name="settings_sec_update_go_download">去下载更新</string>
     <string name="settings_sec_update_loading_title">正在检查应用版本状态</string>
@@ -152,7 +152,7 @@
     <string name="settings_sec_cloud_not_logged_in_desc">登录 XPeach 云账号即可启用云端离线准点自动抢座（关机断网亦可准点执行）</string>
     <string name="settings_sec_cloud_login_btn">登录账号</string>
     <string name="settings_sec_cloud_workbench_btn">云端抢座工作台</string>
-    <string name="settings_sec_cloud_open_web_btn">打开网页端云端抢座</string>
+    <string name="settings_sec_cloud_open_web_btn">在网页中打开云端预约</string>
     <string name="settings_sec_cloud_logged_in_badge">已登录</string>
     <string name="settings_sec_cloud_balance_label">XPeach 余额</string>
     <string name="settings_sec_cloud_balance_note">云端抢座成功并经学校确认后消耗 1 🍑，未抢中或取消不扣费。</string>

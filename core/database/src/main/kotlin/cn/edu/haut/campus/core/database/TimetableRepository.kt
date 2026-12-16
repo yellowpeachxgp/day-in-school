@@ -7,9 +7,11 @@ import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.domain.ImportDiffEngine
 import cn.edu.haut.campus.core.domain.PeriodTimeEditor
+import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.BuildingAlias
+import cn.edu.haut.campus.core.model.ClassOccurrence
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
@@ -30,6 +32,29 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+
+class CourseImportConflictException : IllegalStateException("预览后本地排课已变化，请重新核对后再导入")
+
+/**
+ * 引导页独占的临时演示档案。只从内置样例展开一周课程，不持有正式档案、数据库或同步入口。
+ * 每次打开都重新生成，退出引导或关闭预览时直接丢弃。
+ */
+class TimetableDemoProfile {
+    val teachingWeek = 8
+    val classesByDate: Map<LocalDate, List<ClassOccurrence>> = TimelineScheduleAdapter.resolveOccurrencesForTeachingWeek(
+        teachingWeek = teachingWeek,
+        term = HautMockSeedData.defaultTerms.single { it.current },
+        courses = HautMockSeedData.defaultCourses,
+        rules = HautMockSeedData.defaultRules,
+        periodTimes = HautMockSeedData.defaultPeriodTimes,
+        calendarOverrides = HautMockSeedData.defaultCalendarOverrides,
+        occurrenceOverrides = HautMockSeedData.defaultOccurrenceOverrides
+    ).filterValues { it.isNotEmpty() }
+
+    init {
+        check(classesByDate.isNotEmpty()) { "演示课表暂无课程" }
+    }
+}
 
 /**
  * 课程、排课规则、楼宇别名、课表导入差异落库与排课快照。
@@ -156,51 +181,10 @@ class TimetableRepository internal constructor(
             }
     }
 
-    suspend fun resetToDemoSeedData() {
+    fun openDemoProfile(): TimetableDemoProfile {
         check(supportsHautServices) { "当前学校不提供工大示例数据" }
-        environment.academicEntityWritePort.writeMany(
-            refsProvider = {
-                val courseIds = (dao.getCoursesSnapshot().map { it.id } + HautMockSeedData.defaultCourses.map { it.id }).distinct()
-                val gradeIds = (dao.getGradeAttemptsSnapshot().map { it.id } + HautMockSeedData.defaultGradeAttempts.map { it.id }).distinct()
-                courseIds.map { environment.academicRef(EntityType.COURSE, it) } +
-                    gradeIds.map { environment.academicRef(EntityType.GRADE_ATTEMPT, it) }
-            },
-            actor = Actor.USER,
-            actorDetail = "reset-demo-seed-data",
-            writeGroupId = "reset-demo-seed-data:" + UUID.randomUUID().toString()
-        ) {
-            database.withTransaction {
-                dao.clearCourses()
-                dao.clearRules()
-                dao.clearOccurrenceOverrides()
-                dao.clearGradeAttempts()
-                seedDemoDataInternal()
-            }
-        }
-        preferences.edit {
-            it[CampusRepositoryPrefKeys.SEEDED] = true
-            it[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
-            it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = true
-            it.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
-            it.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA_NOTE)
-            it.remove(CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON)
-        }
-        notifyScheduleOrPolicyChanged("RESET_DEMO_SEED_DATA")
+        return TimetableDemoProfile()
     }
-
-    private suspend fun seedDemoDataInternal() {
-        termRepository.seedBaseCampusDictionaryInternal()
-        dao.upsertStudentProfile(HautMockSeedData.defaultStudent.toEntity())
-        dao.upsertCourses(HautMockSeedData.defaultCourses.map { it.toEntity() })
-        dao.upsertRules(HautMockSeedData.defaultRules.map { it.toEntity() })
-        dao.upsertOccurrenceOverrides(
-            HautMockSeedData.defaultOccurrenceOverrides.map {
-                it.toEntity().copy(mutationToken = UUID.randomUUID().toString())
-            }
-        )
-        dao.upsertGradeAttempts(HautMockSeedData.defaultGradeAttempts.map { it.toEntity() })
-    }
-
 
     /**
      * 用户手动编辑课程属性与排课规则：自动标记 userModified = true，确保下次教务同步时不会静默覆盖。
@@ -843,6 +827,45 @@ class TimetableRepository internal constructor(
         overwriteUserConflicts: Boolean = false,
         setAsCurrentTerm: Boolean = true,
         actor: Actor
+    ) = commitCourseImportSnapshot(preview, overwriteUserConflicts, setAsCurrentTerm, actor) {
+        termRepository.ensureTermExistsAndUpdateCalendar(termId = preview.termId, setCurrent = setAsCurrentTerm)
+    }
+
+    /** 预览可能早于手调、删除或另一轮同步。先在业务写事务内比对全行，整批失效时不能留下半份导入。 */
+    private suspend fun requireCurrentImportPreview(preview: ImportDiffPreview) {
+        val courses = dao.getCoursesSnapshot().associateBy { it.id }
+        val rules = dao.getRulesSnapshot().filter { it.termId == preview.termId }.associateBy { it.id }
+        val expectedRules = mutableSetOf<String>()
+        val removed = mutableSetOf<String>()
+        for (entry in preview.entries) {
+            val course = entry.existingCourse
+            val rule = entry.existingRule ?: continue
+            expectedRules += rule.id
+            if (rules[rule.id]?.toDomain() != rule || courses[rule.courseId]?.toDomain() != course) {
+                throw CourseImportConflictException()
+            }
+            if (entry.changeType == ImportChangeType.REMOVED_FROM_REMOTE) removed += rule.id
+        }
+        // 网页预览只含常规教务课。检查期间新增的同源规则，防止旧的新增计划重复落库。
+        if (rules.values.any { rule ->
+                val course = courses[rule.courseId] ?: return@any false
+                rule.id !in expectedRules && course.source == preview.source.name &&
+                    course.externalId?.startsWith("sjk:") != true
+            }
+        ) throw CourseImportConflictException()
+        // 单次停课和调课不会改动排课行本身，删除其锚点会使手动调整失效。
+        if (removed.isNotEmpty() && dao.getOccurrenceOverridesSnapshot().any {
+                it.termId == preview.termId && it.courseRuleId?.let(removed::contains) == true
+            }
+        ) throw CourseImportConflictException()
+    }
+
+    internal suspend fun commitCourseImportSnapshot(
+        preview: ImportDiffPreview,
+        overwriteUserConflicts: Boolean,
+        setAsCurrentTerm: Boolean,
+        actor: Actor,
+        prepareInTransaction: suspend () -> Unit
     ) {
         val palette = listOf(
             0xFF0072BC, 0xFF0284C7, 0xFF0D9488, 0xFF16A34A,
@@ -862,11 +885,6 @@ class TimetableRepository internal constructor(
             }
         }.toMap()
 
-        termRepository.ensureTermExistsAndUpdateCalendar(
-            termId = preview.termId,
-            setCurrent = setAsCurrentTerm
-        )
-
         writeCourseAggregates(
             courseIdsProvider = {
                 (preview.entries.mapNotNull { it.existingCourse?.id } + addedIds.values.map { it.first }).distinct()
@@ -876,6 +894,8 @@ class TimetableRepository internal constructor(
             writeGroupId = "course-import:" + UUID.randomUUID().toString()
         ) {
             database.withTransaction {
+            requireCurrentImportPreview(preview)
+            prepareInTransaction()
             var colorIdx = 0
             for ((entryIndex, entry) in preview.entries.withIndex()) {
                 val candidate = entry.incoming

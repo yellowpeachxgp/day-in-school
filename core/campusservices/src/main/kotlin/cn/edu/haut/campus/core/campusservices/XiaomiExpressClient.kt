@@ -98,7 +98,8 @@ data class XiaomiExpressDetailDto(
     val companyName: String,
     val stateNum: Int,
     val isReceived: Boolean,
-    val points: List<XiaomiTrackPoint>
+    val points: List<XiaomiTrackPoint>,
+    val lifecycleStatus: ParcelLifecycleStatus? = null
 )
 
 data class XiaomiSyncSummary(
@@ -106,7 +107,8 @@ data class XiaomiSyncSummary(
     val phoneCount: Int,
     val fetchedParcelCount: Int,
     val readyPickupCount: Int,
-    val message: String
+    val message: String,
+    val addedParcelCount: Int = 0
 )
 
 object XiaomiPassportClient {
@@ -513,21 +515,19 @@ object XiaomiExpressApi {
             cred = cred,
             body = body
         )
+        return parseExpressList(raw)
+    }
+
+    internal fun parseExpressList(raw: String): List<XiaomiExpressParcelDto> {
         val root = JSONObject(raw)
-        if (root.optInt("code") != 0) {
-            throw IllegalStateException("小米智能助理返回错误 (${root.optInt("code")}): ${root.optCleanString("message", "请求被拒绝")}")
-        }
-        val dataObj = root.optJSONObject("data") ?: run {
-            val dataStr = root.optCleanString("data")
-            if (dataStr.isBlank()) return emptyList()
-            JSONObject(dataStr)
-        }
-        val list = dataObj.optJSONArray("expressList") ?: JSONArray()
+        check(root.optInt("code", -1) == 0) { "小米快递请求失败" }
+        val dataObj = root.optJSONObject("data") ?: JSONObject(root.getString("data"))
+        val list = dataObj.getJSONArray("expressList")
         val out = ArrayList<XiaomiExpressParcelDto>(list.length())
         for (i in 0 until list.length()) {
             val e = list.getJSONObject(i)
             val mailNo = e.optCleanString("mailNo")
-            if (mailNo.isEmpty()) continue
+            check(mailNo.isNotBlank()) { "小米快递清单不完整" }
             val details = e.optJSONArray("details")
             val checkpoints = ArrayList<XiaomiTrackPoint>()
             val allTextBuilder = StringBuilder()
@@ -626,14 +626,33 @@ object XiaomiExpressApi {
             }
         }
         val newStateNum = data.optInt("stateNum", stateNum)
-        val isReceived = newStateNum == 107 || data.optCleanString("state").contains("签收")
+        val lifecycle = explicitParcelStatus(
+            data.optCleanString("state"), data.optInt("stateNum"), points.firstOrNull()?.desc.orEmpty()
+        )
+        val isReceived = newStateNum == 107 || lifecycle == ParcelLifecycleStatus.PICKED_UP
         return XiaomiExpressDetailDto(
             mailNo = mailNo,
             companyName = companyName.cleanNullLiteral("校园快递"),
             stateNum = newStateNum,
             isReceived = isReceived,
-            points = points
+            points = points,
+            lifecycleStatus = lifecycle
         )
+    }
+
+    private fun explicitParcelStatus(stateName: String, stateNum: Int, latestText: String): ParcelLifecycleStatus? = when {
+        stateNum == 107 || stateName == "签收" || stateName.contains("已签收") || stateName.contains("已取") ->
+            ParcelLifecycleStatus.PICKED_UP
+        stateName.contains("待取") || stateName.contains("已入柜") -> ParcelLifecycleStatus.READY_FOR_PICKUP
+        stateName.contains("异常") -> ParcelLifecycleStatus.EXCEPTION
+        stateName.contains("运输中") || stateName.contains("在途") || stateName.contains("转运中") ->
+            ParcelLifecycleStatus.IN_TRANSIT
+        stateNum == 105 || stateNum == 106 || stateName.contains("派送") || stateName.contains("配送") ->
+            ParcelLifecycleStatus.OUT_FOR_DELIVERY
+        stateNum == 103 || stateName.contains("揽收") || stateName.contains("揽件") -> ParcelLifecycleStatus.CREATED
+        latestText.contains("已签收") -> ParcelLifecycleStatus.PICKED_UP
+        latestText.contains("运输中") || latestText.contains("在途") -> ParcelLifecycleStatus.IN_TRANSIT
+        else -> null
     }
 
     private fun mapXiaomiStateToLifecycle(
@@ -642,19 +661,10 @@ object XiaomiExpressApi {
         latestText: String,
         hasPickupCode: Boolean
     ): ParcelLifecycleStatus {
-        if (stateNum == 107 || stateName.contains("签收") || stateName.contains("已取") || latestText.contains("已签收")) {
-            return ParcelLifecycleStatus.PICKED_UP
-        }
-        if (hasPickupCode || stateName.contains("待取") || latestText.contains("凭取件码") || latestText.contains("到达驿站") || latestText.contains("已入柜")) {
-            return ParcelLifecycleStatus.READY_FOR_PICKUP
-        }
-        if (stateNum == 105 || stateNum == 106 || stateName.contains("派送") || stateName.contains("配送")) {
-            return ParcelLifecycleStatus.OUT_FOR_DELIVERY
-        }
-        if (stateNum == 103 || stateName.contains("揽收") || stateName.contains("揽件")) {
-            return ParcelLifecycleStatus.CREATED
-        }
-        return ParcelLifecycleStatus.IN_TRANSIT
+        explicitParcelStatus(stateName, stateNum, latestText)?.let { return it }
+        return if (hasPickupCode || latestText.contains("凭取件码") || latestText.contains("到达驿站") || latestText.contains("已入柜")) {
+            ParcelLifecycleStatus.READY_FOR_PICKUP
+        } else ParcelLifecycleStatus.IN_TRANSIT
     }
 
     private fun parseSimpleResult(raw: String): XiaomiApiSimpleResult {
@@ -1003,6 +1013,9 @@ class XiaomiAccountSecureVault(
             emptyList()
         }
     }
+
+    /** 擦除时直接移除密文与本档案密钥，避免为保存空列表创建新的密钥。 */
+    fun wipeAll() = synchronized(lock) { wipeAccountStorage(prefs, keyAlias) }
 
     fun saveAccounts(accounts: List<XiaomiAccountCredential>) = synchronized(lock) {
         val json = encodeAccountsJson(accounts)

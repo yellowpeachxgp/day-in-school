@@ -32,6 +32,7 @@ import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
@@ -191,7 +192,7 @@ internal fun ParcelItemCard(
     onOpenTimeline: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val cleanPickupCode = item.pickupCode.cleanNullableLiteral()
+    val cleanPickupCode = item.pickupCode.cleanNullableLiteral()?.takeIf { item.isPendingPickup() }
     val cleanStationName = item.stationName.cleanNullableLiteral()
     val cleanItemTitle = item.itemTitle.cleanNullableLiteral()
     val cleanCarrierName = item.carrierName.cleanNullLiteral("校园快递")
@@ -274,9 +275,7 @@ internal fun ParcelItemCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     pickupInfo(Modifier.fillMaxWidth())
-                    if (statusEnum != ParcelLifecycleStatus.PICKED_UP) {
-                        pickedBtn(Modifier.fillMaxWidth())
-                    }
+                    pickedBtn(Modifier.fillMaxWidth())
                 }
             } else {
                 Row(
@@ -289,9 +288,7 @@ internal fun ParcelItemCard(
                             .weight(1f)
                             .padding(end = SpacingTokens.Md)
                     )
-                    if (statusEnum != ParcelLifecycleStatus.PICKED_UP) {
-                        pickedBtn(Modifier)
-                    }
+                    pickedBtn(Modifier)
                 }
             }
         }

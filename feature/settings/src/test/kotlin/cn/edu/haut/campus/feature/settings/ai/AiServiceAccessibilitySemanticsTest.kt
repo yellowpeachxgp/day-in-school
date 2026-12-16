@@ -691,7 +691,7 @@ class AiServiceAccessibilitySemanticsTest {
             "AiClearConfirmationDialog body must be vertically scrollable",
             bodyScrollNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         )
-        composeRule.onNodeWithText("将删除当前 Profile", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("将删除当前档案的服务地址、密钥、开关设置和本机加密密钥。其他档案不受影响。备份不含 AI 密钥，无法从中恢复。").assertIsDisplayed()
 
         // 按钮保留在滚动区外，200% 字号下纵向堆叠且均满足 >= 48dp 触控热区
         val confirmNode = composeRule.onNodeWithTag("ai-confirm-clear")
@@ -731,7 +731,7 @@ class AiServiceAccessibilitySemanticsTest {
             XPeachFeedbackTone.SUCCESS,
             resolveStatusBannerTone("已在本机安全保存 AI 配置；默认开关仍需手动开启。")
         )
-        assertEquals(XPeachFeedbackTone.INFO, resolveStatusBannerTone("BYOK AI 已关闭。"))
+        assertEquals(XPeachFeedbackTone.INFO, resolveStatusBannerTone("AI 服务已关闭。"))
     }
 
     private fun assertSemanticsTreeContainsNoSecret(vararg fragments: String) {

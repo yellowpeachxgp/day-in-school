@@ -540,8 +540,9 @@ class LibrarySeatSessionVault(
         return Base64.getEncoder().encodeToString(iv + cipherBytes)
     }
 
+    /** 显式撤销必须确认密钥及密文均已清空，失败交给调用方重试。 */
     fun clear(): Unit = synchronized(lock) {
-        resetCorruptedStorage()
+        wipeAccountStorage(prefs, keyAlias)
     }
 }
 
@@ -626,58 +627,11 @@ object HautLibrarySeatAuthClient {
      * 解析 `/spacelink/api/seatbook/user/my/crrentbooking` 返回的当前有效预约。
      * 若 `code == 401` 则抛出 [LibrarySeatSessionExpiredException] 以便调用方触发后台自动重登。
      */
-    fun parseCurrentBookingResponse(rawJson: String): LibrarySeatBookingRecord? {
-        val root = runCatching { JSONObject(rawJson.trim()) }.getOrNull() ?: return null
-        val code = root.optInt("code", -1)
-        if (code == 401) throw LibrarySeatSessionExpiredException()
-        if (code != 200) return null
-        val data = root.optJSONObject("data") ?: root.optJSONObject("booking") ?: return null
-        return parseBookingRecordObject(data)
-    }
+    fun parseCurrentBookingResponse(rawJson: String): LibrarySeatBookingRecord? =
+        LibrarySeatBookingParser.parseCurrentBookingResponse(rawJson)
 
-    /**
-     * 解析 `/spacelink/api/seatbook/user/mybookingInProgress` 或 `/spacelink/api/seatbook/user/mybookinghis` 返回的预约列表。
-     */
-    fun parseBookingListResponse(rawJson: String): List<LibrarySeatBookingRecord> {
-        val root = runCatching { JSONObject(rawJson.trim()) }.getOrNull() ?: return emptyList()
-        val code = root.optInt("code", -1)
-        if (code == 401) throw LibrarySeatSessionExpiredException()
-        if (code != 200) return emptyList()
-        val rows = root.optJSONArray("rows") ?: return emptyList()
-        val list = mutableListOf<LibrarySeatBookingRecord>()
-        for (i in 0 until rows.length()) {
-            val item = rows.optJSONObject(i) ?: continue
-            parseBookingRecordObject(item)?.let(list::add)
-        }
-        return list
-    }
-
-    private fun parseBookingRecordObject(obj: JSONObject): LibrarySeatBookingRecord? {
-        if (obj.isNull("id")) return null
-        val id = obj.optLong("id", -1L).takeIf { it > 0L } ?: return null
-        val statusRaw = obj.optCleanString("bookingStatus")
-        val status = LibrarySeatBookingStatus.fromCode(statusRaw)
-        val startDate = obj.optCleanString("startDate")
-        val endDate = obj.optCleanString("endDate")
-        val seatName = obj.optCleanString("seatName")
-        val regionName = obj.optCleanString("regionName")
-        return LibrarySeatBookingRecord(
-            bookingId = id,
-            seatId = if (obj.isNull("seatId")) null else obj.optLong("seatId", -1L).takeIf { it > 0L },
-            seatName = seatName,
-            regionName = regionName,
-            buildingLayerRegionId = if (obj.isNull("buildingLayerRegionId")) null else obj.optLong("buildingLayerRegionId", -1L).takeIf { it > 0L },
-            startDate = startDate,
-            endDate = endDate,
-            status = status,
-            createTime = obj.optNullableCleanString("createTime"),
-            signInTime = obj.optNullableCleanString("signInTime"),
-            signOutTime = obj.optNullableCleanString("signOutTime"),
-            shotLeaveTime = obj.optNullableCleanString("shotLeaveTime"),
-            longShortLeave = if (obj.isNull("longShortLeave")) null else obj.optInt("longShortLeave", 0).takeIf { it > 0 },
-            description = obj.optNullableCleanString("descr")
-        )
-    }
+    fun parseBookingListResponse(rawJson: String): List<LibrarySeatBookingRecord> =
+        LibrarySeatBookingParser.parseBookingListResponse(rawJson)
 
     /**
      * 解析 `/spacelink/api/seatbook/layout/rule` 中的短暂离 (`r1007`) 与长暂离 (`r1052`) 时长（分钟）。
@@ -768,49 +722,35 @@ object HautLibrarySeatAuthClient {
     /**
      * 拉取用户当前有效预约、进行中预约、最近历史预约及暂离时长规则。
      */
-    suspend fun fetchSeatBookingOverview(
-        rawToken: String
+    suspend fun fetchSeatBookingOverview(rawToken: String): Result<LibrarySeatOverviewSnapshot> =
+        fetchSeatBookingOverview(rawToken, ::executeAuthenticatedApiGet)
+
+    internal suspend fun fetchSeatBookingOverview(
+        rawToken: String,
+        httpGet: (String, String) -> String
     ): Result<LibrarySeatOverviewSnapshot> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val cleanToken = normalizeRawToken(rawToken)
             if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
 
-            val currentBody = executeAuthenticatedApiGet(
-                url = WSLIB_CURRENT_BOOKING_URL,
-                cleanToken = cleanToken
+            val currentRecord = parseCurrentBookingResponse(httpGet(WSLIB_CURRENT_BOOKING_URL, cleanToken))
+            val rawInProgressList = parseBookingListResponse(
+                httpGet("$WSLIB_IN_PROGRESS_BOOKINGS_URL?bookingstatus=0&pageSize=15&pageNum=1", cleanToken)
             )
-            val currentRecord = parseCurrentBookingResponse(currentBody)
+            val rawHistoryList = parseBookingListResponse(
+                httpGet("$WSLIB_HISTORY_BOOKINGS_URL?bookingstatus=0&pageSize=15&pageNum=1", cleanToken)
+            )
 
-            val inProgressBody = runCatching {
-                executeAuthenticatedApiGet(
-                    url = "$WSLIB_IN_PROGRESS_BOOKINGS_URL?bookingstatus=0&pageSize=15&pageNum=1",
-                    cleanToken = cleanToken
-                )
-            }.getOrDefault("")
-            val rawInProgressList = if (inProgressBody.isNotBlank()) {
-                parseBookingListResponse(inProgressBody)
-            } else {
-                emptyList()
+            // 暂离时长不参与预约存在性判断，仅这项辅助配置可用既有默认值。
+            val ruleBody = try {
+                httpGet(WSLIB_RULE_URL, cleanToken)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: LibrarySeatSessionExpiredException) {
+                throw error
+            } catch (_: java.io.IOException) {
+                ""
             }
-
-            val historyBody = runCatching {
-                executeAuthenticatedApiGet(
-                    url = "$WSLIB_HISTORY_BOOKINGS_URL?bookingstatus=0&pageSize=15&pageNum=1",
-                    cleanToken = cleanToken
-                )
-            }.getOrDefault("")
-            val rawHistoryList = if (historyBody.isNotBlank()) {
-                parseBookingListResponse(historyBody)
-            } else {
-                emptyList()
-            }
-
-            val ruleBody = runCatching {
-                executeAuthenticatedApiGet(
-                    url = WSLIB_RULE_URL,
-                    cleanToken = cleanToken
-                )
-            }.getOrDefault("")
             val (shortMin, longMin) = parseRuleLeaveMinutes(ruleBody)
 
             // `/seatbook/user/mybookingInProgress` 会返回当日全部预约（包含已取消 status=5 / 已签退 status=6），
@@ -824,14 +764,20 @@ object HautLibrarySeatAuthClient {
             val effectiveCurrent = currentRecord?.takeIf { it.isActive }
                 ?: activeInProgress.firstOrNull()
 
-            LibrarySeatOverviewSnapshot(
-                currentBooking = effectiveCurrent,
-                inProgressBookings = activeInProgress,
-                recentHistory = mergedHistory,
-                shortLeaveMinutes = shortMin,
-                longLeaveMinutes = longMin,
-                fetchedAtEpochMs = System.currentTimeMillis()
+            Result.success(
+                LibrarySeatOverviewSnapshot(
+                    currentBooking = effectiveCurrent,
+                    inProgressBookings = activeInProgress,
+                    recentHistory = mergedHistory,
+                    shortLeaveMinutes = shortMin,
+                    longLeaveMinutes = longMin,
+                    fetchedAtEpochMs = System.currentTimeMillis()
+                )
             )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
@@ -1557,6 +1503,7 @@ object HautLibrarySeatAuthClient {
             conn.setRequestProperty("Accept", "application/json, text/plain, */*")
             val status = conn.responseCode
             if (status == 401) throw LibrarySeatSessionExpiredException()
+            if (status !in 200..299) throw java.io.IOException("图书馆查询未成功")
             return readBoundedBody(conn, status)
         } finally {
             conn.disconnect()

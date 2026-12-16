@@ -65,6 +65,12 @@ enum class CommunityOperation(
     TRANSITION_REPAIR_STATUS("transitionRepairStatus", "POST", "/api/v1/repairs/{repairId}/status", CommunityFeature.REPAIRS, requestSchema = "TransitionRepairStatusRequest", successEnvelope = "RepairTicketEnvelope", idempotencyRequired = true),
     SUBMIT_REPAIR_REVIEW("submitRepairReview", "POST", "/api/v1/repairs/{repairId}/review", CommunityFeature.REPAIRS, requestSchema = "SubmitRepairReviewRequest", successEnvelope = "RepairReviewEnvelope", idempotencyRequired = true),
 
+    GET_GROUP_SHIFTS("getGroupShifts", "GET", "/api/v1/groups/{groupId}/shifts", CommunityFeature.SHIFTS, successEnvelope = "ShiftOrganizationEnvelope", readOnly = true),
+    MANAGE_GROUP_SHIFTS("manageGroupShifts", "POST", "/api/v1/groups/{groupId}/shifts", CommunityFeature.SHIFTS, requestSchema = "ShiftAdminCommand", successEnvelope = "ShiftReceiptEnvelope", idempotencyRequired = true),
+    GET_GROUP_SHIFT_WEEK("getGroupShiftWeek", "GET", "/api/v1/groups/{groupId}/shifts/{weekStart}", CommunityFeature.SHIFTS, successEnvelope = "ShiftWeekEnvelope", readOnly = true),
+    UPDATE_GROUP_SHIFT_WEEK("updateGroupShiftWeek", "POST", "/api/v1/groups/{groupId}/shifts/{weekStart}", CommunityFeature.SHIFTS, requestSchema = "ShiftWeekCommand", successEnvelope = "ShiftReceiptEnvelope", idempotencyRequired = true),
+    EXPORT_GROUP_SHIFT_WEEK("exportGroupShiftWeek", "GET", "/api/v1/groups/{groupId}/shifts/{weekStart}/export", CommunityFeature.SHIFTS, successEnvelope = "ShiftExportEnvelope", readOnly = true),
+
     CREATE_PLACE_STATUS_REPORT("createPlaceStatusReport", "POST", "/api/v1/places/{placeRef}/reports", CommunityFeature.PLACE_STATUS, requestSchema = "CreatePlaceStatusReportRequest", successEnvelope = "PlaceStatusReportEnvelope", idempotencyRequired = true),
     LIST_PLACE_STATUS_REPORTS("listPlaceStatusReports", "GET", "/api/v1/places/{placeRef}/reports", CommunityFeature.PLACE_STATUS, successEnvelope = "PlaceStatusReportListEnvelope", readOnly = true),
     QUERY_PLACE_STATUS("queryPlaceStatus", "GET", "/api/v1/places/status", CommunityFeature.PLACE_STATUS, successEnvelope = "PlaceStatusQueryEnvelope", readOnly = true),

@@ -9,6 +9,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "cloud_identity_binding")
@@ -91,17 +92,12 @@ data class ParcelItemEntity(
 
 private val PARCEL_ARRIVAL_CUE_REGEX = Regex("驿站|快递柜|取件|代收|自提")
 
-private fun String?.cleanParcelFieldOrNull(): String? =
-    this?.trim()?.takeUnless {
-        it.isEmpty() || it.equals("null", ignoreCase = true) || it.equals("undefined", ignoreCase = true)
-    }
-
 /**
  * 判断包裹是否带有明确到站/取件线索（取件码、驿站名或投递摘要关键词）。
  */
 fun ParcelItemEntity.hasArrivalCue(): Boolean {
-    val cleanCode = pickupCode.cleanParcelFieldOrNull()
-    val cleanStation = stationName.cleanParcelFieldOrNull()
+    val cleanCode = pickupCode.cleanNullableLiteral()
+    val cleanStation = stationName.cleanNullableLiteral()
     return cleanCode != null ||
         cleanStation != null ||
         estimatedDeliveryText.contains(PARCEL_ARRIVAL_CUE_REGEX)
@@ -110,12 +106,8 @@ fun ParcelItemEntity.hasArrivalCue(): Boolean {
 /**
  * 统一「今日校园」、「我的主页」角标与「校园快递中心」的待取包裹判定规则，消除多处状态判断不一致。
  */
-fun ParcelItemEntity.isPendingPickup(): Boolean {
-    val cleanCode = pickupCode.cleanParcelFieldOrNull()
-    val arrived = hasArrivalCue()
-    return (status == "READY_FOR_PICKUP" && arrived) ||
-        (cleanCode != null && status != "PICKED_UP")
-}
+fun ParcelItemEntity.isPendingPickup(): Boolean =
+    status == "READY_FOR_PICKUP" && hasArrivalCue()
 
 /**
  * 判断包裹是否处于运输/派送途中。
@@ -423,6 +415,9 @@ interface CloudAndParcelDao {
     @Query("SELECT * FROM parcel_items ORDER BY updatedAtEpochMillis DESC")
     suspend fun getParcelItemsSnapshot(): List<ParcelItemEntity>
 
+    @Query("SELECT * FROM parcel_items WHERE id = :id LIMIT 1")
+    suspend fun getParcelById(id: String): ParcelItemEntity?
+
     @Query("SELECT * FROM parcel_items WHERE trackingNumber = :trackingNumber LIMIT 1")
     suspend fun getParcelByTrackingNumber(trackingNumber: String): ParcelItemEntity?
 
@@ -453,6 +448,9 @@ interface CloudAndParcelDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertParcelSourceConnection(conn: ParcelSourceConnectionEntity)
+
+    @Query("DELETE FROM parcel_source_connections")
+    suspend fun clearParcelSourceConnections()
 
     @Query("DELETE FROM parcel_source_connections WHERE id = :id")
     suspend fun deleteParcelSourceConnection(id: String)

@@ -15,9 +15,12 @@ interface BackupCenterUiAction {
     fun openRestoreWizard()
     fun closeRestoreWizard()
     fun inspectBackup(source: Uri, passphrase: CharArray)
-    fun setRestoreMode(mode: RestoreMode)
-    fun setConflictResolution(key: BackupRowKey, resolution: BackupConflictResolution)
-    fun restoreBackup()
+    fun invalidateRestoreSource()
+    fun setRestoreMode(version: Long, mode: RestoreMode)
+    /** key 为空表示本版本全部冲突，只能在合并模式使用。 */
+    fun setConflictResolution(version: Long, key: BackupRowKey?, resolution: BackupConflictResolution)
+    fun restoreBackup(confirmed: RestoreWizardUiState)
+    fun retryRestoreRefresh()
 
     fun openSyncConsent()
     fun closeSyncConsent()

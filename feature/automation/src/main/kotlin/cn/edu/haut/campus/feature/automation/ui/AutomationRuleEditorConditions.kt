@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.automation.R
@@ -63,6 +64,10 @@ internal fun AutomationConditionParamsSections(
                         )
                     }
                 }
+                AutomationEditorTextField(
+                    value = draft.travelMinutesText,
+                    label = stringResource(R.string.cis_automation_field_travel_minutes)
+                ) { value -> update { it.copy(travelMinutesText = value.filter(Char::isDigit).take(4)) } }
                 EditorAdaptivePair(
                     first = { fieldMod ->
                         AutomationEditorTextField(
@@ -88,7 +93,8 @@ internal fun AutomationConditionParamsSections(
         }
     }
 
-    if ((draft.onCampus || draft.commuteTime) && draft.triggerChoice != AutomationTriggerChoice.GEOFENCE) {
+    val needsDestination = draft.commuteTime && draft.triggerChoice != AutomationTriggerChoice.BEFORE_EVENT
+    if ((draft.onCampus || needsDestination) && draft.triggerChoice != AutomationTriggerChoice.GEOFENCE) {
         AutomationEditorTextField(
             value = draft.campusIdText,
             label = stringResource(R.string.cis_automation_field_campus_id)
@@ -233,6 +239,8 @@ internal fun AutomationActionFields(
             }
         }
     }
+
+    if (draft.templateId == BuiltinAutomationTemplates.TEMPLATE_COURSE_CANCELLED_STUDY) return
 
     EditorSwitchRow(
         title = stringResource(R.string.cis_automation_act_task_title),

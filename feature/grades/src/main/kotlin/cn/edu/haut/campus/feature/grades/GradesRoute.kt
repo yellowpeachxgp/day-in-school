@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import cn.edu.haut.campus.core.plan.toPlanningCsv
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -56,7 +58,8 @@ fun GradesRoute(
     onNavigateToEmptyClassrooms: () -> Unit = {},
     onNavigateToCompetitions: () -> Unit = {},
     resetTrigger: Int = 0,
-    onNavigateToDegree: (() -> Unit)? = null
+    onNavigateToDegree: (() -> Unit)? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     // 会话级 ViewModel：以 profileId+sessionGeneration 为 key，存放在组合作用域的
@@ -86,6 +89,8 @@ fun GradesRoute(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val degree = activeDegreeProgress(profileId, sessionGeneration, gradesRepository, state.attempts)
+    val latestDegree by rememberUpdatedState(degree)
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -93,7 +98,7 @@ fun GradesRoute(
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/csv"
                         putExtra(Intent.EXTRA_SUBJECT, "成绩明细.csv")
-                        putExtra(Intent.EXTRA_TEXT, effect.csv)
+                        putExtra(Intent.EXTRA_TEXT, effect.csv + (latestDegree.report?.let { "\n" + it.toPlanningCsv() }.orEmpty()))
                     }
                     context.startActivity(Intent.createChooser(sendIntent, "导出 CSV"))
                 }
@@ -109,9 +114,10 @@ fun GradesRoute(
     }
 
     GradesUiScreen(
-        state = state,
+        state = state.copy(degreeReport = degree.report, degreeIssue = degree.issue),
         onAction = viewModel::onAction,
         resetTrigger = resetTrigger,
-        onNavigateToDegree = onNavigateToDegree
+        onNavigateToDegree = onNavigateToDegree,
+        onNavigateToSandbox = onNavigateToSandbox
     )
 }

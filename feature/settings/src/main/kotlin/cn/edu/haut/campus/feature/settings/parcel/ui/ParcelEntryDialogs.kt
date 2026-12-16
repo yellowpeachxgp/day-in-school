@@ -43,6 +43,7 @@ import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import cn.edu.haut.campus.core.campusservices.optCleanString
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
@@ -216,7 +217,7 @@ internal fun ParcelEntryForm(
                             rawNotificationText = notice
                         ).onSuccess { saved ->
                             onSaved(
-                                "已保存快递" + (saved.pickupCode?.let { " · 取件码 $it" } ?: " ${saved.trackingNumber}")
+                                "已保存快递" + (saved.pickupCode?.takeIf { saved.isPendingPickup() }?.let { " · 取件码 $it" } ?: " ${saved.trackingNumber}")
                             )
                         }.onFailure {
                             saving = false
@@ -480,7 +481,7 @@ internal fun ParcelTimelineDialog(
         mutableStateOf(parseStoredCheckpoints(parcel.checkpointsJson))
     }
 
-    val cleanPickup = parcel.pickupCode.cleanNullableLiteral()
+    val cleanPickup = parcel.pickupCode.cleanNullableLiteral()?.takeIf { parcel.isPendingPickup() }
     val cleanStation = parcel.stationName.cleanNullableLiteral() ?: "校园驿站"
     val cleanCarrier = parcel.carrierName.cleanNullLiteral("校园快递")
     XPeachAlertDialog(

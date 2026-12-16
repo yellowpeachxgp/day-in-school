@@ -36,6 +36,13 @@ class EmbeddedHautProcedurePackTest {
 
         assertEquals("haut.procedures", pack.packId)
         assertEquals(DisDatapackKind.PROCEDURE_GUIDE, pack.kind)
+        val refs = pack.items.flatMap { row ->
+            val procedure = requireNotNull(pack.procedureOrNull(row.id))
+            listOfNotNull(procedure.placeRef) + procedure.steps.mapNotNull { it.placeRef }
+        }
+        assertEquals(20, refs.size)
+        assertEquals(17, refs.count { "/campus/" in it })
+        assertEquals(3, refs.count { "/building/" in it })
         assertEquals(10, pack.items.size)
         assertEquals("e500477c292f3f736b70895b95659ff89a32a6d70043b524eac3535ea984bc2a", pack.artifactSha256)
         assertEquals("2026.11.29", pack.version)
@@ -93,6 +100,26 @@ class EmbeddedHautProcedurePackTest {
         assertTrue(regular.path.steps.any { it.id == "submit-review" })
         assertTrue(emergency.path.steps.none { it.id == "regular-referral" })
         assertTrue(emergency.path.steps.any { it.id == "submit-review" })
+    }
+
+    @Test
+    fun graduateCertificateBranchRetainsOriginalMaterialIndicesAndRejectsOffPathWrites() = runTest {
+        val pack = EmbeddedHautProcedurePack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 12, 16))
+        val scope = SchoolAccountScope(SchoolId("haut"), AccountId("test-account"), ProfileId("test-profile"))
+        val runner = FlowRunner(InMemoryGuideProgressStore())
+        val id = "graduate-id-reissue-or-replace"
+        runner.start(scope, pack, id)
+        val lost = runner.answer(scope, pack, id, "certificate-case", "lost")
+        assertTrue(lost.path.materials.any { it.name.contains("报纸") && it.required })
+        assertTrue(lost.path.materials.none { it.name == "破损研究生证" })
+        runner.setMaterialCompleted(scope, pack, id, 0, true)
+        runner.clearAnswerFrom(scope, pack, id, "certificate-case")
+        val damaged = runner.answer(scope, pack, id, "certificate-case", "damaged")
+        assertTrue(damaged.path.materials.none { it.name.contains("报纸") })
+        assertTrue(damaged.path.materials.any { it.name == "破损研究生证" && it.required })
+        val error = runCatching { runner.setMaterialNote(scope, pack, id, 0, "过期操作") }.exceptionOrNull()
+        assertTrue(error is cn.edu.haut.campus.core.guide.GuideOperationException)
+        assertTrue(runner.setMaterialCompleted(scope, pack, id, 5, true).snapshot.completedMaterials.containsKey(5))
     }
 
     @Test

@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.model.MomentsTextbookListing
 import cn.edu.haut.campus.core.model.PresetCampusCommunityCatalog
 import cn.edu.haut.campus.core.model.PresetCampusMomentsCatalog
 import cn.edu.haut.campus.core.model.PresetQqChannelItem
+import cn.edu.haut.campus.core.model.visibleAt
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -197,7 +198,10 @@ data class CloudSyncSnapshotResult(
     val syncSummaryMessage: String = "云端数据已完整同步",
     val needsReconfirmationBindingStudentNos: List<String> = emptyList(),
     val needsReconfirmationPlanIds: List<String> = emptyList(),
-    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList()
+    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList(),
+    val parcelSnapshotComplete: Boolean = true,
+    val addedParcelCount: Int = 0,
+    val bookingSnapshotComplete: Boolean = true
 )
 
 data class PkcePair(
@@ -648,6 +652,41 @@ object CampusCloudOidcHelper {
         }
     }
 
+    /** 清除本机缓存。授权凭据文件跨档案共享，只能按已绑定的服务地址与云用户精确移除。 */
+    fun wipeLocalAuthForAccount(storageDir: java.io.File, cloudBaseUrl: String, cloudUserId: String) {
+        require(cloudUserId.isNotBlank() && '|' !in cloudUserId)
+        val prefix = "${cloudBaseUrl.trim().trimEnd('/').lowercase()}|sub:${cloudUserId.trim()}|"
+        synchronized(persistenceLock) {
+            configurePersistentAuthStorageDir(storageDir)
+            ensurePersistentAuthStoreLoaded()
+            // 直接从磁盘过滤，不能用可能缺行的进程内快照覆盖其他档案。损坏或不可读时保留原件。
+            if (persistentAuthStoreFile.exists()) {
+                val root = JSONObject(persistentAuthStoreFile.readText(StandardCharsets.UTF_8))
+                val auth = root.getJSONObject("confirmed_auth")
+                val plans = root.getJSONObject("confirmed_plans")
+                val digest = root.optCleanString("sha256")
+                check(digest.isEmpty() || digest == computeStorePayloadSha256(auth.toString(), plans.toString())) {
+                    "共享授权缓存校验失败，请重试清除"
+                }
+                var changed = false
+                for (entries in listOf(auth, plans)) {
+                    val owned = entries.keys().asSequence().filter { it.startsWith(prefix) }.toList()
+                    for (key in owned) {
+                        entries.remove(key)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    root.put("sha256", computeStorePayloadSha256(auth.toString(), plans.toString()))
+                    writeCampusAuthStoreLocked(persistentAuthStoreFile, root)
+                }
+            }
+            scopedAuthMetadataCache.keys.removeAll { it.startsWith(prefix) }
+            confirmedAuthMetadataStore.keys.removeAll { it.startsWith(prefix) }
+            confirmedPlanProvenanceStore.keys.removeAll { it.startsWith(prefix) }
+        }
+    }
+
     private fun flushPersistedAuthStoreStrict() {
         synchronized(persistenceLock) {
             try {
@@ -679,30 +718,7 @@ object CampusCloudOidcHelper {
                     .put("confirmed_auth", confirmedObj)
                     .put("confirmed_plans", plansObj)
                     .put("sha256", sha256)
-                val targetFile = persistentAuthStoreFile
-                val parentDir = targetFile.parentFile
-                if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
-                    throw java.io.IOException("无法创建授权确认存储目录: ${parentDir.absolutePath}")
-                }
-                val tmpFile = java.io.File(targetFile.parentFile, "${targetFile.name}.tmp")
-                val bytes = root.toString().toByteArray(StandardCharsets.UTF_8)
-                java.io.FileOutputStream(tmpFile).use { fos ->
-                    fos.write(bytes)
-                    fos.flush()
-                    fos.fd.sync()
-                }
-                try {
-                    java.nio.file.Files.move(
-                        tmpFile.toPath(),
-                        targetFile.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                    )
-                } catch (_: Exception) {
-                    if (!tmpFile.renameTo(targetFile)) {
-                        throw java.io.IOException("原子重命名授权确认存储文件失败: ${targetFile.absolutePath}")
-                    }
-                }
+                writeCampusAuthStoreLocked(persistentAuthStoreFile, root)
             } catch (e: Exception) {
                 throw IllegalStateException("授权确认信息持久化落盘失败，已拒绝生效", e)
             }
@@ -920,19 +936,25 @@ object CampusCloudOidcHelper {
         }
     }
 
-    private fun updateScopedAuthMetadataFromSnapshotData(
-        cloudBaseUrl: String,
-        accessToken: String,
-        data: JSONObject?
-    ) {
-        if (data == null || accessToken.isBlank()) return
-        ensurePersistentAuthStoreLoaded()
+    /** 仅持有当前请求的待提交条目，不把学号键、原始响应或令牌附到同步结果。 */
+    class SnapshotAuthUpdate {
+        internal var entries: Map<String, ScopedCloudAuthMetadata> = emptyMap()
+        fun publish() = synchronized(persistenceLock) {
+            scopedAuthMetadataCache.putAll(entries)
+            entries = emptyMap()
+        }
+    }
+
+    private fun snapshotAuthMetadata(
+        cloudBaseUrl: String, accessToken: String, data: JSONObject
+    ): Map<String, ScopedCloudAuthMetadata> = buildMap {
+        val owner = data.optJSONObject("user")?.optCleanString("cloud_user_id").orEmpty()
         val serverAuthVer = data.optInt("auth_version", 0)
         val consentsArr = data.optJSONArray("consents") ?: JSONArray()
         val latestConsentBySchool = mutableMapOf<String, String>()
         for (i in 0 until consentsArr.length()) {
             val c = consentsArr.optJSONObject(i) ?: continue
-            if (!c.optCleanString("withdrawn_at").isEmpty()) continue
+            if (c.optCleanString("withdrawn_at").isNotEmpty() || (c.has("cloud_user_id") && c.opt("cloud_user_id") != owner)) continue
             val sId = c.optCleanString("school_id", "haut").lowercase()
             val cId = c.optCleanString("id")
             if (cId.isNotEmpty()) {
@@ -943,6 +965,7 @@ object CampusCloudOidcHelper {
         val activeBindingsBySchool = mutableMapOf<String, MutableList<Pair<String, ScopedCloudAuthMetadata>>>()
         for (i in 0 until bindingsArr.length()) {
             val b = bindingsArr.optJSONObject(i) ?: continue
+            if (b.has("cloud_user_id") && b.opt("cloud_user_id") != owner) continue
             val sId = b.optCleanString("school_id", "haut").lowercase()
             val bId = b.optCleanString("id")
             val sno = b.optCleanString("student_no")
@@ -965,9 +988,7 @@ object CampusCloudOidcHelper {
                 consentId = cId.takeIf { it.isNotEmpty() },
                 confirmedByClientAction = keepConfirmed
             )
-            if (bindKey != null) {
-                scopedAuthMetadataCache[bindKey] = meta
-            }
+            if (bindKey != null) put(bindKey, meta)
             activeBindingsBySchool.getOrPut(sId) { mutableListOf() }.add(sno to meta)
         }
         for ((sId, list) in activeBindingsBySchool) {
@@ -975,48 +996,13 @@ object CampusCloudOidcHelper {
             val distinctStudentNos = list.map { it.first }.filter { it.isNotEmpty() && !it.contains("***") }.distinct()
             val isSingleStudentScope =
                 distinctBindIds.size == 1 || (distinctStudentNos.size == 1 && list.all { it.first == distinctStudentNos.first() })
-            val wildcardMeta = if (isSingleStudentScope) {
-                list.last().second
-            } else {
-                ScopedCloudAuthMetadata(
-                    authVersion = serverAuthVer,
-                    bindingId = null,
-                    consentId = latestConsentBySchool[sId],
-                    confirmedByClientAction = false
-                )
-            }
-            scopedAuthMetadataCache[buildAuthScopeKey(cloudBaseUrl, accessToken, sId, null)] = wildcardMeta
+            val wildcardMeta = if (isSingleStudentScope) list.last().second
+                else ScopedCloudAuthMetadata(serverAuthVer, null, latestConsentBySchool[sId])
+            put(buildAuthScopeKey(cloudBaseUrl, accessToken, sId, null), wildcardMeta)
         }
         if (activeBindingsBySchool.isEmpty() && serverAuthVer > 0) {
             val wildcardKey = buildAuthScopeKey(cloudBaseUrl, accessToken, "haut", null)
-            scopedAuthMetadataCache[wildcardKey] = ScopedCloudAuthMetadata(
-                authVersion = serverAuthVer,
-                bindingId = null,
-                consentId = latestConsentBySchool["haut"],
-                confirmedByClientAction = false
-            )
-        }
-    }
-
-    private fun prefetchScopedAuthMetadata(
-        cloudBaseUrl: String,
-        accessToken: String,
-        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
-    ) {
-        val transport = httpTransport ?: ::httpJsonRequest
-        runCatching {
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = transport(
-                "GET",
-                "$cleanBase/api/v1/sync/snapshot",
-                null,
-                accessToken,
-                emptyMap()
-            )
-            val root = JSONObject(raw)
-            if (root.optBoolean("ok", false)) {
-                updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, root.optJSONObject("data"))
-            }
+            put(wildcardKey, ScopedCloudAuthMetadata(serverAuthVer, null, latestConsentBySchool["haut"]))
         }
     }
 
@@ -2703,11 +2689,46 @@ object CampusCloudOidcHelper {
         }.getOrNull()
     }
 
-    /**
-     * 与 https://campus.yellowpeachxgp.com/api/v1/sync/snapshot 进行双向同步：
-     * 1. 上推本地绑定的学号、本地导入/小米同步的快递包裹与已取件状态、已取消的预约任务
-     * 2. 拉回 XPeach 最新 🍑 余额、网页端创建的占座预约计划与账单、网页端录入的快递包裹
-     */
+    /** 普通同步和手动核实共用。嵌套的原预约凭据只能佐证归属，不能替代本次学校退座回执。 */
+    fun hasConsistentSchoolReceipt(job: JSONObject, owner: String?, school: String?, student: String?): Boolean {
+        fun JSONObject.text(key: String) = (opt(key) as? String)?.trim()?.takeIf { it.cleanNullableLiteral() == it }
+        fun JSONObject.matches(key: String, value: String?) = isNull(key) || (value != null && text(key) == value)
+        val snake = !job.isNull("school_reservation")
+        val camel = !job.isNull("schoolReservation")
+        val receipt = job.optJSONObject("school_reservation") ?: job.optJSONObject("schoolReservation")
+        if ((snake && camel) || ((snake || camel) && receipt == null)) return false
+        val evidence = receipt?.optJSONObject("confirmed_booking_evidence")
+        if (receipt != null && !receipt.isNull("confirmed_booking_evidence") && evidence == null) return false
+        for (row in listOfNotNull(receipt, evidence)) {
+            if ((row.has("_stopPersistencePending") && row.opt("_stopPersistencePending") != false) ||
+                (row.has("cloud_user_id") && row.opt("cloud_user_id") != owner) ||
+                !row.matches("school_id", school) || !row.matches("student_no", student) ||
+                !row.matches("job_id", job.text("id")) || !row.matches("plan_id", job.text("plan_id"))
+            ) return false
+        }
+        val booking = receipt?.text("external_booking_id")
+        if (receipt != null && !receipt.isNull("external_booking_id") && booking == null) return false
+        val original = evidence?.text("external_booking_id")
+        if (evidence != null && !evidence.isNull("external_booking_id") && original == null) return false
+        if (booking != null && original != null && booking != original) return false
+        if ((booking != null || original != null) && !job.matches("external_booking_id", booking ?: original)) return false
+        val cancelled = "SCHOOL_CANCELLED"
+        val state = job.text("state")
+        val cancellation = job.text("school_cancellation_state")
+        val official = receipt?.text("official_status")
+        val result = receipt?.text("school_cancellation_state")
+        val pending = setOf("CANCEL_RESULT_UNKNOWN", "CANCEL_IN_PROGRESS")
+        if ((official in pending || result in pending) && state !in pending && cancellation !in pending) return false
+        if (receipt != null && state == "CANCELLED") return false
+        if (official == "CANCELLED" || (official == "CONFIRMED" && state in setOf("ARMED", "FAILED", "EXPIRED"))) return false
+        if (cancelled !in listOf(state, job.text("display_status"), cancellation, official, result)) return true
+        return receipt != null && booking != null && state == cancelled && cancellation == cancelled &&
+            (!job.has("display_status") || job.text("display_status") == cancelled) &&
+            job.text("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN") &&
+            official == cancelled && receipt.matches("school_cancellation_state", cancelled)
+    }
+
+    /** 双向快照只接收已确认的计划组。普通同步不代替显式停止或退座后的专用回读。 */
     fun syncCloudSnapshot(
         accessToken: String,
         studentNo: String?,
@@ -2717,8 +2738,11 @@ object CampusCloudOidcHelper {
         localActiveCloudPlans: List<CloudUnsyncedPlanUpsertDto> = emptyList(),
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
         expectedCloudUserId: String? = null,
+        expectedSchoolId: String? = null,
+        authUpdate: SnapshotAuthUpdate? = null,
         httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): CloudSyncSnapshotResult? {
+        authUpdate?.entries = emptyMap()
         if (accessToken.isBlank()) return null
         val transport = httpTransport ?: ::httpJsonRequest
         return runCatching {
@@ -2728,12 +2752,20 @@ object CampusCloudOidcHelper {
             val cleanStudentNo = studentNo?.trim().orEmpty()
             val hasBindingOrPlanPush = cleanStudentNo.isNotEmpty() || localActiveCloudPlans.isNotEmpty()
             val priorLocalMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", cleanStudentNo.ifEmpty { null })
-            if (hasBindingOrPlanPush &&
-                (priorLocalMeta == null || priorLocalMeta.authVersion <= 0 || priorLocalMeta.bindingId.isNullOrBlank() || priorLocalMeta.consentId.isNullOrBlank())
-            ) {
-                prefetchScopedAuthMetadata(cleanBase, accessToken, httpTransport = transport)
-            }
-            val currentMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", cleanStudentNo.ifEmpty { null })
+            // 预取只供本次上推判断，不向共享缓存发布任何内容。
+            val prefetched = if (hasBindingOrPlanPush && (priorLocalMeta == null || priorLocalMeta.authVersion <= 0 ||
+                    priorLocalMeta.bindingId.isNullOrBlank() || priorLocalMeta.consentId.isNullOrBlank())) {
+                runCatching {
+                    val root = JSONObject(transport("GET", "$cleanBase/api/v1/sync/snapshot", null, accessToken, emptyMap()))
+                    val data = root.getJSONObject("data")
+                    if (!root.optBoolean("ok") || (cleanExpectedUser.isNotEmpty() &&
+                            data.optJSONObject("user")?.optCleanString("cloud_user_id") != cleanExpectedUser)) emptyMap()
+                    else snapshotAuthMetadata(cleanBase, accessToken, data)
+                }.getOrNull().orEmpty()
+            } else emptyMap()
+            fun metadata(student: String) = prefetched[buildAuthScopeKey(cleanBase, accessToken, "haut", student)]
+                ?: resolveScopedAuthMetadata(cleanBase, accessToken, "haut", student)
+            val currentMeta = metadata(cleanStudentNo)
             val knownAuthVer = currentMeta?.authVersion ?: 0
             val knownBindId = currentMeta?.bindingId
             val knownConsentId = currentMeta?.consentId
@@ -2752,23 +2784,11 @@ object CampusCloudOidcHelper {
             }
             if (cleanStudentNo.isNotEmpty()) {
                 if (canPushBinding) {
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "BINDING",
-                            itemId = cleanStudentNo,
-                            status = "SYNCED"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("BINDING", cleanStudentNo, "SYNCED"))
                 } else {
                     needsReconfirmationBindings.add(cleanStudentNo)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "BINDING",
-                            itemId = cleanStudentNo,
-                            status = "NEEDS_RECONFIRMATION",
-                            reason = "学校账号授权世代已更新（当前 v$knownAuthVer），需重新确认授权后方可同步凭据"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("BINDING", cleanStudentNo, "NEEDS_RECONFIRMATION",
+                        "学校账号授权世代已更新（当前 v$knownAuthVer），需重新确认授权后方可同步凭据"))
                 }
             }
 
@@ -2776,8 +2796,7 @@ object CampusCloudOidcHelper {
             val eligiblePlanUpserts = mutableListOf<Pair<CloudUnsyncedPlanUpsertDto, ScopedCloudAuthMetadata>>()
             for (lp in localActiveCloudPlans) {
                 val planSno = lp.studentNo?.trim()?.takeIf { it.isNotEmpty() } ?: cleanStudentNo
-                val planScopeMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", planSno.ifEmpty { null })
-                    ?: currentMeta
+                val planScopeMeta = metadata(planSno) ?: currentMeta
                 val serverVer = planScopeMeta?.authVersion ?: knownAuthVer
                 val serverBindId = planScopeMeta?.bindingId
                 val serverConsentId = planScopeMeta?.consentId
@@ -2809,23 +2828,11 @@ object CampusCloudOidcHelper {
                         confirmedByClientAction = true
                     )
                     eligiblePlanUpserts.add(lp to effectiveMeta)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "PLAN",
-                            itemId = lp.planId,
-                            status = "SYNCED"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("PLAN", lp.planId, "SYNCED"))
                 } else {
                     needsReconfirmationPlans.add(lp.planId)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "PLAN",
-                            itemId = lp.planId,
-                            status = "NEEDS_RECONFIRMATION",
-                            reason = "预约计划缺少可验证的授权版本来源或未经当前授权世代（v${serverVer.coerceAtLeast(1)}）确认，需重新确认后恢复同步"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("PLAN", lp.planId, "NEEDS_RECONFIRMATION",
+                        "预约计划缺少可验证的授权版本来源或未经当前授权世代（v${serverVer.coerceAtLeast(1)}）确认，需重新确认后恢复同步"))
                 }
             }
 
@@ -2835,29 +2842,16 @@ object CampusCloudOidcHelper {
                 eligiblePlanUpserts.isNotEmpty() -> eligiblePlanUpserts.first().second.authVersion
                 else -> 0
             }
-            if (effectiveTopAuthVer > 0) {
-                bodyObj.put("auth_version", effectiveTopAuthVer)
-            }
+            if (effectiveTopAuthVer > 0) bodyObj.put("auth_version", effectiveTopAuthVer)
             if (canPushBinding && cleanStudentNo.isNotEmpty()) {
                 val bindingObj = JSONObject()
                     .put("school_id", "haut")
                     .put("student_no", cleanStudentNo)
-                if (!knownBindId.isNullOrBlank()) {
-                    bindingObj.put("binding_id", knownBindId)
-                }
-                if (!knownConsentId.isNullOrBlank()) {
-                    bindingObj.put("consent_id", knownConsentId)
-                }
-                if (knownAuthVer > 0) {
-                    bindingObj.put("auth_version", knownAuthVer)
-                }
-                if (!delegatedSecret.isNullOrBlank()) {
-                    bindingObj.put("delegated_secret", delegatedSecret)
-                }
-                bodyObj.put(
-                    "school_binding_upserts",
-                    JSONArray().put(bindingObj)
-                )
+                if (!knownBindId.isNullOrBlank()) bindingObj.put("binding_id", knownBindId)
+                if (!knownConsentId.isNullOrBlank()) bindingObj.put("consent_id", knownConsentId)
+                if (knownAuthVer > 0) bindingObj.put("auth_version", knownAuthVer)
+                if (!delegatedSecret.isNullOrBlank()) bindingObj.put("delegated_secret", delegatedSecret)
+                bodyObj.put("school_binding_upserts", JSONArray().put(bindingObj))
             }
             bodyObj.putParcelSnapshotChanges(localParcels)
             if (cancelledJobOrPlanIds.isNotEmpty()) {
@@ -2894,65 +2888,88 @@ object CampusCloudOidcHelper {
                 bodyObj.put("reservation_plan_upserts", planUpsertsArr)
             }
 
-            val raw = transport(
-                "POST",
-                "$cleanBase/api/v1/sync/snapshot",
-                bodyObj.toString(),
-                accessToken,
-                emptyMap()
-            )
+            val raw = transport("POST", "$cleanBase/api/v1/sync/snapshot", bodyObj.toString(), accessToken, emptyMap())
             val root = JSONObject(raw)
             if (!root.optBoolean("ok", false)) return null
             val data = root.getJSONObject("data")
             val userObj = data.optJSONObject("user") ?: JSONObject()
             val responseCloudUserId = userObj.optCleanString("cloud_user_id")
-            if (cleanExpectedUser.isNotEmpty() &&
-                (responseCloudUserId.isEmpty() || responseCloudUserId != cleanExpectedUser)
-            ) {
-                return null
-            }
-            updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, data)
+            if (cleanExpectedUser.isNotEmpty() && responseCloudUserId != cleanExpectedUser) return null
             val walletObj = data.optJSONObject("wallet") ?: JSONObject()
-            val bindingsArr = data.optJSONArray("school_bindings") ?: JSONArray()
-            val jobsArr = data.optJSONArray("reservation_jobs") ?: JSONArray()
-            val ordersArr = data.optJSONArray("orders") ?: JSONArray()
             val parcelsArr = data.optJSONArray("parcels") ?: JSONArray()
             val syncReportObj = data.optJSONObject("sync_report")
+            fun rows(key: String) = data.optJSONArray(key)?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.orEmpty()
+            fun JSONObject.foreignOwner() = has("cloud_user_id") && opt("cloud_user_id") != responseCloudUserId
+            fun JSONObject.student() = (opt("student_no") as? String).cleanNullableLiteral()?.takeUnless { "***" in it }
+            val bindings = rows("school_bindings").filterNot { it.foreignOwner() }
+            val bindingStudentById = bindings.mapNotNull { binding ->
+                val id = binding.optNullableCleanString("id") ?: return@mapNotNull null
+                binding.student()?.let { id to it }
+            }.toMap()
+            val boundStudentNo = bindings.firstOrNull()?.student()
 
-            val bindingStudentById = LinkedHashMap<String, String>()
-            for (i in 0 until bindingsArr.length()) {
-                val bObj = bindingsArr.optJSONObject(i) ?: continue
-                val bId = bObj.optCleanString("id")
-                val bSno = bObj.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
-                if (bId.isNotEmpty() && !bSno.isNullOrBlank()) {
-                    bindingStudentById[bId] = bSno
+            // 先扫父计划及全部子任务，后出现的未落盘标记同样阻断整组。仅缺省或布尔 false 可放行。
+            fun JSONObject.deferBooking() = foreignOwner() ||
+                (has("_stopPersistencePending") && opt("_stopPersistencePending") != false)
+            fun JSONObject.text(key: String) = (opt(key) as? String).cleanNullableLiteral()
+            val jobRows = rows("reservation_jobs")
+            val parents = rows("reservation_plans")
+            val groups = jobRows.groupBy { it.text("plan_id") }
+            val byId = jobRows.groupBy { it.text("id") }
+            val byPlan = parents.groupBy { it.text("id") }
+            val deferredPlans = parents.filter { it.deferBooking() }.mapTo(mutableSetOf()) { it.text("id") }
+            // 已核实退座的任务还必须属于唯一、确已停用且无在途任务的计划。
+            fun JSONObject.hasInactiveGroup(): Boolean {
+                val id = text("id") ?: return false
+                val plan = text("plan_id") ?: return false
+                val parent = byPlan[plan]?.singleOrNull() ?: return false
+                val intent = parent.opt("user_intent_state") as? String ?: return false
+                if (byId[id]?.size != 1 || parent.opt("enabled") != false || intent !in setOf("REVOKED", "STOP_REQUESTED")) return false
+                val children = groups.getValue(plan)
+                val scope = children + parent
+                if (scope.mapNotNull { it.student() }.distinct().size > 1 ||
+                    (scope.mapNotNull { it.text("school_id") } + listOfNotNull(expectedSchoolId)).distinct().size > 1) return false
+                return children.all {
+                    it.text("id")?.let { key -> byId[key]?.size } == 1 && it.opt("user_intent_state") == intent &&
+                        (!it.has("parent_plan_enabled") || it.opt("parent_plan_enabled") == false) &&
+                        (!it.has("parent_plan_user_intent_state") || it.opt("parent_plan_user_intent_state") == intent) &&
+                        it.text("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
+                        it.text("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
                 }
             }
-            val boundStudentNo = if (bindingsArr.length() > 0) {
-                val b0 = bindingsArr.optJSONObject(0)
-                b0?.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
-            } else null
-
+            for (job in jobRows) {
+                val binding = job.text("school_binding_id") ?: job.text("binding_id")
+                val student = job.student() ?: binding?.let { bindingStudentById[it] }
+                val school = expectedSchoolId ?: job.text("school_id")
+                if (job.deferBooking() || !hasConsistentSchoolReceipt(job, responseCloudUserId, school, student) ||
+                    (job.optCleanString("state") == "SCHOOL_CANCELLED" && !job.hasInactiveGroup())
+                ) deferredPlans += job.text("plan_id")
+            }
+            // 未能辨认待核计划时只暂停预约部分。隔离集合仅在本次响应内使用，不传给界面或日志。
+            val partialBookings = deferredPlans.isNotEmpty()
+            val unscoped = null in deferredPlans
+            fun JSONObject.deferred(): Boolean {
+                if (!partialBookings) return false
+                val planId = text("plan_id")
+                return unscoped || planId == null || planId in deferredPlans
+            }
+            val deferredJobs = jobRows.filter { it.deferred() }.mapTo(mutableSetOf()) { it.optCleanString("id") }
             val jobs = buildList {
-                for (i in 0 until jobsArr.length()) {
-                    val j = jobsArr.optJSONObject(i) ?: continue
-                    val seatsArr = j.optJSONArray("candidate_seats") ?: JSONArray()
-                    val seats = buildList {
-                        for (k in 0 until seatsArr.length()) {
-                            val s = seatsArr.optString(k).cleanNullLiteral()
-                            if (s.isNotEmpty()) add(s)
-                        }
-                    }
+                for (j in jobRows) {
                     val jId = j.optCleanString("id")
                     val jPlanId = j.optCleanString("plan_id")
+                    if (j.deferred() || jId in deferredJobs) continue
+                    val seats = j.optJSONArray("candidate_seats")?.let { array ->
+                        (0 until array.length()).mapNotNull { array.optString(it).cleanNullableLiteral() }
+                    }.orEmpty()
                     val jobBindId = j.optNullableCleanString("school_binding_id")
                         ?: j.optNullableCleanString("binding_id")
-                    val provForJobPlan = if (jPlanId.isNotBlank()) {
-                        resolveScopedPlanProvenance(cleanBase, accessToken, jPlanId)
-                    } else {
-                        null
+                    val provForJobPlan = jPlanId.takeIf { it.isNotBlank() }?.let {
+                        resolveScopedPlanProvenance(cleanBase, accessToken, it)
                     }
-                    val verifiedJobStudentNo = j.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
+                    val verifiedJobStudentNo = j.student()
                         ?: jobBindId?.let { bindingStudentById[it] }
                         ?: provForJobPlan?.takeIf { jobBindId.isNullOrBlank() || it.bindingId == jobBindId }
                             ?.studentNo?.takeIf { it.isNotBlank() && !it.contains("***") }
@@ -2960,27 +2977,17 @@ object CampusCloudOidcHelper {
                     val bookingDate = j.optCleanString("booking_local_date")
                     val repDays = j.optInt("repeat_days", 1).coerceIn(1, 30)
                     val remDays = j.optInt("remaining_days", repDays).coerceIn(0, 30)
-                    val norm = normalizeCloudJobConfirmation(
-                        jobId = jId,
-                        job = j,
-                        sr = sr,
-                        orderObj = null,
-                        defaultStateWhenMissing = "ARMED"
-                    )
-                    val preservePendingCancelBookingId = if (
-                        norm.state == "CANCEL_RESULT_UNKNOWN" ||
-                        norm.schoolCancellationState == "CANCEL_RESULT_UNKNOWN" ||
-                        norm.schoolCancellationState == "MANUAL_ACTION_REQUIRED"
-                    ) {
-                        sr?.optNullableCleanString("external_booking_id")
-                            ?: j.optNullableCleanString("external_booking_id")
-                    } else {
-                        null
+                    val norm = normalizeCloudJobConfirmation(jId, j, sr, defaultStateWhenMissing = "ARMED")
+                    val cancellationBookingId = when {
+                        norm.state == "SCHOOL_CANCELLED" -> sr?.text("external_booking_id")
+                        norm.state == "CANCEL_RESULT_UNKNOWN" || norm.schoolCancellationState == "MANUAL_ACTION_REQUIRED" ->
+                            sr?.optNullableCleanString("external_booking_id") ?: j.optNullableCleanString("external_booking_id")
+                        else -> null
                     }
                     add(
                         CloudSyncedReservationJobDto(
                             jobId = jId,
-                            planId = j.optCleanString("plan_id"),
+                            planId = jPlanId,
                             areaCode = j.optCleanString("area_code", "4F_NORTH"),
                             areaName = j.optCleanString("area_name", "4楼北自习区"),
                             candidateSeats = seats,
@@ -2988,7 +2995,7 @@ object CampusCloudOidcHelper {
                             targetLocalDate = bookingDate,
                             targetLocalTime = j.optCleanString("target_local_time", "07:00:00"),
                             state = norm.state,
-                            externalBookingId = norm.verifiedBookingId.takeIf { it.isNotBlank() } ?: preservePendingCancelBookingId,
+                            externalBookingId = norm.verifiedBookingId.takeIf { it.isNotBlank() } ?: cancellationBookingId,
                             evidenceSha256 = norm.evidenceSha256.takeIf { it.isNotBlank() },
                             bookedSeatAlias = norm.seatAlias.takeIf { it.isNotBlank() },
                             bookedRegionAlias = norm.regionAlias.takeIf { it.isNotBlank() },
@@ -3008,49 +3015,33 @@ object CampusCloudOidcHelper {
                 }
             }
 
-            val orders = buildList {
-                for (i in 0 until ordersArr.length()) {
-                    val o = ordersArr.optJSONObject(i) ?: continue
-                    add(
-                        CloudSyncedOrderDto(
-                            orderId = o.optCleanString("id"),
-                            jobId = o.optCleanString("job_id"),
-                            pricePeach = o.optDouble("price_peach", 0.1),
-                            paymentState = o.optCleanString("payment_state", "PAID"),
-                            paidAtIso = o.optNullableCleanString("paid_at"),
-                            createdAtIso = o.optCleanString("created_at")
-                        )
-                    )
-                }
+            val orders = rows("orders").mapNotNull { order ->
+                val jobId = order.optCleanString("job_id")
+                if (unscoped || jobId in deferredJobs || order.optCleanString("plan_id") in deferredPlans ||
+                    order.foreignOwner()) return@mapNotNull null
+                CloudSyncedOrderDto(
+                    orderId = order.optCleanString("id"),
+                    jobId = jobId,
+                    pricePeach = order.optDouble("price_peach", 0.1),
+                    paymentState = order.optCleanString("payment_state", "PAID"),
+                    paidAtIso = order.optNullableCleanString("paid_at"),
+                    createdAtIso = order.optCleanString("created_at")
+                )
             }
 
-            val parcels = buildList {
-                for (i in 0 until parcelsArr.length()) {
-                    val p = parcelsArr.optJSONObject(i) ?: continue
-                    val tn = p.optCleanString("tracking_number")
-                    if (tn.isBlank()) continue
-                    add(
-                        CloudSyncedParcelDto(
-                            id = p.optCleanString("id"),
-                            trackingNumber = tn,
-                            carrierCode = p.optCleanString("carrier_code", "cainiao"),
-                            carrierName = p.optCleanString("carrier_name", "校园快递"),
-                            status = p.optCleanString("status", "IN_TRANSIT"),
-                            pickupCode = p.optNullableCleanString("pickup_code"),
-                            stationName = p.optNullableCleanString("station_name"),
-                            itemTitle = p.optNullableCleanString("item_title"),
-                            rawNotificationText = p.optNullableCleanString("raw_notification_text")
-                        )
-                    )
-                }
-            }
-
+            val parcels = parseCloudParcels(parcelsArr)
             val campusContentObj = data.optJSONObject("campus_content")
-            val parsedCampusContent = campusContentObj?.let { parseCampusContentJson(it) }
+            val parsedCampusContent = campusContentObj?.let { readPublishedCatalog(it) }
             val serverReconfirmCount = syncReportObj?.optInt("plans_needing_reconfirmation_count", 0) ?: 0
             val totalReconfirmCount = needsReconfirmationPlans.size + needsReconfirmationBindings.size + serverReconfirmCount
-            val syncStatus = if (totalReconfirmCount > 0) "PARTIAL_NEEDS_RECONFIRMATION" else "FULLY_SYNCED"
+            val syncStatus = when {
+                totalReconfirmCount > 0 -> "PARTIAL_NEEDS_RECONFIRMATION"
+                partialBookings -> "PARTIAL_BOOKINGS"
+                else -> "FULLY_SYNCED"
+            }
             val syncSummaryMessage = when {
+                partialBookings && totalReconfirmCount > 0 -> "部分预约状态待核实，另有授权需要重新确认"
+                partialBookings -> "部分预约状态待核实，请稍后重新同步"
                 needsReconfirmationPlans.isNotEmpty() ->
                     "余额已更新，${needsReconfirmationPlans.size} 个预约计划需要重新确认授权"
                 needsReconfirmationBindings.isNotEmpty() ->
@@ -3071,17 +3062,19 @@ object CampusCloudOidcHelper {
                 affCode = walletObj.optCleanString("aff_code", ""),
                 boundStudentNo = boundStudentNo,
                 jobs = jobs,
+                bookingSnapshotComplete = !partialBookings,
                 orders = orders,
                 parcels = parcels,
+                parcelSnapshotComplete = data.optJSONArray("parcels")?.length() == parcels.size,
                 campusContent = parsedCampusContent,
-                campusContentRawJson = campusContentObj?.toString(),
+                campusContentRawJson = campusContentObj?.takeIf { parsedCampusContent != null }?.toString(),
                 authVersion = data.optInt("auth_version", 1).coerceAtLeast(1),
                 syncStatus = syncStatus,
                 syncSummaryMessage = syncSummaryMessage,
                 needsReconfirmationBindingStudentNos = needsReconfirmationBindings.distinct(),
                 needsReconfirmationPlanIds = needsReconfirmationPlans.distinct(),
                 itemOutcomes = itemOutcomes
-            )
+            ).also { authUpdate?.entries = snapshotAuthMetadata(cleanBase, accessToken, data) }
         }.getOrNull()
     }
 
@@ -3091,59 +3084,75 @@ object CampusCloudOidcHelper {
      */
     fun fetchPublicCampusContent(
         schoolId: String = "haut",
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL
+        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Pair<CampusCommunityCloudCatalog, String>? {
         return runCatching {
             val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = httpJsonRequest(
-                method = "GET",
-                url = "$cleanBase/api/v1/campus-content?school_id=$schoolId",
-                bodyJson = null,
-                bearerToken = null
-            )
+            val transport = httpTransport ?: ::httpJsonRequest
+            val raw = transport("GET", "$cleanBase/api/v1/campus-content?school_id=$schoolId", null, null, emptyMap())
             val root = JSONObject(raw)
             if (!root.optBoolean("ok", false)) return null
             val data = root.optJSONObject("data") ?: return null
-            val catalog = parseCampusContentJson(data) ?: return null
+            val catalog = readPublishedCatalog(data)?.takeIf { it.schoolId == schoolId } ?: return null
             catalog to data.toString()
         }.getOrNull()
     }
 
-    fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? {
+    internal fun readPublishedCatalog(data: JSONObject): CampusCommunityCloudCatalog? =
+        data.readCompleteCatalog(::parseCampusContentJson)
+
+    fun parseCampusContentJsonString(rawJson: String?): CampusCommunityCloudCatalog? =
+        campusContentObject(rawJson)?.let(::parseCampusContentJson)
+
+    private fun campusContentObject(rawJson: String?): JSONObject? {
         if (rawJson.isNullOrBlank()) return null
-        return runCatching {
-            parseCampusContentJson(JSONObject(rawJson))
-        }.getOrNull()
+        return runCatching { JSONObject(rawJson) }.getOrNull()
     }
 
-    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? {
+    /** 离线缓存只保留实际收到的条目和原始时段。残缺的旧快照仍可读取已有社团。 */
+    fun decodeCampusContentSource(rawJson: String?): CampusCommunityCloudCatalog? =
+        campusContentObject(rawJson)?.let { decodeCampusContent(it, useLegacyLists = false) }?.takeIf { it.isFromCloud }
+
+    fun parseCampusContentJson(data: JSONObject): CampusCommunityCloudCatalog? =
+        decodeCampusContent(data, useLegacyLists = true)?.visibleAt(System.currentTimeMillis())
+
+    private fun decodeCampusContent(data: JSONObject, useLegacyLists: Boolean): CampusCommunityCloudCatalog? {
         return runCatching {
-            val schoolId = data.optCleanString("school_id", "haut").ifBlank { "haut" }
-            val version = data.optLong("version", 1L).coerceAtLeast(1L)
+            for (field in listOf("channels", "clubs", "competitions")) {
+                require(!data.has(field) || data.optJSONArray(field) != null)
+            }
+            require(!data.has("bulletin") || data.optJSONObject("bulletin") != null)
+            val schoolId = if (data.has("school_id")) data.optCleanString("school_id") else "haut"
+            require(schoolId.isNotEmpty())
+            val version = data.opt("version")?.toString()?.toLongOrNull() ?: return@runCatching null
             if (version < 2L) return@runCatching null
             val updatedAt = data.optCleanString("updated_at", "")
             val bObj = data.optJSONObject("bulletin")
-            val bulletin = if (bObj != null) {
+            val bulletin = if (bObj != null && bObj.contentEnabled()) {
+                val title = bObj.optCleanString("title")
+                require(title.isNotBlank())
                 CampusCommunityBulletin(
-                    enabled = bObj.optBoolean("enabled", true),
-                    title = bObj.optCleanString("title", "河工大合作社团与交流群云端直通车"),
+                    enabled = true,
+                    availability = bObj.contentAvailability(),
+                    title = title,
                     content = bObj.optCleanString("content", ""),
                     tag = bObj.optCleanString("tag", "云端实时同步").ifBlank { "云端实时同步" },
                     actionUrl = bObj.optCleanString("action_url", "")
                 )
             } else {
-                CampusCommunityBulletin()
+                CampusCommunityBulletin(enabled = false, title = "", content = "", tag = "")
             }
 
             val chArr = data.optJSONArray("channels")
             val parsedChannels = buildList {
                 if (chArr != null) {
                     for (i in 0 until chArr.length()) {
-                        val ch = chArr.optJSONObject(i) ?: continue
-                        if (!ch.optBoolean("enabled", true)) continue
+                        val ch = chArr.getJSONObject(i)
+                        if (!ch.contentEnabled()) continue
                         val id = ch.optCleanString("id")
                         val title = ch.optCleanString("title")
-                        if (id.isEmpty() || title.isEmpty()) continue
+                        require(id.isNotEmpty() && title.isNotEmpty())
                         add(
                             PresetQqChannelItem(
                                 id = id,
@@ -3152,6 +3161,7 @@ object CampusCloudOidcHelper {
                                 tagLabel = ch.optCleanString("tag_label", ch.optCleanString("tagLabel", "频道")).ifBlank { "频道" },
                                 defaultInviteUrl = ch.optCleanString("invite_url", ch.optCleanString("defaultInviteUrl", "https://pd.qq.com/s/hautcampus")),
                                 channelNumberHint = ch.optCleanString("channel_number_hint", "点击加入").ifBlank { "点击加入" },
+                                availability = ch.contentAvailability(),
                                 enabled = true,
                                 pinned = ch.optBoolean("pinned", false),
                                 sortOrder = ch.optInt("sort_order", (i + 1) * 10)
@@ -3165,11 +3175,11 @@ object CampusCloudOidcHelper {
             val parsedClubs = buildList {
                 if (clArr != null) {
                     for (i in 0 until clArr.length()) {
-                        val cl = clArr.optJSONObject(i) ?: continue
-                        if (!cl.optBoolean("enabled", true)) continue
+                        val cl = clArr.getJSONObject(i)
+                        if (!cl.contentEnabled()) continue
                         val id = cl.optCleanString("id")
                         val name = cl.optCleanString("name")
-                        if (id.isEmpty() || name.isEmpty()) continue
+                        require(id.isNotEmpty() && name.isNotEmpty())
                         val hlArr = cl.optJSONArray("highlights")
                         val highlights = buildList {
                             if (hlArr != null) {
@@ -3185,6 +3195,7 @@ object CampusCloudOidcHelper {
                             cl.optCleanString("activityVenue", presetClub?.activityVenue ?: "大学生活动中心")
                         ).ifBlank { "大学生活动中心" }
                         val isLegacyComputerServiceVenue = id == "club_partner_computer_service" &&
+                            !cl.has("valid_from") && !cl.has("valid_until") &&
                             (rawVenue.contains("8号") || rawVenue.contains("活动中心"))
                         val normalizedVenue = if (isLegacyComputerServiceVenue) {
                             "莲花街校区 学生宿舍F01 W111"
@@ -3193,8 +3204,10 @@ object CampusCloudOidcHelper {
                         }
                         val normalizedCampusName = if (isLegacyComputerServiceVenue) {
                             "莲花街校区"
+                        } else if (cl.has("campus_name")) {
+                            cl.optCleanString("campus_name")
                         } else {
-                            cl.optCleanString("campus_name", cl.optCleanString("campusName", presetClub?.campusName.orEmpty()))
+                            cl.optCleanString("campusName", presetClub?.campusName.orEmpty())
                         }
                         val normalizedBuildingName = if (isLegacyComputerServiceVenue) {
                             "学生宿舍F01"
@@ -3219,6 +3232,9 @@ object CampusCloudOidcHelper {
                                 summary = cl.optCleanString("summary", ""),
                                 qqGroupNumber = cl.optCleanString("qq_group_number", cl.optCleanString("qqGroupNumber", "")),
                                 highlights = highlights,
+                                availability = if (isLegacyComputerServiceVenue) {
+                                    cl.contentAvailability().copy(campusName = normalizedCampusName)
+                                } else cl.contentAvailability(),
                                 enabled = true,
                                 pinned = cl.optBoolean("pinned", false),
                                 sortOrder = cl.optInt("sort_order", (i + 1) * 10)
@@ -3232,11 +3248,11 @@ object CampusCloudOidcHelper {
             val parsedCompetitions = buildList {
                 if (compArr != null) {
                     for (i in 0 until compArr.length()) {
-                        val cp = compArr.optJSONObject(i) ?: continue
-                        if (!cp.optBoolean("enabled", true)) continue
+                        val cp = compArr.getJSONObject(i)
+                        if (!cp.contentEnabled()) continue
                         val id = cp.optCleanString("id")
                         val title = cp.optCleanString("title", cp.optCleanString("name"))
-                        if (id.isEmpty() || title.isEmpty()) continue
+                        require(id.isNotEmpty() && title.isNotEmpty())
                         val presetFallback = PresetCampusCommunityCatalog.defaultCompetitions.firstOrNull { it.id == id }
                         val majorArr = cp.optJSONArray("recommended_major_tracks")
                             ?: cp.optJSONArray("recommendedMajorTracks")
@@ -3248,8 +3264,8 @@ object CampusCloudOidcHelper {
                                 }
                             }
                         }.distinct().ifEmpty {
-                            presetFallback?.recommendedMajorTracks ?: listOf(CampusMajorTrack.ALL_MAJORS)
-                        }
+                            if (majorArr == null) presetFallback?.recommendedMajorTracks.orEmpty() else emptyList()
+                        }.ifEmpty { listOf(CampusMajorTrack.ALL_MAJORS) }
                         val tagsArr = cp.optJSONArray("interest_tags")
                             ?: cp.optJSONArray("interestTags")
                         val interestTags = buildList {
@@ -3259,16 +3275,11 @@ object CampusCloudOidcHelper {
                                     if (t.isNotEmpty()) add(t)
                                 }
                             }
-                        }.ifEmpty { presetFallback?.interestTags.orEmpty() }
-                        val rawUrl = cp.optCleanString(
-                            "official_website_url",
-                            cp.optCleanString("officialWebsiteUrl", presetFallback?.officialWebsiteUrl.orEmpty())
+                        }.ifEmpty { if (tagsArr == null) presetFallback?.interestTags.orEmpty() else emptyList() }
+                        val rawUrl = cp.contentText(
+                            "official_website_url", "officialWebsiteUrl", presetFallback?.officialWebsiteUrl.orEmpty()
                         )
-                        val safeWebsiteUrl = if (rawUrl.startsWith("https://", ignoreCase = true)) {
-                            rawUrl
-                        } else {
-                            presetFallback?.officialWebsiteUrl.orEmpty()
-                        }
+                        val safeWebsiteUrl = rawUrl.takeIf { it.startsWith("https://", ignoreCase = true) }.orEmpty()
                         add(
                             CampusCompetitionItem(
                                 id = id,
@@ -3277,54 +3288,45 @@ object CampusCloudOidcHelper {
                                     "short_title",
                                     cp.optCleanString("shortTitle", presetFallback?.shortTitle ?: title)
                                 ).ifBlank { title },
-                                tierBadge = cp.optCleanString(
-                                    "tier_badge",
-                                    cp.optCleanString("tierBadge", presetFallback?.tierBadge ?: "教育部白名单 A 类赛事")
-                                ).ifBlank { "教育部白名单 A 类赛事" },
+                                tierBadge = cp.contentText("tier_badge", "tierBadge", presetFallback?.tierBadge.orEmpty())
+                                    .ifBlank { "级别待核实" },
                                 category = CampusCompetitionCategory.fromWireName(
                                     cp.optCleanString("category", presetFallback?.category?.name.orEmpty())
                                 ),
                                 recommendedMajorTracks = majorTracks,
                                 interestTags = interestTags,
-                                organizer = cp.optCleanString("organizer", presetFallback?.organizer.orEmpty()),
-                                hautHostCollege = cp.optCleanString(
-                                    "haut_host_college",
-                                    cp.optCleanString("hautHostCollege", presetFallback?.hautHostCollege ?: "创新创业学院")
+                                organizer = cp.contentText("organizer", fallback = presetFallback?.organizer.orEmpty()),
+                                hautHostCollege = cp.contentText(
+                                    "haut_host_college", "hautHostCollege", presetFallback?.hautHostCollege.orEmpty()
                                 ),
-                                registrationWindow = cp.optCleanString(
-                                    "registration_window",
-                                    cp.optCleanString("registrationWindow", presetFallback?.registrationWindow ?: "关注赛事官网通知")
+                                registrationWindow = cp.contentText(
+                                    "registration_window", "registrationWindow", presetFallback?.registrationWindow.orEmpty()
                                 ),
-                                teamMode = cp.optCleanString(
-                                    "team_mode",
-                                    cp.optCleanString("teamMode", presetFallback?.teamMode ?: "1–5人组队")
+                                teamMode = cp.contentText(
+                                    "team_mode", "teamMode", presetFallback?.teamMode.orEmpty()
                                 ),
-                                difficultyLabel = cp.optCleanString(
-                                    "difficulty_label",
-                                    cp.optCleanString("difficultyLabel", presetFallback?.difficultyLabel ?: "大一友好")
+                                difficultyLabel = cp.contentText(
+                                    "difficulty_label", "difficultyLabel", presetFallback?.difficultyLabel.orEmpty()
                                 ),
                                 beginnerFriendly = cp.optBoolean(
                                     "beginner_friendly",
                                     cp.optBoolean("beginnerFriendly", presetFallback?.beginnerFriendly ?: true)
                                 ),
-                                summary = cp.optCleanString("summary", presetFallback?.summary.orEmpty()),
-                                skillRoadmap = cp.optCleanString(
-                                    "skill_roadmap",
-                                    cp.optCleanString("skillRoadmap", presetFallback?.skillRoadmap.orEmpty())
+                                summary = cp.contentText("summary", fallback = presetFallback?.summary.orEmpty()),
+                                skillRoadmap = cp.contentText(
+                                    "skill_roadmap", "skillRoadmap", presetFallback?.skillRoadmap.orEmpty()
                                 ),
                                 officialWebsiteUrl = safeWebsiteUrl,
-                                partnerClubId = cp.optCleanString(
-                                    "partner_club_id",
-                                    cp.optCleanString("partnerClubId", presetFallback?.partnerClubId.orEmpty())
+                                partnerClubId = cp.contentText(
+                                    "partner_club_id", "partnerClubId", presetFallback?.partnerClubId.orEmpty()
                                 ),
-                                partnerClubName = cp.optCleanString(
-                                    "partner_club_name",
-                                    cp.optCleanString("partnerClubName", presetFallback?.partnerClubName.orEmpty())
+                                partnerClubName = cp.contentText(
+                                    "partner_club_name", "partnerClubName", presetFallback?.partnerClubName.orEmpty()
                                 ),
-                                partnerClubQq = cp.optCleanString(
-                                    "partner_club_qq",
-                                    cp.optCleanString("partnerClubQq", presetFallback?.partnerClubQq.orEmpty())
+                                partnerClubQq = cp.contentText(
+                                    "partner_club_qq", "partnerClubQq", presetFallback?.partnerClubQq.orEmpty()
                                 ),
+                                availability = cp.contentAvailability(),
                                 enabled = true,
                                 pinned = cp.optBoolean("pinned", presetFallback?.pinned ?: false),
                                 sortOrder = cp.optInt("sort_order", cp.optInt("sortOrder", (i + 1) * 10))
@@ -3333,12 +3335,6 @@ object CampusCloudOidcHelper {
                     }
                 }
             }.sortedWith(compareByDescending<CampusCompetitionItem> { it.pinned }.thenBy { it.sortOrder })
-
-            val effectiveCompetitions = if (compArr != null && (parsedCompetitions.isNotEmpty() || version >= 3L)) {
-                parsedCompetitions.ifEmpty { PresetCampusCommunityCatalog.defaultCompetitions }
-            } else {
-                PresetCampusCommunityCatalog.defaultCompetitions
-            }
 
             val offObj = data.optJSONObject("official_channels") ?: data.optJSONObject("officialChannels")
             val officialChannels = if (offObj != null) {
@@ -3376,10 +3372,10 @@ object CampusCloudOidcHelper {
                 updatedAtIso = updatedAt,
                 bulletin = bulletin,
                 officialChannels = officialChannels,
-                channels = if (chArr != null) parsedChannels else PresetCampusCommunityCatalog.defaultQqChannels,
-                clubs = if (clArr != null) parsedClubs else PresetCampusCommunityCatalog.defaultCampusClubs,
-                competitions = effectiveCompetitions,
-                isFromCloud = chArr != null || clArr != null || compArr != null || offObj != null
+                channels = if (useLegacyLists && chArr == null) PresetCampusCommunityCatalog.defaultQqChannels else parsedChannels,
+                clubs = if (useLegacyLists && clArr == null) PresetCampusCommunityCatalog.defaultCampusClubs else parsedClubs,
+                competitions = if (useLegacyLists && compArr == null) PresetCampusCommunityCatalog.defaultCompetitions else parsedCompetitions,
+                isFromCloud = bObj != null || chArr != null || clArr != null || compArr != null || offObj != null
             )
         }.getOrNull()
     }
