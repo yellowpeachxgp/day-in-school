@@ -83,8 +83,8 @@ SOFTWARE.
 | 组件 | 许可证 | 版权归属 |
 | --- | --- | --- |
 | Kotlin Standard Library & Coroutines | Apache-2.0 | JetBrains s.r.o. |
-| Android Jetpack (Compose, Room, DataStore, Navigation, Glance, WorkManager, Lifecycle, Webkit) | Apache-2.0 | Google LLC / The Android Open Source Project |
-| Material Components / Material 3 | Apache-2.0 | Google LLC |
+| Android Jetpack (Compose, Room, DataStore, Navigation, WorkManager, Lifecycle, Webkit) | Apache-2.0 | Google LLC / The Android Open Source Project |
+| Compose Material 3 与 Material 图标 | Apache-2.0 | Google LLC |
 | Coil (Image Loading, Optional/Library Cover) | Apache-2.0 | Coil Contributors |
 | Jsoup (HTML/DOM Parser, Optional) | MIT | Jonathan Hedley |
 | JUnit 4 | EPL-1.0 | JUnit Team |
@@ -92,7 +92,7 @@ SOFTWARE.
 
 ---
 
-界面光学效果参考 [Glass-HQ/liquid-glass](https://github.com/Glass-HQ/liquid-glass) 的折射与高光设计，详见 [LiquidGlassOptics.kt](core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/LiquidGlassOptics.kt)。网络请求使用 [OkHttp](https://github.com/square/okhttp)。[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi) 和 [JSON-java](https://github.com/stleary/JSON-java) 用于测试。表中的 [Coil](https://github.com/coil-kt/coil) 与 [Jsoup](https://github.com/jhy/jsoup) 是历史可选组件，当前依赖清单未直接引用。
+界面光学效果参考 [Glass-HQ/liquid-glass](https://github.com/Glass-HQ/liquid-glass) 的折射与高光设计，详见 [LiquidGlassOptics.kt](core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/LiquidGlassOptics.kt)。网络传输使用 [OkHttp](https://github.com/square/okhttp) 和 [Okio](https://github.com/square/okio)。[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi) 和 [JSON-java](https://github.com/stleary/JSON-java) 用于测试。表中的 [Coil](https://github.com/coil-kt/coil) 与 [Jsoup](https://github.com/jhy/jsoup) 是历史可选组件，当前依赖清单未直接引用。
 
 ## 4. 外部公开协议与资料参考说明（非代码复制声明）
 
@@ -105,7 +105,7 @@ SOFTWARE.
 4. **河南工业大学国际教育学院公开文件（`https://sie.haut.edu.cn/info/1189/7545.htm`）**：
    - 仅用于区分国际学生 5.0 绩点办法与普通本科生绩点规则，不将其作为普通本科默认 GPA 公式。
 5. **河南工业大学莲花街校区地图参考（`https://www.haut.edu.cn/info/1120/1030.htm`）**：
-   - 仅用于人工核对校内主要建筑名称与地理方位，未抓取或分发学校官方地图图片。
+   - 该通知用于人工核对建筑与方位。客户端另使用[校方 GIS](https://gis.haut.edu.cn/cmipsh5/#/) 在线图层和[室内路网派生资料](https://github.com/yellowpeachxgp/day-in-school/blob/v0.22.0/data/haut/INDOOR_B_T5_DERIVATION.md)，街道底图与导航使用[高德地图](https://lbs.amap.com/)，备用底图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)。
 
 ---
 
@@ -115,12 +115,12 @@ SOFTWARE.
 - **锁定提交**：`b892565502d381a58a5a2c57e6d9068e07648c7a`（对应版本 `v0.7.2`）
 - **开源许可**：MIT License（Copyright (c) 2026 Halo0sama，完整原文保存在 [`licenses/ExpressAssistant-MIT.txt`](licenses/ExpressAssistant-MIT.txt)）
 
-本项目在 Apache-2.0 许可下，对 `Halo0sama/ExpressAssistant`（MIT 许可）的领域模型、多平台快递发现与去重合并策略、取件码与预计送达时间（ETA）规则解析、日报汇总及可选 AI 快递助手工具理念进行了架构重构与参考，并将其拆分为符合 `SYSTEM_CONTRACT.md` 清洁架构与 `PluginBroker` 最小权限契约的 `:core:parcel-*`、`:feature:parcel-*` 与 `:widget:parcel` 模块族。
+本项目在 Apache-2.0 许可下，对 `Halo0sama/ExpressAssistant`（MIT 许可）的领域模型、多平台快递发现与去重合并策略、取件码与预计送达时间（ETA）规则解析、日报汇总及可选 AI 快递助手工具理念进行了架构重构与参考，客户端实现见 `:core:campusservices`、`:core:database` 及 `:feature:settings`，云端实现见 `packages/parcel-hub`。
 
 ### 明确重构与不复制的高风险及品牌材料声明
 
 1. **安全与隐私重构**：
-   - 不复制上游 `Store.kt` 中以明文 `SharedPreferences` 存储平台 Cookie、Token 及 AI Key 的实现；全部改为 Android Keystore AES-GCM 加密凭据仓（`:core:parcel-security`）与多 Profile 隔离的 Room 数据库（`:core:parcel-data`）。
+   - 不复制上游 `Store.kt` 中以明文 `SharedPreferences` 存储平台 Cookie、Token 及 AI Key 的实现；全部改为 Android Keystore AES-GCM 加密凭据仓与多 Profile 隔离的 Room 数据库。
    - 不复制 `XiaomiLoginActivity.java` 中的 `WebView.setWebContentsDebuggingEnabled(true)` 及 Cookie/手机号明文日志输出；不复制 `CookieManager.removeAllCookies` 跨平台清空全局会话的做法。
    - 不复制默认暴露在 `127.0.0.1:8765` 的无鉴权明文 `LocalApiServer.kt` 及 `Shizuku` 依赖。
 2. **授权与商业边界**：
@@ -149,3 +149,7 @@ W2-04/W3-06 起，课程资料文本索引与问答组合会携带 `:core:textex
 
 包体边界：W2-04 已实测 universal Debug 接入会显著增加 APK（主要来自四 ABI ONNX Runtime native 库）。阶段 S 按 D12 不构建、签名或部署生产 Release；当前组合只在开发/内部 Debug 形态保留全部 ABI 以维护 Android 12–16 与模拟器覆盖，并通过懒初始化避免未使用 OCR 时的运行时内存/加载成本。任何 Release、分发或 ABI 裁剪决策都必须在单独包体专项中重新评估，不得把当前 Debug 组合视为生产包体批准。
 
+
+## 7. 设计参考与天气数据
+
+经典现代主题参考 [Flutter](https://github.com/flutter/flutter) 控件设计，图标采用 [Material Icons](https://github.com/google/material-design-icons)。天气数据署名为 Data from MET Norway，详见[数据许可](https://api.met.no/doc/License)。其余组件与工具来源见 [README](README.md#上游项目与鸣谢)。

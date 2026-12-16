@@ -116,7 +116,8 @@
 
 ### GitHub Actions
 - [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)：推送或 PR 时运行单元测试并构建 Debug / Release APK。
-- [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml)：推送 `v*.*.*` 标签或手动触发时运行测试、签名打包 Release APK 并发布到 GitHub Releases。
+- [数据包贡献检查](.github/workflows/datapack-contrib.yml)核对贡献源、规范包和差异。
+- 发布人员在主线手动启动[签名候选](.github/workflows/android-release-candidate.yml)，再按[发行流程](tools/android-release/README.md)核对同包验收与部署记录，手动运行[正式发行](.github/workflows/android-release.yml)。
 
 
 ## 上游项目与鸣谢
@@ -129,9 +130,10 @@
 | [Halo0sama/ExpressAssistant](https://github.com/Halo0sama/ExpressAssistant) | 在客户端与云端重构快递聚合、去重、取件码和预计送达时间解析、日报及助手规则。[改编记录](docs/provenance/PARCEL_HUB_UPSTREAM.md) · [MIT 许可](licenses/ExpressAssistant-MIT.txt) |
 | [3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket) | 经 HAUTPocket 传递鸣谢，涉及校园助手的产品思路与部分构建配置。 |
 | [rainthink-vanilla/univ-timetable](https://github.com/rainthink-vanilla/univ-timetable) | 课表导入、导出采用的互通格式。 |
+| [flutter/flutter](https://github.com/flutter/flutter) | 经典现代主题参考 Flutter 的 Material 3 和 Cupertino 控件尺寸、圆角与间距。界面使用 Compose 实现，不依赖 Flutter 运行时。 |
 | [Glass-HQ/liquid-glass](https://github.com/Glass-HQ/liquid-glass) | 界面玻璃效果的折射与高光设计参考。[实现说明](core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/LiquidGlassOptics.kt) |
 | [PaddlePaddle/PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | 端侧文字识别、图像处理与解码。采用 PP-OCRv6 的[检测模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx)和[识别模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx)。 |
-| [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) · [TomRoush/PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 分别用于离线模型推理和 PDF 文本、位置提取。[模型版本与组件许可](core/textextract/licenses/THIRD_PARTY.md) |
+| [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) · [TomRoush/PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 分别用于离线模型推理和 PDF 文本、位置提取与页面渲染。[模型版本与组件许可](core/textextract/licenses/THIRD_PARTY.md) |
 
 ### 公开接口资料
 
@@ -142,7 +144,28 @@
 
 ### 基础组件和测试工具
 
-- 应用采用 [Kotlin](https://github.com/JetBrains/kotlin)、[Kotlin 协程](https://github.com/Kotlin/kotlinx.coroutines)、[AndroidX 与 Compose](https://github.com/androidx/androidx)、[Material Components](https://github.com/material-components/material-components-android) 和 [OkHttp](https://github.com/square/okhttp)。
-- 构建和回归测试使用 [Gradle](https://github.com/gradle/gradle)、[JUnit 4](https://github.com/junit-team/junit4)、[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi) 和 [JSON-java](https://github.com/stleary/JSON-java)。
+- 应用采用 [Kotlin](https://github.com/JetBrains/kotlin)、[Kotlin 协程](https://github.com/Kotlin/kotlinx.coroutines)、[AndroidX 与 Compose](https://github.com/androidx/androidx)、[Compose Material 3](https://github.com/androidx/androidx/tree/androidx-main/compose/material3)、[Material Icons Extended](https://github.com/google/material-design-icons)、[OkHttp](https://github.com/square/okhttp) 和 [Okio](https://github.com/square/okio)。
+- 构建和回归测试使用 [Gradle](https://github.com/gradle/gradle)、[JUnit 4](https://github.com/junit-team/junit4)、[Robolectric](https://github.com/robolectric/robolectric)、[Roborazzi](https://github.com/takahirom/roborazzi)、[AndroidX Test](https://github.com/android/android-test) 和 [JSON-java](https://github.com/stleary/JSON-java)。
 
 完整版权声明、传递许可、公开资料来源和美术资产使用边界见[第三方声明](THIRD_PARTY_NOTICES.md)。感谢所有贡献代码、文档、测试和校园资料的同学。
+
+### 组件来源补充
+
+- **PDF 与字体**。PdfBox-Android 源自 [Apache PDFBox](https://github.com/apache/pdfbox)，上游通知还列出 [TwelveMonkeys ImageIO](https://github.com/haraldk/TwelveMonkeys)、[Adobe 字形表](https://github.com/adobe-type-tools/agl-aglfn)和 [Unicode 镜像属性](https://www.unicode.org/Public/8.0.0/ucd/BidiMirroring.txt)。JVM 测试资源中包含 [Liberation Sans](https://github.com/liberationfonts/liberation-fonts)。详见 [PDFBox 通知](core/textextract/licenses/PdfBox-NOTICE.txt)和[随附许可](core/textextract/licenses/PdfBox-LICENSE-and-bundled-licenses.txt)。
+- **编译与发布**。感谢 [Android Gradle Plugin](https://android.googlesource.com/platform/tools/base/)、[KSP](https://github.com/google/ksp) 和 [Gradle Actions](https://github.com/gradle/actions)。流水线使用 [checkout](https://github.com/actions/checkout)、[setup-java](https://github.com/actions/setup-java)、[setup-node](https://github.com/actions/setup-node)、[cache](https://github.com/actions/cache)、[upload-artifact](https://github.com/actions/upload-artifact) 与 [download-artifact](https://github.com/actions/download-artifact)。
+
+项目采用的 Apache License 2.0 见[授权声明](LICENSE)与[完整许可文本](licenses/Apache-2.0.txt)。
+- **开发工具**。构建和检查使用 [Eclipse Temurin 21](https://github.com/adoptium/temurin21-binaries)、[Node.js](https://github.com/nodejs/node) 和 [Python](https://github.com/python/cpython)。回环测试、截图同步与依赖下载还用到 [OpenSSL](https://github.com/openssl/openssl)、[rsync](https://github.com/RsyncProject/rsync) 和 [curl](https://github.com/curl/curl)。
+
+### 地图、天气与校园资料
+
+- 校园建筑和室内图层来自[河南工业大学校园 GIS](https://gis.haut.edu.cn/cmipsh5/#/)。[5 号楼室内路网](data/haut/INDOOR_B_T5_DERIVATION.md)由公开楼层图派生，尚未实地验证。
+- 街道底图与导航使用[高德地图](https://lbs.amap.com/)，备用底图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)。
+- 天气提醒启用后可使用挪威气象局的 Locationforecast 服务。Data from MET Norway。参见[数据许可](https://api.met.no/doc/License)与[服务条款](https://api.met.no/doc/TermsOfService)。
+- 感谢河南工业大学教务处、学工部、研究生院、财务处、后勤集团、校医院、图书馆和信息管理中心公开办事资料。项目在[来源目录](data/haut/sources/)保留出处和核验状态，办理时请以学校最新通知为准。
+
+### 公开协议与数据规范
+
+双仓接口说明采用 [OpenAPI](https://github.com/OAI/OpenAPI-Specification)、[AsyncAPI](https://github.com/asyncapi/spec) 和 [JSON Schema](https://github.com/json-schema-org/json-schema-spec)。数据包规范化参考 [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)。感谢相关规范的作者与维护者。
+
+可选的端侧 AI 接入兼容 [OpenAI 接口规范](https://github.com/openai/openai-openapi)，用户自行配置服务。本项目未引入官方 SDK。
