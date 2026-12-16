@@ -5,6 +5,7 @@ import android.net.Uri
 import cn.edu.haut.campus.core.knowledge.ArchiveCommitPermit
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
+import cn.edu.haut.campus.core.knowledge.CoursePackageExport
 import cn.edu.haut.campus.core.knowledge.CoursePackageImport
 import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
 import cn.edu.haut.campus.core.knowledge.ReviewScheduleResultStatus
@@ -74,15 +75,24 @@ internal class CourseStudyOperations(
                     result.unscheduledTasks.forEach { add(it.task.title + " · " + it.reason) }
                 }.joinToString("\n")
             }
-            StudyAction.EXPORT -> {
-                val summary = requireNotNull(resolver.openOutputStream(requireNotNull(uri), "w")).use {
-                    permit.admit()
-                    store.exportTermPackage(scope, association, it)
-                }
-                "已导出 ${summary.materialCount} 份资料。"
-            }
+            StudyAction.EXPORT -> export(prepareExport(form.exportIds, permit), requireNotNull(uri), permit)
             StudyAction.RESTORE -> error("迁入前请核对资料包")
         }
+    }
+
+    suspend fun prepareExport(ids: Set<String>?, permit: CourseMaterialImportPermit): CoursePackageExport {
+        permit.admit()
+        return store.prepareTermPackage(scope, association, ids)
+    }
+
+    suspend fun export(plan: CoursePackageExport, uri: Uri, permit: CourseMaterialImportPermit): String {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+        permit.admit()
+        val summary = plan.writeTo {
+            permit.admit()
+            requireNotNull(resolver.openOutputStream(uri, "w"))
+        }
+        return "已导出 ${summary.materialCount} 份资料。"
     }
 
     private suspend fun save(request: ArchiveMaterialRequest, permit: CourseMaterialImportPermit): String {

@@ -10,7 +10,6 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.SourceRef
 import cn.edu.haut.campus.core.model.VerificationLevel
-import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.core.textextract.TextExtractionContext
 import cn.edu.haut.campus.core.textextract.TextExtractPort
@@ -27,12 +26,9 @@ import cn.edu.haut.campus.core.vault.SearchHitChannel
 import cn.edu.haut.campus.core.vault.SearchQuery
 import cn.edu.haut.campus.core.vault.SearchTextNormalizer
 import cn.edu.haut.campus.core.vault.VaultBlobStore
-import java.io.BufferedOutputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -410,65 +406,37 @@ class VaultKnowledgeRepository internal constructor(
     ): KnowledgeExportSummary {
         requireScope(scope)
         val materials = listMaterials(scope, courseId).filter { teachingWeeks.isEmpty() || it.course.teachingWeek in teachingWeeks }
-        return writePackage(courseId, output, teachingWeeks, materials)
+        return preparePackage(courseId, teachingWeeks, materials).writeTo { output }
     }
 
     override suspend fun exportTermPackage(
         scope: SchoolAccountScope,
         course: CourseAssociation,
         output: OutputStream
-    ): KnowledgeExportSummary {
-        val materials = listMaterials(scope, course.courseId).filter { it.course.termId == course.termId }
-        return writePackage(course.courseId, output, emptySet(), materials)
+    ): KnowledgeExportSummary = prepareTermPackage(scope, course).writeTo { output }
+
+    override suspend fun prepareTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        materialIds: Set<String>?
+    ): CoursePackageExport {
+        val selected = materialIds?.toSet()
+        val materials = listMaterials(scope, course.courseId).filter {
+            it.course.termId == course.termId && (selected == null || it.id in selected)
+        }
+        require(selected == null || materials.size == selected.size) { "资料已变化，请重新选择" }
+        return preparePackage(course.courseId, emptySet(), materials)
     }
 
-    private suspend fun writePackage(
+    private suspend fun preparePackage(
         courseId: String,
-        output: OutputStream,
         teachingWeeks: Set<Int>,
         materials: List<CourseMaterial>
-    ): KnowledgeExportSummary {
-        var fileCount = 0
-        ZipOutputStream(BufferedOutputStream(output)).use { zip ->
-            val manifest = jsonObjectOf(
-                "format" to JsonValue.Str(EXPORT_FORMAT),
-                "exportedAt" to JsonValue.Str(clock().toString()),
-                "courseId" to JsonValue.Str(courseId),
-                "teachingWeeks" to JsonValue.Arr(teachingWeeks.sorted().map { JsonValue.Num(it.toString()) }),
-                "materials" to JsonValue.Arr(materials.map(::encodeCourseMaterialDocument))
-            )
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(canonicalJson(manifest).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            materials.forEach { material ->
-                currentCoroutineContext().ensureActive()
-                val content = readVerifiedOriginal(material)
-                    ?: throw IllegalStateException("导出中止：资料原文 blob 缺失: " + material.id)
-                zip.putNextEntry(ZipEntry("materials/" + material.id + "/" + safeExportFileName(material.fileName, "material.bin")))
-                try {
-                    zip.write(content)
-                } finally {
-                    content.fill(0)
-                }
-                zip.closeEntry()
-                fileCount++
-                material.extraction?.let { extraction ->
-                    val extracted = blobStore.get(extraction.blobId, scope)
-                        ?: throw IllegalStateException("导出中止：抽取 payload blob 缺失: " + material.id)
-                    zip.putNextEntry(ZipEntry("extractions/" + material.id + ".json"))
-                    zip.write(extracted.content())
-                    zip.closeEntry()
-                    fileCount++
-                }
-            }
-        }
-        return KnowledgeExportSummary(
-            format = EXPORT_FORMAT,
-            materialCount = materials.size,
-            fileCount = fileCount,
-            courseId = courseId
-        )
-    }
+    ): CoursePackageExport = prepareCoursePackage(
+        scope, courseId, teachingWeeks, materials, clock(),
+        lookup = { blobStore.getRef(it, scope) },
+        read = { ref -> checkNotNull(blobStore.get(ref.blobId, scope)).content() }
+    )
 
     private suspend fun reconcileDeadline(oldMaterial: CourseMaterial?, material: CourseMaterial, actor: Actor, writeGroupId: String) {
         val assignment = material.assignment

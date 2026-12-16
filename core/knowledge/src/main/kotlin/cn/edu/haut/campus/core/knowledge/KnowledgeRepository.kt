@@ -77,6 +77,13 @@ interface KnowledgeRepository : AutoCloseable {
         state: ReviewTaskState? = null
     ): List<ReviewTask>
 
+    /** 在选择保存位置之前冻结清单和原件引用。未指定资料时选择本课本学期全部资料。 */
+    suspend fun prepareTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        materialIds: Set<String>? = null
+    ): CoursePackageExport = throw UnsupportedOperationException("当前资料库无法预检课程资料包")
+
     /** 仅导出所选教学班和学期，包括明确未指定学期的本地课程。 */
     suspend fun exportTermPackage(
         scope: SchoolAccountScope,

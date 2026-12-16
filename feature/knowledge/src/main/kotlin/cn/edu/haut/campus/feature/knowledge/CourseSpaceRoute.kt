@@ -35,7 +35,9 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.components.XPeachCard
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.knowledge.CoursePackageExport
 import cn.edu.haut.campus.core.knowledge.CoursePackageImport
+import cn.edu.haut.campus.core.knowledge.CoursePackageLimitException
 import cn.edu.haut.campus.core.knowledge.CourseStudyGuide
 import cn.edu.haut.campus.core.knowledge.StudyPoint
 import cn.edu.haut.campus.feature.knowledge.ui.StudyGuideDialog
@@ -192,6 +194,7 @@ private fun StudyDetail(
     var notice by remember { mutableStateOf<String?>(null) }
     var form by remember { mutableStateOf<StudyForm?>(null) }
     var picker by remember { mutableStateOf<StudyForm?>(null) }
+    var pendingExport by remember(viewModel) { mutableStateOf<CoursePackageExport?>(null) }
     var original by remember { mutableStateOf<CourseSpaceUiEffect.OpenMaterial?>(null) }
     val guide = remember(viewModel) { CourseStudyGuide(viewModel.repository, scope, association) }
     var points by remember { mutableStateOf<List<StudyPoint>?>(null) }
@@ -225,7 +228,6 @@ private fun StudyDetail(
 
     fun submit(input: StudyForm, uri: Uri? = null) {
         val failure = when (input.action) {
-            StudyAction.EXPORT -> "导出未完成，请检查存储空间并删除未写完的副本。"
             StudyAction.FILE -> "导入失败，请检查格式、大小及读取权限。"
             StudyAction.RESTORE -> "资料包不完整、超出限制或版本不兼容，未迁入。"
             StudyAction.PLAN -> "未能完成排程，请检查考试是否变化，刷新后核对已保存的时段。"
@@ -249,12 +251,16 @@ private fun StudyDetail(
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val input = picker
         picker = null
-        if (input != null && uri != null && input.action != StudyAction.EXPORT) submit(input, uri)
+        if (input != null && uri != null) submit(input, uri)
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val input = picker
-        picker = null
-        if (input?.action == StudyAction.EXPORT && uri != null) submit(input, uri)
+        val plan = pendingExport
+        pendingExport = null
+        if (plan != null && uri != null) {
+            runOperation("导出未完成，请核对资料和存储空间，删除未写完的副本后重试。") { permit ->
+                commands.export(plan, uri, permit)
+            }
+        } else notice = "已取消导出。"
     }
 
     fun draft(action: StudyAction) = StudyForm(
@@ -338,7 +344,27 @@ private fun StudyDetail(
             try {
                 when (input.action) {
                     StudyAction.FILE -> { picker = input; choose.launch(courseMaterialMimeTypes.toTypedArray()) }
-                    StudyAction.EXPORT -> { picker = input; export.launch("课程资料.zip") }
+                    StudyAction.EXPORT -> runOperation("无法核对所选资料，请刷新课程后重试。") { permit ->
+                        val plan = try {
+                            commands.prepareExport(input.exportIds, permit)
+                        } catch (limit: CoursePackageLimitException) {
+                            withContext(Dispatchers.Main) {
+                                permit.publish { form = input.copy(exportWarning = limit.message) }
+                            }
+                            return@runOperation "资料包超限，未创建文件。"
+                        }
+                        withContext(Dispatchers.Main) {
+                            permit.admit()
+                            pendingExport = plan
+                            try {
+                                export.launch("课程资料.zip")
+                                "请为本次资料包选择保存位置。"
+                            } catch (_: ActivityNotFoundException) {
+                                pendingExport = null
+                                "此设备无法打开文件选择器。"
+                            }
+                        }
+                    }
                     StudyAction.RESTORE -> { picker = input; choose.launch(arrayOf("application/zip", "application/x-zip-compressed")) }
                     else -> submit(input)
                 }
