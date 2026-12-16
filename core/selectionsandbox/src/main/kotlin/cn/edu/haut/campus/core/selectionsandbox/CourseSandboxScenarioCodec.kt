@@ -80,6 +80,8 @@ object CourseSandboxScenarioCodec {
         "allowUnknownTravel" to bool(constraints.allowUnknownTravel),
         "maxSectionsPerDay" to num(constraints.maxSectionsPerDay.toLong()),
         "preferDegreeRequirements" to bool(constraints.preferDegreeRequirements),
+        "keepFridayAfternoonFree" to bool(constraints.keepFridayAfternoonFree),
+        "preferLunchBreak" to bool(constraints.preferLunchBreak),
         "maxSolutions" to num(constraints.maxSolutions.toLong())
     )
 
@@ -97,6 +99,8 @@ object CourseSandboxScenarioCodec {
         allowUnknownTravel = obj.obj("allowUnknownTravel")?.boolOrNull() ?: false,
         maxSectionsPerDay = optionalLong(obj, "maxSectionsPerDay")?.toInt() ?: 8,
         preferDegreeRequirements = obj.obj("preferDegreeRequirements")?.boolOrNull() ?: true,
+        keepFridayAfternoonFree = obj.obj("keepFridayAfternoonFree")?.boolOrNull() ?: false,
+        preferLunchBreak = obj.obj("preferLunchBreak")?.boolOrNull() ?: false,
         maxSolutions = optionalLong(obj, "maxSolutions")?.toInt() ?: 3
     )
 

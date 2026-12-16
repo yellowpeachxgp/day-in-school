@@ -186,7 +186,7 @@ object DegreePreviewFixtures {
     fun importDialogOpen() = readyDerived().copy(
         showImportDialog = true,
         importText = "{ incomplete",
-        importError = "univ-training-plan/v1 顶层必须是 JSON object"
+        importError = "培养方案格式不正确，请检查是否粘贴了完整的 JSON 对象。"
     )
 
     fun overrideDialogOpen() = readyWithUnclassified().copy(

@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 
 /** 同一账号数据库共享的 guide runtime；避免办事导航、机会中心与 Today 各自持有不同进度实例。 */
 class GuideAndroidRuntime internal constructor(
-    private val opportunityResult: Result<GuidePackage>,
+    val opportunityResult: Result<GuidePackage>,
     val procedurePackage: Result<GuidePackage>,
     val progressStore: VaultGuideProgressStore,
     val zone: ZoneId

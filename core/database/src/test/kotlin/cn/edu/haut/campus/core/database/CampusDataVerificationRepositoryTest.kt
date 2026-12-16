@@ -248,6 +248,9 @@ class CampusDataVerificationRepositoryTest {
 
         // 离线缓存读取路径：preferencesFlow 解码时同步纠正全部错位字段
         val firstRead = newRepository("club1", store).campusServicesRepository.preferencesFlow.first()
+        assertFalse(firstRead.campusCommunityCatalog.bulletin.enabled)
+        assertEquals("", firstRead.campusCommunityCatalog.bulletin.title)
+        assertTrue(firstRead.campusCommunityCatalog.channels.isEmpty() && firstRead.campusCommunityCatalog.competitions.isEmpty())
         val club = firstRead.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }
         assertEquals("莲花街校区 学生宿舍F01 W111", club.activityVenue)
         assertEquals("莲花街校区", club.campusName)
@@ -291,6 +294,81 @@ class CampusDataVerificationRepositoryTest {
         assertEquals("信息科学与工程学院楼 B205", club.activityVenue)
         assertEquals("信息科学与工程学院楼", club.buildingName)
         assertEquals("B205", club.roomNumber)
+        Unit
+    }
+
+    @Test
+    fun sameVersionAllowsWindowChangesButRejectsOlderUpdateAcrossBothPaths() = runBlocking {
+        val store = restartStore()
+        val refresh = store.guardCampusCatalog("haut", manualRefresh = true)
+        val sync = store.guardCampusCatalog("haut", manualRefresh = false)
+        val stamp = CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS
+        val hidden = """{"version":52,"school_id":"haut","updated_at":"2026-12-16T02:00:00Z",
+            "clubs":[],"channels":[],"competitions":[],"bulletin":{"enabled":false}}"""
+        val visible = hidden.replace("""{"enabled":false}""",
+            """{"enabled":true,"title":"限时公告","content":"活动","valid_from":"2026-12-16T03:00:00Z","valid_until":"2026-12-16T04:00:00Z"}""")
+        // 同一发布版本在生效前、有效期内、截止后，公开接口和整站同步均可返回不同内容。
+        refresh.edit { it[keyCampusContentJson] = hidden }
+        sync.edit { it[keyCampusContentJson] = visible }
+        assertEquals(visible, store.data.first()[keyCampusContentJson])
+        refresh.edit {
+            it[keyCampusContentJson] = hidden
+            it[stamp] = 1L
+        }
+        val late = visible.replace("02:00:00Z", "09:59:59+08:00")
+        val rejected = runCatching { refresh.edit { it[keyCampusContentJson] = late } }
+        assertTrue(rejected.exceptionOrNull() is IllegalStateException)
+        sync.edit {
+            it[keyCampusContentJson] = late
+            it[stamp] = 2L
+        }
+        val saved = store.data.first()
+        assertEquals(hidden, saved[keyCampusContentJson])
+        assertEquals(1L, requireNotNull(saved[stamp]))
+    }
+
+    @Test
+    fun withdrawnAndExpiredContentStaysHiddenAfterRestartAcrossBothWritePaths() = runBlocking {
+        val store = restartStore()
+        val refresh = store.guardCampusCatalog("haut", manualRefresh = true)
+        val sync = store.guardCampusCatalog("haut", manualRefresh = false)
+        val stamp = CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS
+        val cache = """{"version":51,"school_id":"haut","clubs":[],"channels":[],
+            "bulletin":{"enabled":false,"title":"旧公告"},
+            "competitions":[{"id":"ended","title":"过期项","valid_until":"2000-01-01T00:00:00Z"}]}"""
+        val withdrawn = """{"version":52,"school_id":"haut","clubs":[],"channels":[],
+            "bulletin":{"enabled":false},"competitions":[]}"""
+        refresh.edit {
+            it[keyCampusContentJson] = cache
+            it[stamp] = 1L
+        }
+        val offline = newRepository("offline", store).campusServicesRepository.preferencesFlow.first()
+        assertTrue(offline.campusCommunityCatalog.competitions.isEmpty())
+        assertFalse(offline.campusCommunityCatalog.bulletin.enabled)
+        assertEquals(51L, offline.campusCommunityCatalog.version)
+        sync.edit {
+            it[keyCampusContentJson] = withdrawn
+            it[stamp] = 2L
+        }
+        val oldRefresh = runCatching { refresh.edit { it[keyCampusContentJson] = cache } }
+        assertTrue(oldRefresh.exceptionOrNull() is IllegalStateException)
+        for (other in listOf(cache, withdrawn.replace("haut", "other"))) {
+            sync.edit {
+                it[keyCampusContentJson] = other
+                it[stamp] = 3L
+            }
+        }
+        assertEquals(withdrawn, store.data.first()[keyCampusContentJson])
+        val next = restartStore()
+        val restored = newRepository("restored", next).campusServicesRepository.preferencesFlow.first()
+        assertEquals(2L, requireNotNull(restored.lastCampusContentSyncEpochMillis))
+        assertEquals(52L, restored.campusCommunityCatalog.version)
+        assertTrue(restored.campusCommunityCatalog.isFromCloud)
+        assertTrue(restored.campusCommunityCatalog.clubs.isEmpty())
+        assertTrue(restored.campusCommunityCatalog.channels.isEmpty())
+        assertTrue(restored.campusCommunityCatalog.competitions.isEmpty())
+        next.guardCampusCatalog("haut", manualRefresh = false).edit { it.clear() }
+        assertFalse(next.data.first().contains(keyCampusContentJson))
         Unit
     }
 }

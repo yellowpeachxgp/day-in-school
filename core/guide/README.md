@@ -27,7 +27,7 @@ procedure 进度只保存答案、已完成步骤、同一 artifact 内的材料
 
 ## 持久化与恢复
 
-`GuideProgressStore` 是纯 JVM Port，附带 `InMemoryGuideProgressStore` 供测试和 Preview；Android/Room 持久化由后续 feature 层实现。`GuideProgressCodec` 提供 `dis-guide-progress/v1` 白名单 JSON codec：
+`GuideProgressStore` 是纯 JVM Port，附带 `InMemoryGuideProgressStore` 供测试和 Preview；Android/Room 持久化由 `:core:guide-android` 实现。`GuideProgressCodec` 提供 `dis-guide-progress/v1` 白名单 JSON codec：
 
 - 未知字段、未来 schema、非法枚举、非法 Instant、非规范材料下标、损坏 SHA-256 全部拒绝；
 - procedure 计划时长使用整数 `durationMicros` 无损编码；非正、溢出或不能精确到微秒的时长在模型/codec 边界拒绝，不再用 `Duration.seconds` 截断；
@@ -51,8 +51,15 @@ procedure 进度只保存答案、已完成步骤、同一 artifact 内的材料
 `GuideTimelineSource` 是标准 `TimelineSource`（source id `guide`）：
 
 - `PROCEDURE_STEP`：只投影用户显式 schedule 的个人路径步骤。能确定正时长时投影 `TIMED + TENTATIVE`；否则投影 `UNCERTAIN + FREE`，绝不伪造 deadline 或占用窗口。
-- `OPPORTUNITY_MILESTONE`：只投影已追踪机会的 `deadlineAt`，使用 `DEADLINE + FREE` 点事件；未追踪机会不会污染个人时间流。
+- `OPPORTUNITY_MILESTONE`：已跟踪机会可投影来源给出的 `deadlineAt` 和用户填写的个人步骤时间，均为无地点的 `DEADLINE + FREE` 点事件。个人提醒使用独立标识与 `personalReminderAt`，标题和备注保留在申请详情中。
 - datapack 标题允许换行/控制字符，但 TimelineEvent 禁止；投影复用 W1-05 `TimelineTextSafety`：信封标题安全替换/截断，原文用同一 JSON 转义分片 metadata 无损保留，控制字符标题不会击垮 flow。
 - 进度 artifact 与当前包不一致、跨 scope、条目缺失或 deadline 非法时 fail-closed。
 
 本模块不调度通知、不写 Room、不接入 UI；W5-04/W5-05 在此内核上实现骨架 UI 与提醒装配。
+
+## J19 / G03 个人进度
+
+- 办事清单使用签名包的材料下标。医疗报销和研究生证补换的条件规则同时检查问题、选项、材料名称和原文。分支未决定时禁止写入对应材料，旧分支材料仍保存在原记录内。
+- `GuidePersonalRecord` 保存当时的名称与分组摘要，供离线回看及换版提示。旧记录缺少名称时按原标识或位置展示。重新开始办事须确认修订，写失败时保留旧清单。
+- 机会规则换版后，确认前暂停时间流和成绩写回。确认后保留申请状态与自定义步骤，清除原资格证据、人工修正和基于原下标的材料勾选与版本。用户确认材料复用后，按相同档案重新读取来源及修订，沿用准备时间和较早的失效时间。
+- 资格条件为空或证据缺失时保持待核实。证书由用户自行记录，自动资格计算只读取支持的成绩事实。个人倒排以用户输入的目标和间隔为准。

@@ -15,6 +15,8 @@ import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.AutomationRunConflictException
 import cn.edu.haut.campus.core.automation.AutomationRunStore
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.DedupeAcquireResult
 import cn.edu.haut.campus.core.automation.MutableAutomationRuleStore
 import cn.edu.haut.campus.core.database.AutomationActionCheckpointEntity
@@ -45,17 +47,44 @@ class RoomAutomationRuleStore(
     override suspend fun list(): List<AutomationRule> =
         dao.getRulesSnapshot().filter { it.inScope(scope) }.map { it.toRule() }
 
-    override suspend fun upsert(rule: AutomationRule) {
+    /** 比较实际可执行的动作。模板旧版默认刷新不算授权，待办和日程共用动作类型但写入内容不同。 */
+    private fun gainsAuthorization(previous: AutomationRule, next: AutomationRule): Boolean {
+        fun actions(rule: AutomationRule) = rule.actions.groupingBy { action ->
+            val kind = if (action.type == BuiltinAutomationTypes.ACTION_CREATE_PERSONAL_EVENT) {
+                action.config.str("kind")
+            } else null
+            action.type to kind
+        }.eachCount()
+
+        fun weatherAllowed(rule: AutomationRule): Boolean {
+            val weather = rule.conditions.filter { it.type == BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION }
+            return weather.isNotEmpty() && weather.all { it.config.obj("termsAccepted")?.boolOrNull() == true }
+        }
+
+        val old = BuiltinAutomationTemplates.effectiveRule(previous)
+        val current = BuiltinAutomationTemplates.effectiveRule(next)
+        // 旧规则若只剩未确认的默认刷新，兼容层会保留非空动作列表，但执行前校验仍会拒绝它。
+        if (BuiltinAutomationTemplates.validationError(old) != null &&
+            BuiltinAutomationTemplates.validationError(current) == null) return true
+        val granted = actions(old)
+        return actions(current).any { (key, count) -> count > (granted[key] ?: 0) } ||
+            (weatherAllowed(current) && !weatherAllowed(old))
+    }
+
+    override suspend fun upsert(rule: AutomationRule) = database.withTransaction {
         require(rule.scope == scope) { "AutomationRuleStore 只能写入本 profile scope" }
         val existing = dao.getRule(rule.id)
+        require(existing == null || existing.inScope(scope)) { "不能覆盖另一档案的同名规则" }
         val payload = AutomationJsonCodec.encodeRulePayload(rule)
         val nowMs = clock().toEpochMilli()
         val activatedAtMs = if (!rule.enabled) {
             null
-        } else if (existing == null || !existing.enabled || existing.triggerJson != payload.triggerJson) {
+        } else if (existing == null || !existing.enabled || existing.activatedAtEpochMs == null) {
             nowMs
+        } else if (existing.triggerJson != payload.triggerJson || gainsAuthorization(existing.toRule(), rule)) {
+            maxOf(nowMs, checkNotNull(existing.activatedAtEpochMs))
         } else {
-            existing.activatedAtEpochMs ?: nowMs
+            existing.activatedAtEpochMs
         }
         dao.upsertRule(
             AutomationRuleEntity(

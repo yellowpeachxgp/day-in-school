@@ -6,6 +6,12 @@ sealed interface CourseSandboxUiAction {
     data object RetryClicked : CourseSandboxUiAction
     data object RefreshClicked : CourseSandboxUiAction
     data object SolveClicked : CourseSandboxUiAction
+    data class RecalculateSaved(val scenarioId: String) : CourseSandboxUiAction
+    data class ToggleRequired(val offeringId: String) : CourseSandboxUiAction
+    data class ToggleFull(val offeringId: String, val teachingClassId: String) : CourseSandboxUiAction
+    data object ToggleFriday : CourseSandboxUiAction
+    data object ToggleLunch : CourseSandboxUiAction
+    data object ToggleDraft : CourseSandboxUiAction
     data class LocalCandidatesChanged(val value: String) : CourseSandboxUiAction
     data object SaveLocalCandidatesClicked : CourseSandboxUiAction
     data class CreditMinimumChanged(val value: String) : CourseSandboxUiAction

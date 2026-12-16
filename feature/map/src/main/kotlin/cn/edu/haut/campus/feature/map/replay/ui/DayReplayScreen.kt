@@ -119,7 +119,7 @@ internal fun playbackStatusText(playback: DayReplayPlaybackPosition, plan: DayRe
     if (plan == null) return "时间流加载中…"
     fun stopAt(index: Int?): DayReplayStop? = index?.let { plan.stops.getOrNull(it) }
     return when (playback.phase) {
-        DayReplayPhase.EMPTY -> "这一天没有可回放的事件"
+        DayReplayPhase.EMPTY -> if (plan.reminders.isNotEmpty()) "这一天只有时间提醒，没有通勤路线" else "这一天没有可回放的事件"
         DayReplayPhase.BEFORE_FIRST -> {
             val first = plan.stops.firstOrNull()
             if (first == null) "这一天没有可回放的事件" else "尚未开始 · 首个事件 " + formatReplayMinute(first.startMinute) + " " + first.title
@@ -262,13 +262,19 @@ internal fun DayReplayScreen(
     }
 }
 
+@Composable
+private fun DayReplayStopsSection(state: DayReplayUiState) {
+    state.primaryPlan?.let { DayReplayStopsSection(it, alternate = false) }
+    state.alternatePlan?.let { DayReplayStopsSection(it, alternate = true) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modifier) {
-    val initialWgs = remember(state.primaryDate) { initialReplayViewportWgs(state.primaryPlan) }
+    val initialWgs = remember(state.primaryPlan) { initialReplayViewportWgs(state.primaryPlan) }
     val initialGcj = remember(initialWgs) { CampusMapNavigator.wgs84ToGcj02(initialWgs.first, initialWgs.second) }
-    var centerLatGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.first) }
-    var centerLonGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.second) }
+    var centerLatGcj by remember(state.primaryDate, initialGcj) { mutableStateOf(initialGcj.first) }
+    var centerLonGcj by remember(state.primaryDate, initialGcj) { mutableStateOf(initialGcj.second) }
     var zoom by remember(state.primaryDate) { mutableFloatStateOf(16.25f) }
 
     val statusText = playbackStatusText(state.playback, state.primaryPlan)
@@ -906,8 +912,7 @@ private fun DayReplayStatsTableRow(
 }
 
 @Composable
-private fun DayReplayStopsSection(state: DayReplayUiState) {
-    val plan = state.primaryPlan ?: return
+private fun DayReplayStopsSection(plan: DayReplayPlan, alternate: Boolean) {
     XPeachCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -919,13 +924,14 @@ private fun DayReplayStopsSection(state: DayReplayUiState) {
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
             Text(
-                text = stringResource(R.string.cis_replay_stops_title),
+                text = if (alternate) stringResource(R.string.cis_replay_alternate_stops, plan.date.toString())
+                    else stringResource(R.string.cis_replay_stops_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() }
             )
-            if (plan.stops.isEmpty()) {
+            if (plan.stops.isEmpty() && plan.reminders.isEmpty()) {
                 CampusStateView(
                     state = CampusViewState.Empty(
                         title = stringResource(R.string.cis_replay_stops_empty_title),
@@ -939,6 +945,25 @@ private fun DayReplayStopsSection(state: DayReplayUiState) {
                     plan.legs.firstOrNull { it.fromStopIndex == index }?.let { leg ->
                         DayReplayLegRow(leg = leg)
                     }
+                }
+            }
+            if (plan.reminders.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.cis_replay_reminders),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                plan.reminders.forEach { item ->
+                    Text(
+                        text = stringResource(
+                            R.string.cis_replay_reminder_item,
+                            formatReplayMinute(item.startMinute),
+                            localizedTimelineKindLabel(item.kind),
+                            item.title
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }

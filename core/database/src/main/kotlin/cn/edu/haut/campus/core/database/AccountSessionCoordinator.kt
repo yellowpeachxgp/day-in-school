@@ -69,7 +69,12 @@ class AccountSessionCoordinator private constructor(context: Context) {
     /** 冷启动调用方等待本轮恢复结果。后续切换和重试不会改写首次恢复对象。 */
     suspend fun awaitInitialRestore(): AccountSessionState = initialRestore.await()
 
-    fun currentSnapshot(): ActiveSession? = (states.value as? AccountSessionState.Ready)
+    // 保留会话用于清理、重试和切换档案。未完成擦除时不向业务、后台任务和异步提交授予会话。
+    fun currentSnapshot(): ActiveSession? = boundSnapshot()?.takeIf {
+        it.repository.profileDataWiper.wipeState.value.allowsAccess
+    }
+
+    private fun boundSnapshot(): ActiveSession? = (states.value as? AccountSessionState.Ready)
         ?.active
         ?.takeIf { it.repository.isSessionActive && it.repository.sessionGeneration == it.generation }
     fun peekActiveSession(): ActiveSession? = currentSnapshot()
@@ -105,7 +110,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
 
     suspend fun initialize(): ActiveSession = withContext(Dispatchers.IO) {
         mutex.withLock {
-            currentSnapshot()?.let { return@withLock it }
+            boundSnapshot()?.let { return@withLock it }
             var candidate: CampusRepository? = null
             try {
                 val hasSavedProfile = ensureLegacyAdopted()
@@ -113,6 +118,9 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 val profile = checkNotNull(dao.profile(active.profileId)) { "当前账号记录不可用" }
                 val repository = factory.open(profile).also { candidate = it }
                 repository.activateSession(active.generation)
+                repository.profileDataWiper.ownsAuthCacheExclusively = { user ->
+                    factory.ownsAuthCacheExclusively(profile.id, user, dao.allProfiles())
+                }
                 repository.initializeForSession()
                 val session = ActiveSession(profile.id, active.generation, repository, profile.school(), profile.label)
                 boundSession = session
@@ -147,7 +155,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             createdAtEpochMs = System.currentTimeMillis()
         )
         mutex.withLock {
-            check(currentSnapshot() != null) { "请等待账号初始化完成" }
+            check(boundSnapshot() != null) { "请等待账号初始化完成" }
             dao.insertProfile(profile)
         }
         profile.toDomain()
@@ -155,7 +163,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
 
     suspend fun switchProfile(profileId: String): ActiveSession = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val old = checkNotNull(currentSnapshot()) { "账号尚未就绪，请先重新初始化当前身份" }
+            val old = checkNotNull(boundSnapshot()) { "账号尚未就绪，请先重新初始化当前身份" }
             check(boundSession === old) { "账号会话状态不一致，已停止切换" }
             if (old.profileId == profileId) return@withLock old
             val profile = requireNotNull(dao.profile(profileId)) { "目标账号不存在" }
@@ -172,6 +180,9 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 val generation = Math.addExact(persisted.generation, 1)
                 val repository = factory.open(profile).also { candidate = it }
                 repository.activateSession(generation)
+                repository.profileDataWiper.ownsAuthCacheExclusively = { user ->
+                    factory.ownsAuthCacheExclusively(profile.id, user, dao.allProfiles())
+                }
                 repository.initializeForSession()
                 val session = ActiveSession(profile.id, generation, repository, profile.school(), profile.label)
                 registry.withTransaction { dao.saveActive(ActiveProfileEntity(profileId = profile.id, generation = generation)) }

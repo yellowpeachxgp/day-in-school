@@ -1027,10 +1027,10 @@ internal fun CampusMomentsScreenContent(
                         postId = activeDetailPost.id,
                         claimToken = claimToken
                     ).onSuccess {
-                        feedbackMessage = "已通过高熵所有权凭证核验并绑定当前云端账号管理权"
+                        feedbackMessage = "认领成功。现在可用当前云端账号管理这条帖子。"
                         contactRequestsTrigger++
                     }.onFailure { err ->
-                        feedbackMessage = err.message ?: "旧帖所有权凭证核验未通过"
+                        feedbackMessage = err.message ?: "未能完成旧帖认领，请核对认领码。"
                     }
                 }
             },
@@ -1054,7 +1054,7 @@ internal fun CampusMomentsScreenContent(
                 scope.launch {
                     actions.reportMomentsPost(activeDetailPost.id)
                         .onSuccess {
-                            feedbackMessage = "举报已提交至云端，管理员将核查该失物招领信息"
+                            feedbackMessage = "已提交给管理员，处理结果待确认。"
                             activePostDetailId = null
                         }
                         .onFailure { err ->
