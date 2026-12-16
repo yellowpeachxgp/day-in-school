@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.location.GisSearchResultItem
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.CampusCategory
 import cn.edu.haut.campus.core.model.GeoPoint
+import cn.edu.haut.campus.feature.map.ui.indoor.PilotIndoorNavigation
 
 /** 校园地图用户意图。UI 只发送动作，不直接写 Repository 或触碰平台 API。 */
 internal sealed interface MapUiAction {
@@ -86,7 +87,16 @@ internal sealed interface MapUiAction {
 
     data class SelectIndoorFloor(val floorIndex: Int) : MapUiAction
     data class SelectIndoorRoom(val room: GisIndoorRoom?) : MapUiAction
-    data class ConfirmIndoorRoomForOutdoorRoute(val room: GisIndoorRoom) : MapUiAction
+    data class ConfirmIndoorRoomForOutdoorRoute(val room: GisIndoorRoom, val journey: IndoorJourney? = null) : MapUiAction {
+        val routeQuery get() = if (journey != null && journey.leg == null) "" else room.name
+
+        fun matchesTarget(building: Building, floor: MapFloorRequest?): Boolean {
+            if (floor == null || room.levelIndex != floor.levelIndex) return false
+            return if (PilotIndoorNavigation.supports(building)) {
+                journey != null && journey.floor == floor && journey.room == room
+            } else journey == null
+        }
+    }
     data class ConfirmBuildingCandidate(val candidate: Building) : MapUiAction
 
     data class SelectOriginBuilding(val building: Building?) : MapUiAction
@@ -97,6 +107,8 @@ internal sealed interface MapUiAction {
     data object OpenOfficialGisExternalBrowser : MapUiAction
     data class OpenUrl(val url: String) : MapUiAction
 
+    data class SetDayReplayEnabled(val enabled: Boolean) : MapUiAction
+    data object OpenCommuteComparison : MapUiAction
     data object OpenDayReplay : MapUiAction
     data object CloseDayReplay : MapUiAction
 

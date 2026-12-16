@@ -30,7 +30,8 @@ private class DayReplayEventsEnvelope(val events: List<TimelineEvent>)
  */
 @Composable
 internal fun rememberDayReplayAssembly(
-    repository: CampusRepository
+    repository: CampusRepository,
+    comparisonOnly: Boolean
 ): DayReplayAssembly {
     val scope = rememberCoroutineScope()
     val zone = remember(repository) { repository.timeZone }
@@ -52,7 +53,7 @@ internal fun rememberDayReplayAssembly(
     val exams by repository.examRepository.examSchedulesFlow.collectAsState(initial = emptyList())
 
     var primaryDate by remember { mutableStateOf(today) }
-    var alternateEnabled by remember { mutableStateOf(false) }
+    var alternateEnabled by remember(comparisonOnly) { mutableStateOf(comparisonOnly) }
     var alternateDate by remember { mutableStateOf(today.plusDays(7)) }
     var playing by remember { mutableStateOf(false) }
     var speedIndex by remember { mutableStateOf(1) }
@@ -93,12 +94,14 @@ internal fun rememberDayReplayAssembly(
 
     // 日期切换时把游标归位到当天起点，避免停留在无意义的午夜或上一天尾部。
     LaunchedEffect(primaryDate, primaryPlan?.timelineStartMinute) {
+        if (comparisonOnly) return@LaunchedEffect
         val plan = primaryPlan
         cursorMinute = (plan?.timelineStartMinute ?: 8 * 60).toFloat()
     }
 
     val timelineEnd = primaryPlan?.timelineEndMinute ?: 18 * 60
-    LaunchedEffect(playing, speedIndex, timelineEnd) {
+    LaunchedEffect(playing, speedIndex, timelineEnd, comparisonOnly) {
+        if (comparisonOnly) return@LaunchedEffect
         while (playing && isActive) {
             delay(1000L)
             val speed = DAY_REPLAY_SPEEDS[speedIndex]
@@ -112,9 +115,9 @@ internal fun rememberDayReplayAssembly(
         }
     }
 
-    val playback = remember(primaryPlan, cursorMinute) {
+    val playback = remember(comparisonOnly, primaryPlan, cursorMinute) {
         val plan = primaryPlan
-        if (plan == null) {
+        if (comparisonOnly || plan == null) {
             DayReplayPlaybackPosition(DayReplayPhase.EMPTY, cursorMinute, null, null, null, null, null)
         } else {
             DayReplayEngine.playbackPosition(plan, cursorMinute)
@@ -132,7 +135,7 @@ internal fun rememberDayReplayAssembly(
     val onAction: (DayReplayUiAction) -> Unit = { action ->
         when (action) {
             DayReplayUiAction.Close -> Unit // 由 Route 层处理返回
-            DayReplayUiAction.TogglePlay -> {
+            DayReplayUiAction.TogglePlay -> if (!comparisonOnly) {
                 // 播到末尾后再次播放从头开始
                 if (!playing && cursorMinute >= timelineEnd) {
                     cursorMinute = (primaryPlan?.timelineStartMinute ?: 8 * 60).toFloat()
@@ -186,7 +189,8 @@ internal fun rememberDayReplayAssembly(
         speedMinutesPerSecond = DAY_REPLAY_SPEEDS[speedIndex],
         playback = playback,
         buildingPoolReady = buildings.isNotEmpty(),
-        mapBuildings = buildings
+        mapBuildings = if (comparisonOnly) emptyList() else buildings,
+        comparisonOnly = comparisonOnly
     )
     return DayReplayAssembly(state = state, onAction = onAction)
 }

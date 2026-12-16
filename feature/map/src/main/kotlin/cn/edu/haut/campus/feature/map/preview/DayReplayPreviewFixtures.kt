@@ -217,6 +217,8 @@ internal object DayReplayPreviewFixtures {
         cursorMinute = 8 * 60f + 30f
     )
 
+    val comparisonOnly = comparison.copy(comparisonOnly = true, mapBuildings = emptyList())
+
     val emptyDay: DayReplayUiState = stateOf(
         primaryPlan = buildFixturePlan("当前 $date", date, emptyList()),
         playback = cn.edu.haut.campus.feature.map.replay.DayReplayPlaybackPosition(

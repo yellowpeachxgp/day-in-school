@@ -158,7 +158,8 @@ internal fun DayReplayScreen(
     state: DayReplayUiState,
     onAction: (DayReplayUiAction) -> Unit,
     onClose: () -> Unit,
-    stateOverride: CampusViewState? = null
+    stateOverride: CampusViewState? = null,
+    onDisable: (() -> Unit)? = null
 ) {
     val resolvedState: CampusViewState = stateOverride ?: if (state.loading) {
         CampusViewState.Loading(
@@ -182,8 +183,9 @@ internal fun DayReplayScreen(
             .testTag("day_replay_root")
     ) {
         XPeachTopBar(
-            title = stringResource(R.string.cis_replay_title),
-            subtitle = stringResource(R.string.cis_replay_subtitle, state.primaryDate.toString()),
+            title = stringResource(if (state.comparisonOnly) R.string.cis_map_compare_commutes else R.string.cis_replay_title),
+            subtitle = if (state.comparisonOnly) state.primaryDate.toString()
+                else stringResource(R.string.cis_replay_subtitle, state.primaryDate.toString()),
             navigationIcon = {
                 MapHudControlButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -227,14 +229,16 @@ internal fun DayReplayScreen(
                 }
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
-                    DayReplayMapArea(
-                        state = state,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(if (isLargeFont) 0.34f else 0.44f)
-                    )
+                    if (!state.comparisonOnly) {
+                        // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
+                        DayReplayMapArea(
+                            state = state,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(if (isLargeFont) 0.34f else 0.44f)
+                        )
 
+                    }
                     // 2. 控制与信息面板（可滚动，含底部导航栏安全区避让）
                     Column(
                         modifier = Modifier
@@ -248,10 +252,20 @@ internal fun DayReplayScreen(
                             .navigationBarsPadding(),
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                     ) {
-                        DayReplayPlaybackControls(state = state, onAction = onAction)
+                        if (!state.comparisonOnly) {
+                            DayReplayPlaybackControls(state = state, onAction = onAction)
+                        }
                         DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
                         DayReplayDateSection(state = state, onAction = onAction)
-                        DayReplayStopsSection(state = state)
+                        state.primaryPlan?.let { DayReplayStopsSection(it, alternate = false) }
+                        state.alternatePlan?.let { DayReplayStopsSection(it, alternate = true) }
+                        if (onDisable != null && !state.comparisonOnly) {
+                            CampusTextButton(
+                                label = stringResource(R.string.cis_map_disable_replay),
+                                onClick = onDisable,
+                                modifier = Modifier.testTag("day_replay_disable")
+                            )
+                        }
                         Spacer(modifier = Modifier.height(SpacingTokens.Xl))
                     }
                 }

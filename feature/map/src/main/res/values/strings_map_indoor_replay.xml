@@ -51,7 +51,7 @@
     <string name="cis_indoor_pilot_action_set_start">设为起点</string>
     <string name="cis_indoor_pilot_a11y_set_start">将当前选中房间设为室内路线起点</string>
     <string name="cis_indoor_pilot_unmapped_title">该房间暂未映射到试点路网</string>
-    <string name="cis_indoor_pilot_unmapped_desc">当前房间缺少可靠坐标匹配，不会跨楼或跨坐标猜测路线。</string>
+    <string name="cis_indoor_pilot_unmapped_desc">请核对楼栋和楼层，再手动选择门牌。无法确认时暂停室内指路。</string>
     <string name="cis_indoor_pilot_route_summary">%1$s · 约 %2$dm / %3$d 分钟</string>
     <string name="cis_indoor_pilot_route_floor_switches"> · 跨楼层 %1$d 次</string>
     <string name="cis_indoor_pilot_route_entrance"> · 入口：%1$s</string>
@@ -68,6 +68,12 @@
     <string name="cis_indoor_pilot_a11y_step">第 %1$d 步，%2$s，%3$s，%4$s</string>
     <string name="cis_indoor_pilot_more_steps_expand">展开其余 %1$d 步（可切换右侧楼层对照）</string>
     <string name="cis_indoor_pilot_more_steps_collapse">收起额外步骤</string>
+    <string name="cis_indoor_route_options">本次路线避让</string>
+    <string name="cis_indoor_skip_entrance">避开%1$s</string>
+    <string name="cis_indoor_skip_elevators">避开电梯</string>
+    <string name="cis_indoor_skip_stairs">避开楼梯</string>
+    <string name="cis_indoor_choose_start">请选择起点</string>
+    <string name="cis_indoor_choose_start_desc">定位不足，请点选实际入口，或先选择所在房间并设为起点。</string>
     <string name="cis_indoor_pilot_no_route_title">未找到连通室内路线</string>
     <string name="cis_indoor_pilot_no_route_desc">当前起点与目标之间无连通路径；派生拓扑可能不完整，已按安全原则停止规划。</string>
 
