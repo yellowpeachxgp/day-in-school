@@ -17,6 +17,7 @@ import cn.edu.haut.campus.core.selection.TeachingWeeks
 import cn.edu.haut.campus.core.solver.FixedOccupancy
 import cn.edu.haut.campus.core.solver.PeriodTime
 import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
+import cn.edu.haut.campus.core.solver.ScheduleVerifier
 import cn.edu.haut.campus.core.solver.SolveResult
 import cn.edu.haut.campus.core.solver.SolverClassSlot
 import cn.edu.haut.campus.core.solver.SolverLocation
@@ -175,6 +176,29 @@ class CourseSandboxFixRegressionTest {
         val metrics = evaluation.generatedPlans.single().metrics
         assertEquals("空档必须从占用并集最晚结束（10:45）起算", 15L, metrics.gapMinutes)
         assertEquals("通勤必须从并集活跃端点（长占用 A）而非嵌套占用出发", 3L, metrics.travelMinutes)
+    }
+
+    @Test
+    fun replacementChecksExclusionsAgainstOriginalOfferingIds() {
+        fun section(id: String, day: Int) =
+            courseOffering(id, "班次", "程序设计", "CS101", "3", setOf(1), 1, 2, "A101", weekday = day)
+        val locked = courseOffering("C", "固定班", "音乐", "MU101", "1", setOf(1), 1, 2, "B201", weekday = 3)
+        val base = input(
+            offerings = listOf(section("A", 1), section("B", 2), locked, section("D", 4)),
+            draftEntries = listOf(DraftEntry("A", "程序设计", "班次"), DraftEntry("C", "音乐", "固定班")),
+            fixed = emptyList()
+        ).copy(constraints = SandboxConstraints(mutuallyExclusiveOfferingGroups = listOf(setOf("B", "C"))))
+        val full = setOf("A" to "班次")
+        val updated = base.replan(full)
+        val evaluation = CourseSandboxPlanner.evaluate(updated)
+        val selected = evaluation.generatedPlans.single().solution.selections
+        assertEquals(setOf("C", "D"), selected.map { it.option.offeringId }.toSet())
+        val raw = (evaluation.solveResult as SolveResult.Solutions).ranked.single()
+        assertTrue(ScheduleVerifier.verify(CourseSandboxPlanner.buildProblem(updated), raw).isValid)
+
+        // 再移除唯一合法的 D，不能退回与 C 互斥的 B，也不能丢掉必选课程。
+        val blocked = base.replan(full + ("D" to "班次"))
+        assertTrue(CourseSandboxPlanner.evaluate(blocked).solveResult is SolveResult.Infeasible)
     }
 
     @Test
