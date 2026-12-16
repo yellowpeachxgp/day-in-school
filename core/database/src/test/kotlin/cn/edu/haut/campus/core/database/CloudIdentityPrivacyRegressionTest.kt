@@ -952,7 +952,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // 仅改代理选项（base-url 原值）：同样不得推进世代
         val cfg = repo.campusServicesRepository.getNetworkProxyConfigSnapshot()
-        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
+        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "test-proxy.invalid", proxyPort = 9999))
         assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
         assertEquals(s1.generation, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null
