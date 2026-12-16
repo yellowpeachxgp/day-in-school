@@ -80,6 +80,7 @@ class GuideTimelineSourceTest {
         assertEquals(TimelineTimeSemantics.UNCERTAIN, event.timeSemantics)
         assertEquals(null, event.end)
         assertEquals(BusyLevel.FREE, event.busy)
+        assertEquals(null, event.place)
         assertTrue(event.isTimeUncertain)
     }
 
@@ -99,6 +100,32 @@ class GuideTimelineSourceTest {
         assertEquals(null, event.end)
         assertEquals(BusyLevel.FREE, event.busy)
         assertEquals("innovation-grant", event.sourceMetadata["itemId"])
+    }
+
+    @Test
+    fun personal_reminders_without_official_deadline_keep_identity_and_private_notes_out_of_timeline() = runTest {
+        val item = GuideTestFixtures.opportunity().copy(deadlineAt = null)
+        val pack = GuideTestFixtures.guidePackage(DisDatapackKind.OPPORTUNITY_CATALOG, listOf(item))
+        val store = InMemoryGuideProgressStore()
+        val scope = GuideTestFixtures.scope
+        val tracker = OpportunityProgressTracker(store, clock)
+        tracker.track(scope, pack, item.id)
+        val source = GuideTimelineSource(listOf(pack), store, zone)
+        val task = OpportunityTask("mock", "核对个人编号", Instant.parse("2026-03-02T02:00:00Z"), "个人凭证")
+        tracker.replaceTasks(scope, pack, item.id, emptyList(), listOf(task, task.copy(id = "no-time", at = null)))
+        val first = source.observe(scope, window).first().single()
+        assertEquals(task.at, first.start)
+        assertEquals(null, first.place)
+        assertEquals(BusyLevel.FREE, first.busy)
+        assertTrue("deadlineAt" !in first.sourceMetadata && !first.toString().contains("个人凭证"))
+        val changed = task.copy(at = task.at?.plusSeconds(60), completed = true)
+        tracker.replaceTasks(scope, pack, item.id, listOf(task, task.copy(id = "no-time", at = null)), listOf(changed))
+        val next = source.observe(scope, window).first().single()
+        assertEquals(first.id, next.id)
+        assertEquals(changed.at, next.start)
+        assertEquals(cn.edu.haut.campus.core.timeline.EventStatus.DONE, next.status)
+        tracker.replaceTasks(scope, pack, item.id, listOf(changed), emptyList())
+        assertTrue(source.observe(scope, window).first().isEmpty())
     }
 
     @Test

@@ -47,6 +47,29 @@ class FlowRunnerTest {
     }
 
     @Test
+    fun restart_rechecks_revision_and_never_deletes_before_successful_write() = runTest {
+        val store = InMemoryGuideProgressStore()
+        val runner = FlowRunner(store, clock)
+        val scope = GuideTestFixtures.scope
+        val itemId = "student-certificate"
+        val first = runner.start(scope, pack, itemId).snapshot
+        val updated = runner.answer(scope, pack, itemId, "minor", "yes").snapshot
+        val stale = runCatching { runner.restart(scope, pack, itemId, first.revision) }
+        assertTrue(stale.exceptionOrNull() is GuideOperationException)
+        val failing = object : GuideProgressStore by store {
+            override suspend fun saveProcedureRun(snapshot: ProcedureRunSnapshot) {
+                throw GuidePersistenceException("模拟写入失败")
+            }
+        }
+        val failure = runCatching { FlowRunner(failing, clock).restart(scope, pack, itemId, updated.revision) }
+        assertTrue(failure.exceptionOrNull() is GuidePersistenceException)
+        assertEquals(updated, store.loadProcedureRun(scope, pack.packId, itemId))
+        val reset = runner.restart(scope, pack, itemId, updated.revision).snapshot
+        assertTrue(reset.answers.isEmpty())
+        assertEquals(updated.revision + 1, reset.revision)
+    }
+
+    @Test
     fun affirmative_branch_includes_conditional_step_in_personal_path() = runTest {
         val store = InMemoryGuideProgressStore()
         val runner = FlowRunner(store, clock)
