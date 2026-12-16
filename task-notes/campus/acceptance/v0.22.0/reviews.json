@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "cis-release-reviews/v1",
+  "tag": "v0.22.0",
+  "android": "d78297765a9b3f2ab7319af3fa87f25ec7280594",
+  "cloud": "0c64eca0e4009342a593de8649cb39b6e30f61f5",
+  "implementers": [
+    "codex/astra",
+    "codex/cis-v2-implementation-team"
+  ],
+  "reviews": [
+    {
+      "tag": "v0.22.0",
+      "android": "d78297765a9b3f2ab7319af3fa87f25ec7280594",
+      "cloud": "0c64eca0e4009342a593de8649cb39b6e30f61f5",
+      "recordId": "D9-v0220-1",
+      "executor": "codex-agent/2e3f093d6db3",
+      "acceptanceOutcome": "pass",
+      "blockers": [],
+      "notes": "独立代理代码审阅。确认双仓冻结树与已审输入一致。回读开发机 Android 全量 104 秒及云端 79 秒门禁、课程导航三例、云端 654 项与契约 10 项均通过。核对版本 2200 高于 2100、包名、SDK 和 Room v15 连续，核实更新说明对应实现。仅限 D9，不代替设备验收。"
+    },
+    {
+      "tag": "v0.22.0",
+      "android": "d78297765a9b3f2ab7319af3fa87f25ec7280594",
+      "cloud": "0c64eca0e4009342a593de8649cb39b6e30f61f5",
+      "recordId": "D9-v0220-2",
+      "executor": "codex-agent/9fec2d241b72",
+      "acceptanceOutcome": "pass",
+      "blockers": [],
+      "notes": "独立代理代码审阅。复核双仓冻结提交、PR 319 和 69 的检查，核对 92 个契约文件、200 项操作和 12 项保留操作。确认测试隔离保留原断言与超时，候选版本与构建元数据一致。仅限 D9，不代替人工签收。"
+    }
+  ]
+}
