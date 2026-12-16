@@ -95,7 +95,8 @@ data class RunContext(
     val domainEventBus: DomainEventBus? = null,
     val confirmation: ActionConfirmation? = null,
     val actionIndex: Int? = null,
-    val actionExecutionKey: String? = null
+    val actionExecutionKey: String? = null,
+    val validUntil: Instant? = null
 ) {
     init {
         requireAutomationToken(runId, "runId")
@@ -106,4 +107,12 @@ data class RunContext(
         actionIndex?.let { require(it >= 0) { "actionIndex 不能为负" } }
         actionExecutionKey?.let { requireAutomationToken(it, "actionExecutionKey", 160) }
     }
+}
+
+/** 课前提醒以当次开课时间为上限。其余内置模板只保留一小时，事件以来源发生时间计。 */
+internal fun RunContext.reminderDeadline(): Instant? {
+    val before = rule.trigger as? TriggerSpec.BeforeEvent
+    if (before != null) return firedAt.plus(before.offset)
+    if (rule.templateId?.let(BuiltinAutomationTemplates::byId) == null) return null
+    return (triggerEvent?.occurredAt ?: firedAt).plusSeconds(3600)
 }

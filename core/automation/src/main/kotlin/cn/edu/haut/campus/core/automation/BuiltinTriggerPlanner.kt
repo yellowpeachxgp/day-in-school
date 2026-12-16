@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.automation
 
 import cn.edu.haut.campus.core.events.DomainEvent
 import cn.edu.haut.campus.core.timeline.EventStatus
+import cn.edu.haut.campus.core.timeline.TimelineEvent
 import cn.edu.haut.campus.core.timeline.TimelineFilter
 import cn.edu.haut.campus.core.timeline.TimelineService
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
@@ -90,12 +91,14 @@ object BuiltinTriggerPlanner {
         require(!horizon.isZero && !horizon.isNegative) { "规划 horizon 必须为正时长" }
         require(!lookbehind.isNegative) { "补处理 lookbehind 不能为负" }
         val window = TimeWindow(now.minus(lookbehind), now.plus(horizon).plus(spec.offset))
-        val events = runCatching {
+        val events = try {
             service.observe(rule.scope, window, TimelineFilter(kinds = spec.kinds)).first()
-        }.getOrElse { return emptyList() }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            return emptyList()
+        }
         return events.asSequence()
-            .filter { it.status != EventStatus.CANCELLED_TODAY }
-            .filter { it.timeSemantics != TimelineTimeSemantics.UNCERTAIN }
+            .filter { it.scope == rule.scope && it.kind in spec.kinds && it.canRemindBefore(now) }
             .mapNotNull { event ->
                 val fireAt = event.start.minus(spec.offset)
                 val inFutureWindow = fireAt.isAfter(now) && fireAt.isBefore(now.plus(horizon))
@@ -103,9 +106,7 @@ object BuiltinTriggerPlanner {
                 if (!inFutureWindow && !inMissedWindow) return@mapNotNull null
                 PlannedTriggerInstance(
                     ruleId = rule.id,
-                    triggerInstanceKey = "before-event/v1/" + rule.id + "/" +
-                        AutomationKeys.sha256Hex(event.id.value).substring(0, 32) + "/" + spec.offset.seconds +
-                        "/" + event.start.epochSecond,
+                    triggerInstanceKey = beforeEventKey(rule.id, spec, event),
                     fireAt = fireAt,
                     source = SOURCE_BEFORE_EVENT
                 )
@@ -115,6 +116,10 @@ object BuiltinTriggerPlanner {
             .take(MAX_PLANNED_PER_RULE)
             .toList()
     }
+
+    internal fun beforeEventKey(ruleId: String, spec: TriggerSpec.BeforeEvent, event: TimelineEvent) =
+        "before-event/v1/" + ruleId + "/" + AutomationKeys.sha256Hex(event.id.value).substring(0, 32) +
+            "/" + spec.offset.seconds + "/" + event.start.epochSecond
 
     /** 把 outbox 事件映射成规则触发实例；不匹配返回 null。scope 不符也返回 null，由消费者按账号库隔离。 */
     fun instanceForDomainEvent(
@@ -258,3 +263,8 @@ object BuiltinAutomationTypes {
         TriggerSpec.Geofence.TYPE
     )
 }
+
+/** 回看仅用于找回尚有意义的提醒，课程开始时窗口立即关闭。 */
+internal fun TimelineEvent.canRemindBefore(now: Instant): Boolean =
+    start.isAfter(now) && (status == EventStatus.SCHEDULED || status == EventStatus.RESCHEDULED) &&
+        timeSemantics != TimelineTimeSemantics.UNCERTAIN
