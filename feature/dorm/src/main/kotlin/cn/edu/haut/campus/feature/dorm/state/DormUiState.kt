@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.dorm.state
 
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
+import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.DormUtilityReminder
 
@@ -31,18 +32,22 @@ data class LedgerEntryDraft(
     val paidByMemberId: String? = null,
     val note: String = "",
     val splitType: DormSplitRuleType = DormSplitRuleType.EQUAL,
+    /** 首次等额预览的在群成员编号，刷新和普通编辑不得改动。 */
+    val equalMemberIds: List<String> = emptyList(),
     val selectedParticipantIds: Set<String> = emptySet(),
     val ratioWeightTexts: Map<String, String> = emptyMap(),
     val stayDayTexts: Map<String, String> = emptyMap(),
     /** 首次提交时冻结；网络结果未知后的同 payload 重试必须使用同一时间戳。 */
     val occurredAtIso: String? = null,
+    val dateText: String = "",
 )
 
 data class DutyRotaDraft(
     val title: String = "宿舍值日",
     val weekly: Boolean = true,
-    val leaveReason: String = "请假且暂无 accepted 代值",
 )
+
+data class DutyLeaveKey(val groupId: String, val taskId: String)
 
 data class RepairDraft(
     val title: String = "",
@@ -53,6 +58,9 @@ data class RepairDraft(
 
 data class DormUiState(
     val loading: Boolean = true,
+    val loginAvailable: Boolean = false,
+    val zone: java.time.ZoneId? = null,
+    val retrying: DormPart? = null,
     val status: DormScreenStatus = DormScreenStatus.LOADING,
     val statusDetail: String? = null,
     val statusRetryable: Boolean = false,
@@ -64,12 +72,17 @@ data class DormUiState(
     val notice: String? = null,
     val newGroupName: String = "",
     val ledgerDraft: LedgerEntryDraft = LedgerEntryDraft(),
+    val ledgerReviewId: java.util.UUID? = null,
+    val ledgerReviewUnavailable: Boolean = false,
     val dutyRotaDraft: DutyRotaDraft = DutyRotaDraft(),
+    val leaveReasons: Map<DutyLeaveKey, String> = emptyMap(),
     val repairDraft: RepairDraft = RepairDraft(),
 )
 
 sealed interface DormUiAction {
     data object Refresh : DormUiAction
+    data object OpenLogin : DormUiAction
+    data class RetryPart(val part: DormPart) : DormUiAction
     data object Back : DormUiAction
     data class SelectTab(val tab: DormTab) : DormUiAction
     data class SelectGroup(val groupId: String) : DormUiAction
@@ -77,7 +90,9 @@ sealed interface DormUiAction {
     data object CreateDormGroup : DormUiAction
 
     data class UpdateLedgerDraft(val draft: LedgerEntryDraft) : DormUiAction
+    data object ReviewEqualSplit : DormUiAction
     data object SubmitLedgerEntry : DormUiAction
+    data class FinishLedgerReview(val requestId: java.util.UUID) : DormUiAction
     data class ReverseLedgerEntry(val entryId: String) : DormUiAction
     data object ProposeSettlement : DormUiAction
     data class ConfirmSettlement(val settlementId: String) : DormUiAction
@@ -87,7 +102,8 @@ sealed interface DormUiAction {
     data object CreateDutyRota : DormUiAction
     data class CompleteDutyTask(val taskId: String) : DormUiAction
     data class ConfirmDutyTask(val taskId: String) : DormUiAction
-    data class SkipDutyTask(val taskId: String, val reason: String) : DormUiAction
+    data class UpdateLeaveReason(val key: DutyLeaveKey, val reason: String) : DormUiAction
+    data class SkipDutyTask(val key: DutyLeaveKey) : DormUiAction
     data class RequestDutySwap(val taskId: String, val targetMemberId: String) : DormUiAction
     data class ResolveDutySwap(val swapId: String, val action: String) : DormUiAction
 

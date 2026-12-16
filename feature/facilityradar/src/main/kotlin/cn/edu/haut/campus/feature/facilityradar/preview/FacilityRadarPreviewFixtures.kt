@@ -141,6 +141,11 @@ object FacilityRadarPreviewFixtures {
         timers = listOfNotNull(washer.activeTimer),
     )
 
+    val recovered = content.copy(
+        writesEnabled = true, subscriptionFresh = true, verifiedOnly = true,
+        notice = "订阅的设施有新的可用上报，请现场核实"
+    )
+
     val states: Map<FacilityRadarStatus, FacilityRadarUiState> = linkedMapOf(
         FacilityRadarStatus.LOADING to content.copy(status = FacilityRadarStatus.LOADING, entries = emptyList(), detail = null),
         FacilityRadarStatus.EMPTY to content.copy(status = FacilityRadarStatus.EMPTY, entries = emptyList(), selectedPlaceRef = null, detail = null),

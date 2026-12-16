@@ -47,7 +47,7 @@ object SelectionSandboxRuntimeFactory {
         return CourseSandboxPersistence(
             scenarios = VaultCourseSandboxScenarioStore(scope, documents, journal, clock, ownedCloseables = listOf(outbox)),
             drafts = VaultSandboxDrafts(scope, documents, journal),
-            candidates = VaultSandboxCandidates(scope, documents, journal)
+            candidates = VaultSandboxCandidates(scope, documents, journal, clock)
         )
     }
 }

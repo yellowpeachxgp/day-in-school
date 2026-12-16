@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.textextract.ExtractedTextLine
 import cn.edu.haut.campus.core.textextract.ExtractionEngineInfo
 import cn.edu.haut.campus.core.textextract.ExtractionMetadata
 import cn.edu.haut.campus.core.textextract.ExtractionSourceKind
+import cn.edu.haut.campus.core.textextract.OcrEnginePort
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfTextExtractorPort
 import cn.edu.haut.campus.core.textextract.TextBoundingBox
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 
 /** PdfBox-Android 嵌入文本抽取器；输出物理页索引与 PDF point 坐标，供原文高亮回溯。 */
 class PdfBoxTextExtractor(
+    private val ocrEngine: OcrEnginePort? = null,
     private val initializeResources: () -> Unit = {}
 ) : PdfTextExtractorPort {
     @Volatile
@@ -74,7 +76,7 @@ class PdfBoxTextExtractor(
             val lines = buildLines(stripper.lineDrafts)
             val sourceHash = TextExtractHashes.sha256Hex(request.pdfBytes)
             val duration = System.currentTimeMillis() - startedAt
-            ExtractedText(
+            val embedded = ExtractedText(
                 sourceKind = ExtractionSourceKind.PDF_EMBEDDED_TEXT,
                 sourceHashSha256 = sourceHash,
                 lines = lines,
@@ -98,6 +100,9 @@ class PdfBoxTextExtractor(
                     requiresUserConfirmation = true
                 )
             )
+            if (ocrEngine == null) embedded else completePdfPages(embedded, request.context, ocrEngine) { index ->
+                renderForOcr(document, index)
+            }
         } finally {
             try {
                 document.close()

@@ -86,7 +86,7 @@ class WeatherPrecipitationConditionEvaluator(
                 )
             )
         }
-        if (snapshot.isExpiredAt(ctx.now)) {
+        if (snapshot.isExpiredAt(ctx.now) || !ctx.now.isBefore(snapshot.validUntil)) {
             return unknownWithAttribution(
                 snapshot = snapshot,
                 reason = "天气数据已超过本地可信缓存时间，不能触发确定性结论",
@@ -157,7 +157,8 @@ class WeatherPrecipitationConditionEvaluator(
             source = "weather-attribution",
             detail = (snapshot.attributionLines + snapshot.licenseUrl).joinToString(" · ").take(500),
             at = snapshot.fetchedAt
-        )
+        ),
+        Evidence("reminder-deadline", "天气有效期", minOf(snapshot.cacheExpiresAt, snapshot.validUntil))
     )
 
     private companion object {
@@ -184,7 +185,7 @@ class DayOfWeekConditionEvaluator(
         val days = names.mapNotNull { name -> runCatching { DayOfWeek.valueOf(name) }.getOrNull() }.toSet()
         if (days.size != names.size) return unknown(type, "days 配置包含不支持的星期")
         val actual = ctx.firedAt.atZone(zoneProvider(ctx)).dayOfWeek
-        val passed = actual in days
+        val passed = actual in days && ctx.now.atZone(zoneProvider(ctx)).dayOfWeek == actual
         return ConditionResult(
             conditionType = type,
             passed = passed,
@@ -226,7 +227,7 @@ class UtilityBalanceConditionEvaluator(
         }.filter { it.meterId.startsWith(meterPrefix) && (meterFilter == null || it.meterId == meterFilter) }
         if (samples.isEmpty()) return unknown(type, "没有匹配的水电读数证据")
         val latest = samples.maxByOrNull { it.sampledAt } ?: return unknown(type, "没有匹配的水电读数证据")
-        if (latest.sampledAt.isAfter(ctx.now.plusSeconds(300))) {
+        if (latest.sampledAt.isAfter(ctx.now)) {
             return unknown(type, "水电读数时间戳明显超前于本机时间，证据不一致")
         }
         val age = Duration.between(latest.sampledAt, ctx.now).seconds.coerceAtLeast(0L)
@@ -246,7 +247,8 @@ class UtilityBalanceConditionEvaluator(
                     source = "utility-balance",
                     detail = "meterDigest=" + meterDigest + ",ageSeconds=" + age + ",metric=" + metric,
                     at = latest.sampledAt
-                )
+                ),
+                Evidence("reminder-deadline", "采样有效期", latest.sampledAt.plusSeconds(maxAgeSeconds.toLong()))
             )
         )
     }
@@ -292,6 +294,9 @@ class CourseCancellationConditionEvaluator(
     override suspend fun evaluate(spec: ConditionSpec, ctx: RunContext): ConditionResult {
         val event = ctx.triggerEvent as? DomainEvent.CourseChanged
             ?: return unknown(type, "触发上下文缺少 CourseChanged 事件，无法确认临时停课")
+        if (event.occurredAt.isAfter(ctx.now) || !ctx.now.isBefore(event.occurredAt.plusSeconds(3600))) {
+            return unknown(type, "停课消息已超过一小时或时间异常，请重新核对课表")
+        }
         val assessment = assessCourseCancellation(event)
         val evidence = mutableListOf(
             Evidence(

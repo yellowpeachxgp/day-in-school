@@ -60,6 +60,7 @@ internal class InboxShareImport(
         var created = 0
         var proposals = 0
         var duplicates = 0
+        var needsReview = 0
         for (uri in streams) {
             val access = SharedContentAccess(context, intent, uri)
             val isAuthorized = { sessionIsCurrent() && access.canRead() }
@@ -75,11 +76,12 @@ internal class InboxShareImport(
                     proposals += outcome.proposalCount
                 }
                 is InboxIngestOutcome.Duplicate -> duplicates++
-                is InboxIngestOutcome.ParseFailed -> created++
+                is InboxIngestOutcome.ParseFailed -> needsReview++
                 is InboxIngestOutcome.Rejected -> Unit
             }
         }
         return when {
+            needsReview > 0 -> imported("已保存原件，$needsReview 条需到收件箱核对日期或重新识别，另有 $proposals 条候选")
             created > 0 -> imported("已导入 $created 条，生成 $proposals 条待确认候选")
             duplicates > 0 -> imported("相同内容此前已导入")
             else -> failed("文件类型不支持、超出大小上限或分享授权已失效")

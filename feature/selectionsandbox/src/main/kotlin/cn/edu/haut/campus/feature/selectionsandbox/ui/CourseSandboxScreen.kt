@@ -222,8 +222,9 @@ private fun SandboxContent(
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
         SummaryCard(state)
+        PlanningCatalogCard(state, onAction)
 
-        if (state.status == CourseSandboxStatus.EMPTY) {
+        if (state.showEmptyCatalog) {
             val emptyDescription = when {
                 state.localCandidates != null -> stringResource(R.string.cis_sandbox_empty_desc_local)
                 state.catalogAvailable -> stringResource(R.string.cis_sandbox_empty_desc_catalog)
@@ -421,6 +422,12 @@ private fun LocalCandidatesCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (editor.hasChanges) {
+                Text(
+                    text = stringResource(R.string.cis_sandbox_local_candidates_pending),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             CampusOutlinedButton(
                 label = stringResource(R.string.cis_sandbox_action_save_local_candidates),
                 onClick = { onAction(CourseSandboxUiAction.SaveLocalCandidatesClicked) },
@@ -999,6 +1006,18 @@ private fun SavedScenarioRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            scenario.checklist?.let { csv ->
+                Text(scenario.courses.joinToString("、"), style = MaterialTheme.typography.bodySmall)
+                cn.edu.haut.campus.core.designsystem.components.SaveLocalTableButton(
+                    "导出手动选课清单", "选课方案.csv"
+                ) { csv }
+                CampusOutlinedButton(
+                    label = "按当前余量重算，保留原方案",
+                    onClick = { onAction(CourseSandboxUiAction.RecalculateSaved(scenario.id)) },
+                    enabled = !working
+                )
+            }
 
             if (stack) {
                 Column(

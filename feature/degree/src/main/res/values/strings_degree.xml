@@ -27,7 +27,7 @@
     <string name="cis_degree_loading_title">正在核算毕业进度</string>
     <string name="cis_degree_loading_desc">正在读取本机培养方案、成绩与人工认定记录…</string>
     <string name="cis_degree_empty_title">还没有培养方案</string>
-    <string name="cis_degree_empty_desc">导入培养方案后，这里会按毕业要求组展示已修学分、缺口与依据。支持 univ-training-plan/v1 JSON 与扁平 CSV 文本。</string>
+    <string name="cis_degree_empty_desc">导入培养方案后，这里会按毕业要求组展示已修学分、缺口与依据。可填写课程、选择表格文件或粘贴已有方案。</string>
     <string name="cis_degree_error_title">加载失败</string>
     <string name="cis_degree_error_default">读取培养方案或成绩记录失败，可稍后重试。</string>
     <string name="cis_degree_unactivated_title">已导入方案但尚未激活</string>

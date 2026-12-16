@@ -30,7 +30,10 @@ object ScheduleVerifier {
             if (members.size > 1) violations += "同一 offering 被选择多个教学班: " + offeringId
         }
         for (required in problem.hard.filterIsInstance<HardConstraint.RequireOffering>()) {
-            if (!byOffering.containsKey(required.offeringId)) violations += "必选 offering 未选择: " + required.offeringId
+            val count = (if (required.offeringId in byOffering) 1 else 0) +
+                required.alternativeOfferingIds.count { it in byOffering }
+            if (count == 0) violations += "必选 offering 未选择: " + required.offeringId
+            if (count > 1) violations += "同一必选课程选择了多个开课编号: " + required.offeringId
         }
 
         val creditsMilli = selected.sumOf { creditsToMilli(it.credits) }

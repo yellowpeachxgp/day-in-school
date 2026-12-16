@@ -5,7 +5,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
+import cn.edu.haut.campus.core.inbox.ExtractedTextLine
 import cn.edu.haut.campus.core.inbox.TextSpan
+import cn.edu.haut.campus.feature.inbox.state.InboxAiPreviewUi
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
@@ -91,7 +93,7 @@ object InboxPreviewFixtures {
     )
     val offlineState = contentState.copy(
         status = InboxScreenStatus.OFFLINE,
-        statusDetail = "收件箱全部功能离线可用；本状态仅在外部证据不可用时展示"
+        statusDetail = "可在本机识别并核对通知，AI 解析需要联网"
     )
     val unsupportedState = contentState.copy(
         status = InboxScreenStatus.UNSUPPORTED,
@@ -212,6 +214,40 @@ object InboxPreviewFixtures {
             referenceDateEdit = "2026-11-25",
             parseIssueKinds = emptyList(),
             proposals = listOf(highlightRescheduleProposal)
+        )
+    )
+
+    val failedScan = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = "",
+            originals = listOf(InboxOriginalUiModel("scan", "PDF 原件")),
+            canRetryOriginal = true,
+            proposals = emptyList()
+        )
+    )
+
+    val scanEvidence = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = highlightNoticeText,
+            originals = listOf(InboxOriginalUiModel("scan", "PDF 原件")),
+            sourceLines = listOf(ExtractedTextLine(0, 2, 0, highlightNoticeText.length, highlightNoticeText)),
+            proposals = listOf(highlightRescheduleProposal.copy(
+                sourceSpans = highlightSourceSpans.map { it.copy(pageIndex = 2) }
+            ))
+        )
+    )
+
+    val aiEntry = contentState.copy(detail = sampleDetail.copy(offerAi = true))
+    val aiReview = contentState.copy(
+        detail = sampleDetail.copy(
+            offerAi = true,
+            aiPreview = InboxAiPreviewUi("provider.example", "示例模型", listOf("仅提取通知中的事项", "示例通知原文"))
+        )
+    )
+    val aiSuggestions = contentState.copy(
+        detail = sampleDetail.copy(
+            offerAi = true,
+            proposals = listOf(sampleProposal.copy(proposalId = "ai-sample", modelGenerated = true))
         )
     )
 
@@ -432,3 +468,19 @@ private fun MissingDateFont200Preview() = CampusPreviewHarness(
 private fun MultiTabContentDarkPreview() = CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
     InboxScreen(state = InboxPreviewFixtures.multiTabContentState, onAction = {})
 }
+
+@Preview(showBackground = true, name = "从扫描件重试")
+@Composable
+private fun RetryScanPreview() = InboxScreen(InboxPreviewFixtures.failedScan) {}
+
+@Preview(showBackground = true, name = "扫描件证据页")
+@Composable
+private fun ScanEvidencePreview() = InboxScreen(InboxPreviewFixtures.scanEvidence) {}
+
+@Preview(showBackground = true, name = "通知发送预览")
+@Composable
+private fun AiReviewPreview() = InboxScreen(InboxPreviewFixtures.aiReview) {}
+
+@Preview(showBackground = true, name = "撤销模型建议")
+@Composable
+private fun AiSuggestionsPreview() = InboxScreen(InboxPreviewFixtures.aiSuggestions) {}
