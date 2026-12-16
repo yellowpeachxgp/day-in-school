@@ -301,7 +301,7 @@ internal fun TodayCampusBentoSection(
                         ?: firstWaiting.trackingNumber
                     "$codeLabel · $stationOrTitle"
                 } else {
-                    "手动录入或粘贴取件通知"
+                    "取件码汇总与查件"
                 },
                 highlighted = waitingCount > 0,
                 onClick = onNavigateToParcelHub
