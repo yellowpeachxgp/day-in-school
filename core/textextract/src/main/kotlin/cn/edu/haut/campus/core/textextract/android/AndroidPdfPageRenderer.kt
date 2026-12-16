@@ -11,13 +11,17 @@ fun renderLocalPdfPage(context: Context, bytes: ByteArray, pageIndex: Int, maxSi
     require(pageIndex >= 0 && maxSidePixels > 0)
     PDFBoxResourceLoader.init(context.applicationContext)
     return PDDocument.load(bytes).use { document ->
-        require(!document.isEncrypted && pageIndex < document.numberOfPages) { "PDF 原件页不可读" }
-        val box = document.getPage(pageIndex).cropBox
-        require(box.width.isFinite() && box.height.isFinite() && box.width > 0f && box.height > 0f) {
-            "PDF 原件页尺寸非法"
-        }
-        val scale = maxSidePixels / maxOf(box.width, box.height)
-        require(scale.isFinite()) { "PDF 原件页缩放比例非法" }
-        PDFRenderer(document).apply { isSubsamplingAllowed = true }.renderImage(pageIndex, scale)
+        renderPdfPage(document, pageIndex, maxSidePixels)
     }
+}
+
+internal fun renderPdfPage(document: PDDocument, pageIndex: Int, maxSidePixels: Int): Bitmap {
+    require(!document.isEncrypted && pageIndex < document.numberOfPages) { "PDF 原件页不可读" }
+    val box = document.getPage(pageIndex).cropBox
+    require(box.width.isFinite() && box.height.isFinite() && box.width > 0f && box.height > 0f) {
+        "PDF 原件页尺寸非法"
+    }
+    val scale = maxSidePixels / maxOf(box.width, box.height)
+    require(scale.isFinite()) { "PDF 原件页缩放比例非法" }
+    return PDFRenderer(document).apply { isSubsamplingAllowed = true }.renderImage(pageIndex, scale)
 }

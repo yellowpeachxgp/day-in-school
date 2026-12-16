@@ -18,6 +18,8 @@ data class DormMember(
     val displayName: String?,
     val role: String,
     val status: String,
+    val joinedAt: String? = null,
+    val leftAt: String? = null,
 ) {
     val isActive: Boolean get() = status == "ACTIVE"
     val displayLabel: String get() = displayName?.takeIf { it.isNotBlank() } ?: "成员 " + memberId.takeLast(4)
@@ -140,6 +142,8 @@ data class DormDutyRota(
     val timeZone: String,
     val status: String,
     val generatedThroughDate: String?,
+    val generateWeeksAhead: Int = 2,
+    val updatedAt: String? = null,
 )
 
 enum class DormDutyTaskStatus { PENDING, COMPLETED, CONFIRMED, SKIPPED }
@@ -193,6 +197,11 @@ data class DormUtilityReminder(
     val detail: String,
 )
 
+enum class DormPart(val label: String) {
+    MEMBERS("成员"), ENTRIES("账本历史"), BALANCES("余额"), SETTLEMENTS("结算"),
+    ROTAS("值日轮班"), TASKS("值日任务"), SWAPS("换班"), REPAIRS("报修"),
+}
+
 /** 一个宿舍群组协作快照。协作明细不离线持久化；staleness 只能来自 W4-05 群组元数据缓存。 */
 data class DormSnapshot(
     val groups: List<DormGroupSummary>,
@@ -208,6 +217,7 @@ data class DormSnapshot(
     val staleness: Staleness = Staleness.FRESH,
     val cachedAtEpochMillis: Long? = null,
     val partialWarnings: List<String> = emptyList(),
+    val failedParts: Set<DormPart> = emptySet(),
 )
 
 fun formatFenAsYuan(fen: Long): String {

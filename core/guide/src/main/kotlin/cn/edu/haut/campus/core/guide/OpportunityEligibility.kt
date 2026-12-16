@@ -61,7 +61,7 @@ object OpportunityEligibilityEvaluator {
         }
         val baseState = when {
             assessments.any { it.automaticSatisfaction == RequirementSatisfaction.NOT_SATISFIED } -> EligibilityState.NOT_ELIGIBLE
-            assessments.all { it.automaticSatisfaction == RequirementSatisfaction.SATISFIED } -> EligibilityState.ELIGIBLE
+            assessments.isNotEmpty() && assessments.all { it.automaticSatisfaction == RequirementSatisfaction.SATISFIED } -> EligibilityState.ELIGIBLE
             else -> EligibilityState.NEEDS_VERIFICATION
         }
         return EligibilityAssessment(

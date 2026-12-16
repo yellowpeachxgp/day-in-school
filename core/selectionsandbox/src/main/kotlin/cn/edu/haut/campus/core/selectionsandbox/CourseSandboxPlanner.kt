@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.selectionsandbox
 
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.plan.AuditReport
+import cn.edu.haut.campus.core.plan.DegreeAuditor
 import cn.edu.haut.campus.core.selection.ClassCapacity
 import cn.edu.haut.campus.core.selection.ClassSlot
 import cn.edu.haut.campus.core.selection.ConflictReport
@@ -28,7 +29,6 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
-import java.util.Locale
 
 /** 选课沙盘领域桥：选课草稿 → 求解器；培养方案缺口 → 候选优先级与覆盖解释。 */
 object CourseSandboxPlanner {
@@ -182,10 +182,21 @@ object CourseSandboxPlanner {
             }
         }
 
+        // 替补关系只影响必选范围和换班偏好，不改变开课编号及其互斥关系。
+        val aliases = buildMap<String, String> {
+            input.replacementGroups.forEach { (original, members) ->
+                if (members.size > 1) members.forEach { put(it, original) }
+            }
+        }
+        fun variable(id: String) = aliases[id] ?: id
+        val inherited = aliases.values.toSet()
         val hard = ArrayList<HardConstraint>()
-        val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds).toSortedSet()
+        val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds + inherited).toSortedSet()
         requiredOfferingIds.forEach { offeringId ->
-            hard += HardConstraint.RequireOffering(offeringId, offeringById[offeringId]?.name)
+            hard += HardConstraint.RequireOffering(
+                offeringId, offeringById[offeringId]?.name,
+                alternativeOfferingIds = input.replacementGroups[offeringId].orEmpty() - offeringId
+            )
         }
         if (input.constraints.excludeFullClasses || !input.constraints.allowUnknownCapacity) {
             hard += HardConstraint.CapacityPolicy(
@@ -193,15 +204,29 @@ object CourseSandboxPlanner {
                 allowUnknown = input.constraints.allowUnknownCapacity
             )
         }
-        if (input.constraints.excludeFirstSection) {
+        if (input.constraints.excludeFirstSection || input.constraints.keepFridayAfternoonFree) {
             val weeks = TeachingWeeks.of(1..input.timeGrid.weekCount)
-            hard += HardConstraint.TimeExclusion(
-                slots = (1..7).map { weekday ->
-                    SolverClassSlot(ClassSlot(weekday = weekday, startSection = 1, endSection = 1, weeks = weeks))
+            val excluded = buildList {
+                if (input.constraints.excludeFirstSection) {
+                    for (day in 1..7) add(SolverClassSlot(ClassSlot(day, 1, 1, weeks)))
                 }
-            )
+                if (input.constraints.keepFridayAfternoonFree) {
+                    for (section in 1..input.timeGrid.sectionsPerDay) {
+                        val period = input.timeGrid.period(section)
+                        if (period.start < LocalTime.of(18, 0) && period.end > LocalTime.NOON) {
+                            add(SolverClassSlot(ClassSlot(5, section, section, weeks)))
+                        }
+                    }
+                }
+            }
+            if (excluded.isNotEmpty()) hard += HardConstraint.TimeExclusion(slots = excluded.distinct())
         }
-        input.constraints.mutuallyExclusiveOfferingGroups.distinct().forEach { group ->
+        // 只读目录可能为同一门课程的不同班次分配独立编号，不能重复计分。
+        val sameCourse = input.offerings.groupBy { DegreeAuditor.normalizedCourseCode(it.courseCode) }
+            .filterKeys { it != null }.values.filter { it.size > 1 }
+            .map { group -> group.map { it.id }.toSet() }
+        val exclusions = input.constraints.mutuallyExclusiveOfferingGroups + sameCourse
+        exclusions.distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
             // 简单分隔符拼接非单射（{a+b,c} 与 {a,b+c} 碰撞），逐元素长度前缀编码保证单射；
             // 完全相同的重复组语义等价，distinct 去重后共享同一约束。
@@ -236,6 +261,24 @@ object CourseSandboxPlanner {
         )
         soft += WeightedPreference.UnknownCapacityRisk(costPerClassMilli = 50_000)
         soft += WeightedPreference.UnknownWeeksRisk(costPerClassMilli = 80_000)
+        if (input.constraints.preferLunchBreak) {
+            val midday = candidates.filter { option ->
+                option.slots.any { slot ->
+                    input.timeGrid.period(slot.startSection).start < LocalTime.of(13, 30) &&
+                        input.timeGrid.period(slot.endSection).end > LocalTime.of(11, 45)
+                }
+            }.map { it.id }.toSet()
+            if (midday.isNotEmpty()) soft += WeightedPreference.CandidatePenalty(
+                midday, 80_000, id = "lunch", label = "午餐时段被占用"
+            )
+        }
+        val changed = candidates.filter { option ->
+            val original = variable(option.offeringId)
+            input.preferredClassIds[original]?.let { original != option.offeringId || it != originalClassId(option) } == true
+        }.map { it.id }.toSet()
+        if (changed.isNotEmpty()) soft += WeightedPreference.CandidatePenalty(
+            changed, 10_000_000, id = "replacement", label = "更换已选教学班"
+        )
         if (input.constraints.preferDegreeRequirements) {
             val gapOfferingIds = requirementMatches.filter { it.helpsGraduationRequirement }.map { it.offeringId }.toSet()
             if (gapOfferingIds.isNotEmpty()) {
@@ -263,7 +306,7 @@ object CourseSandboxPlanner {
     }
 
     /**
-     * 培养方案缺口匹配：复用 [cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef]
+     * 培养方案缺口匹配：复用 [DegreeAuditor.matchesCourseRef]
      * 的唯一权威身份规则——两侧都有显式课程代码时同名不同码是硬冲突，不得按名称命中；
      * 跨专业/方案外课程不会被猜测归组。
      */
@@ -273,12 +316,12 @@ object CourseSandboxPlanner {
     ): List<OfferingRequirementMatch> {
         if (auditReport == null) return emptyList()
         return offerings.map { offering ->
+            val courseCode = DegreeAuditor.normalizedCourseCode(offering.courseCode)
             val matches = LinkedHashMap<String, RequirementGapMatch>()
             for (gap in auditReport.gaps) {
                 for (pending in gap.pendingCourses) {
-                    if (!cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef(pending, offering.courseCode.orEmpty(), offering.name)) continue
-                    val codeMatch = normalizeCode(offering.courseCode) != null &&
-                        normalizeCode(offering.courseCode) == normalizeCode(pending.code)
+                    if (!DegreeAuditor.matchesCourseRef(pending, offering.courseCode.orEmpty(), offering.name)) continue
+                    val codeMatch = courseCode != null && courseCode == DegreeAuditor.normalizedCourseCode(pending.code)
                     val key = gap.groupId + "\u001f" + pending.name + "\u001f" + codeMatch
                     matches[key] = RequirementGapMatch(
                         groupId = gap.groupId,
@@ -550,15 +593,8 @@ object CourseSandboxPlanner {
                 requirementGaps = matchByOffering[option.offeringId]?.gaps.orEmpty()
             )
         }
-        val stable = listOf(
-            input.scope.schoolId.value,
-            input.scope.accountId.value,
-            input.scope.profileId.value,
-            input.termId,
-            plan.solution.signature
-        ).joinToString("\u001f")
-        return CourseSandboxScenario(
-            id = "scs-" + Digests.sha256Hex(stable).take(24),
+        val snapshot = CourseSandboxScenario(
+            id = "pending",
             name = name,
             scope = input.scope,
             termId = input.termId,
@@ -571,12 +607,15 @@ object CourseSandboxPlanner {
             warnings = plan.solution.uncertainties.map { it.message },
             completion = plan.completion,
             solutionSignature = plan.solution.signature,
-            constraints = input.constraints,
+            // 原方案带来的要求由新方案的实际选课承接，不把它固化成用户锁定的开课编号。
+            constraints = input.constraints.copy(
+                requiredOfferingIds = input.constraints.requiredOfferingIds - input.replacementGroups.keys
+            ),
             sourceDraftRevision = input.draft.revision
         )
+        // 求解签名只标识课程和班次。同班改时间、容量或认定时保留新旧两份，重按保存仍幂等。
+        val identity = snapshot.copy(name = "方案", createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+        val digest = Digests.sha256Hex(CourseSandboxScenarioCodec.toCanonicalText(identity))
+        return snapshot.copy(id = "scs-" + digest.take(24))
     }
-
-
-    private fun normalizeCode(value: String?): String? =
-        value?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_profile_wipe_busy">正在清除本机数据…</string>
+    <string name="cis_profile_wipe_pending">本机数据清除未完成，已暂停同步。请重试清除。</string>
+</resources>

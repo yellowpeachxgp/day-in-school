@@ -54,6 +54,7 @@ interface FocusAlarmScheduler {
     fun canScheduleExactAlarms(): Boolean
     fun scheduleSessionAlarm(session: FocusSessionDomain): FocusAlarmScheduleOutcome
     fun cancelSessionAlarm(sessionId: String, generation: Int)
+    fun cancelForWipe(sessionId: String, generation: Int) = cancelSessionAlarm(sessionId, generation)
     fun scheduleTenSecondTestAlarm(generation: Int, triggerAtEpochMs: Long): FocusAlarmScheduleOutcome
 }
 
@@ -101,7 +102,11 @@ class AndroidFocusAlarmScheduler(
     }
 
     override fun cancelSessionAlarm(sessionId: String, generation: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        runCatching { cancelForWipe(sessionId, generation) }
+    }
+
+    override fun cancelForWipe(sessionId: String, generation: Int) {
+        val alarmManager = checkNotNull(context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)
         listOfNotNull(
             buildSessionPendingIntent(
                 sessionId = sessionId,
@@ -117,11 +122,9 @@ class AndroidFocusAlarmScheduler(
                 noCreate = true,
                 attachAccountScope = false
             )
-        ).forEach { existing ->
-            runCatching {
-                alarmManager.cancel(existing)
-                existing.cancel()
-            }
+        ).distinct().forEach { existing ->
+            alarmManager.cancel(existing)
+            existing.cancel()
         }
     }
 
@@ -337,7 +340,7 @@ object FocusDeliveryTracker {
     }
 
     fun clearAll(context: Context) {
-        prefs(context).edit().clear().apply()
+        check(prefs(context).edit().clear().commit()) { "专注提醒记录清除失败" }
     }
 
     private fun formatClock(epochMs: Long): String =
@@ -395,11 +398,9 @@ object FocusNotificationFactory {
     }
 
     fun cancelFocusNotifications(context: Context) {
-        runCatching {
-            val nm = NotificationManagerCompat.from(context)
-            nm.cancel(NOTIFICATION_TAG_FOCUS, NOTIFICATION_ID_FOCUS_COMPLETE)
-            nm.cancel(NOTIFICATION_TAG_FOCUS, NOTIFICATION_ID_FOCUS_TEST)
-        }
+        val nm = NotificationManagerCompat.from(context)
+        nm.cancel(NOTIFICATION_TAG_FOCUS, NOTIFICATION_ID_FOCUS_COMPLETE)
+        nm.cancel(NOTIFICATION_TAG_FOCUS, NOTIFICATION_ID_FOCUS_TEST)
     }
 
     @SuppressLint("MissingPermission")
@@ -660,13 +661,12 @@ class FocusCoordinator private constructor(
     }
 
     suspend fun clearAllFocusData() = mutex.withLock {
+        requireActive()
         val running = dao.getActiveRunningFocusSessionSnapshot()?.toDomain()
-        if (running != null) {
-            alarmScheduler.cancelSessionAlarm(running.id, running.generation)
-        }
-        dao.clearAllFocusSessions()
+        if (running != null) alarmScheduler.cancelForWipe(running.id, running.generation)
         FocusNotificationFactory.cancelFocusNotifications(appContext)
         FocusDeliveryTracker.clearAll(appContext)
+        dao.clearAllFocusSessions()
     }
 
     suspend fun deactivate() {

@@ -19,6 +19,8 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatUserInfo
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationResult
+import cn.edu.haut.campus.core.database.LibraryDelegationState
 import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import cn.edu.haut.campus.core.database.LibrarySeatPagePlans
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -226,7 +228,10 @@ object LibrarySeatPreviewFixtures {
         ): Result<LibraryBookingPlanEntity> = Result.success(samplePlan)
         override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
             Result.success(samplePlan)
-        override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity = samplePlan
+        override suspend fun stopBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope) =
+            LibraryDelegationResult(LibraryDelegationState.NOT_SENT)
+        override suspend fun verifyBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope) =
+            LibraryDelegationResult(LibraryDelegationState.RESULT_UNKNOWN, plan)
         override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> =
             Result.success("已取消")
         override suspend fun rescheduleActiveLocalBookingPlans() = Unit

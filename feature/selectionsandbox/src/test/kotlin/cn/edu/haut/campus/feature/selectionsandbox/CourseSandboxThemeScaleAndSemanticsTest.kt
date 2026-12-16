@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.selectionsandbox
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -164,6 +165,34 @@ class CourseSandboxThemeScaleAndSemanticsTest {
     )
 
     @Test
+    fun emptyHintOnlyAppearsWithoutPendingOrSavedClasses() {
+        val saved = CourseSandboxPreviewFixtures.localCandidatesPreview
+        val editor = requireNotNull(saved.localCandidates)
+        val empty = CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.EMPTY).copy(
+            localCandidates = editor.copy(text = "", appliedText = "", teachingClassCount = 0)
+        )
+        val current = mutableStateOf(empty)
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                CourseSandboxScreen(state = current.value, onAction = {})
+            }
+        }
+        fun checkHints(emptyCount: Int, pendingCount: Int, savedCount: Int) {
+            composeRule.onAllNodesWithText("暂无可求解的选课目录").assertCountEquals(emptyCount)
+            composeRule.onAllNodesWithText("候选目录有未保存的修改", substring = true).assertCountEquals(pendingCount)
+            composeRule.onAllNodesWithText("已保存 2 个本地候选教学班").assertCountEquals(savedCount)
+        }
+        checkHints(1, 0, 0)
+        current.value = empty.copy(localCandidates = editor.copy(appliedText = "", teachingClassCount = 0))
+        checkHints(0, 1, 0)
+        // 复现旧预览把已保存的教学班和空目录标记放在同一帧的情况。
+        current.value = saved.copy(status = CourseSandboxStatus.EMPTY)
+        checkHints(0, 0, 1)
+        current.value = empty
+        checkHints(1, 0, 0)
+    }
+
+    @Test
     fun localCandidatesLightGolden() = capture(
         state = CourseSandboxPreviewFixtures.localCandidatesPreview,
         darkTheme = false,
@@ -187,6 +216,12 @@ class CourseSandboxThemeScaleAndSemanticsTest {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 CourseSandboxScreen(state = state, onAction = {})
             }
+        }
+        if (state.localCandidates != null) {
+            assertEquals(CourseSandboxStatus.CONTENT, state.status)
+            composeRule.onAllNodesWithText("暂无可求解的选课目录").assertCountEquals(0)
+            composeRule.onAllNodesWithText("已保存 2 个本地候选教学班").assertCountEquals(1)
+            composeRule.onAllNodesWithText("候选目录有未保存的修改", substring = true).assertCountEquals(0)
         }
         scrollToTag?.let { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo()

@@ -65,6 +65,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
@@ -78,6 +79,8 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
+import cn.edu.haut.campus.feature.procedures.state.itinerary
+import java.time.format.DateTimeFormatter
 
 /**
  * 办事导航页面：严格遵守 D1 诚实边界（不冒充学校官方办事通道），
@@ -196,7 +199,7 @@ internal fun ProceduresUiState.toCampusViewState(
     ProceduresStatus.READY -> {
         val reviewDueItem = items.firstOrNull { it.freshness == DataPackFreshness.REVIEW_DUE }
         when {
-            totalCount == 0 && items.isEmpty() -> CampusViewState.Empty(
+            totalCount == 0 && items.isEmpty() && history.isEmpty() -> CampusViewState.Empty(
                 title = stringResource(R.string.cis_procedures_state_empty_catalog_title),
                 description = stringResource(R.string.cis_procedures_state_empty_catalog_desc),
                 secondaryAction = CampusStateActions.back(onClick = onBack)
@@ -250,6 +253,14 @@ private fun ProcedureCatalogContent(
                 )
             }
         }
+        state.history.forEachIndexed { index, text ->
+            item(key = "history:$index") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (state.totalCount == 0 && state.history.isNotEmpty()) return@LazyColumn
         item(key = "search") {
             XPeachSearchField(
                 value = state.query,
@@ -288,7 +299,32 @@ private fun ProcedureCatalogContent(
                 )
             }
         }
-        if (state.items.isEmpty()) {
+        val visits = state.itinerary()
+        if (visits.isNotEmpty()) {
+            item(key = "itinerary") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(stringResource(R.string.cis_procedures_itinerary), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.cis_procedures_itinerary_hint), style = MaterialTheme.typography.bodySmall)
+                        visits.forEach { visit ->
+                            val formatted = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")
+                                .withZone(visit.item.zone).format(visit.at)
+                            Text(listOf(formatted, visit.item.title, visit.step.title).joinToString(" · "))
+                            val target = visit.step.mapTarget
+                            if (target?.destinationRef != null) {
+                                CampusTextButton(
+                                    label = target.mapActionLabel() + " · " + target.label,
+                                    onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) }
+                                )
+                            } else {
+                                Text(stringResource(R.string.cis_procedures_time_only), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (state.items.isEmpty() && state.history.isEmpty()) {
             item(key = "empty") {
                 val hasActiveFilters = state.query.isNotBlank() || state.trackedOnly || state.branchOnly
                 CampusStateView(
@@ -454,7 +490,8 @@ private fun ProcedureCard(
                 }
                 item.itemMapTarget?.let { target ->
                     CampusOutlinedButton(
-                        label = stringResource(R.string.cis_procedures_action_map),
+                        label = target.mapActionLabel(),
+                        enabled = target.destinationRef != null,
                         leadingIcon = Icons.Rounded.Map,
                         onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
                         modifier = actionMod.testTag("procedure_map_button_${item.id}")
