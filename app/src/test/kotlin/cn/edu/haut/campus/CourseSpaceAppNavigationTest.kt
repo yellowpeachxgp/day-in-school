@@ -71,9 +71,14 @@ class CourseSpaceAppNavigationTest {
         })
         sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         termId = local {
-            val active = sessions.initialize()
+            // 用例会切换档案。不要沿用前一用例留在宿主中的活动档案或偏好流。
+            val initial = sessions.initialize()
+            val profile = sessions.createOfflineProfile(initial.school, "课程导航独立回归")
+            val active = sessions.switchProfile(profile.id)
             prepare(active)
             val campus = active.repository
+            campus.campusServicesRepository.preferencesFlow.first()
+            assertEquals(profile.id, sessions.currentSnapshot()?.profileId)
             campus.termRepository.ensureInitialSeedIfNeeded()
             val term = campus.termRepository.currentTermContext().viewingTermId
             val monday = LocalDate.now(campus.timeZone).with(DayOfWeek.MONDAY)
