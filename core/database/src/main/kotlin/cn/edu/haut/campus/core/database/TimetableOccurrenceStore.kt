@@ -3,7 +3,11 @@ package cn.edu.haut.campus.core.database
 import android.util.Log
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
+import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
+import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
+import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.OccurrenceOverride
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.util.UUID
 
@@ -27,7 +31,42 @@ internal class TimetableOccurrenceStore(
         writeContext.notifyScheduleOrPolicyChanged(reason)
     }
 
-    suspend fun saveOccurrenceOverride(override: OccurrenceOverride) {
+    /** 在写事务内按目标日期投影现有排课和拟新增补课，调休、停课及调入使用课表同一口径。 */
+    private suspend fun validateMakeup(
+        row: OccurrenceOverride,
+        source: CourseScheduleRule,
+        snapshot: List<OccurrenceOverrideEntity>
+    ) {
+        require(snapshot.none { it.id == row.id }) { "补课编号已存在，请重新添加" }
+        val term = dao.observeTerms().first().singleOrNull { it.id == source.termId }?.toDomain()
+        val first = row.startPeriod
+        val last = row.endPeriod
+        require(term != null && TeachingWeekCalculator.calculateRawTeachingWeek(row.date, term) != null &&
+            first != null && first in 1..30 && last != null && last in first..30
+        ) { "请核对补课日期和节次" }
+        val rules = dao.getRulesSnapshot().filter { it.termId == term.id && it.courseId == source.courseId }
+            .map { it.toDomain() }
+        require(source in rules) { "原排课已变更，请重新选择" }
+        val active = TimelineScheduleAdapter.resolveOccurrencesForDate(
+            date = row.date,
+            term = term,
+            courses = dao.getCoursesSnapshot().filter { it.id == source.courseId }.map { it.toDomain() },
+            rules = rules,
+            periodTimes = dao.getPeriodTimesSnapshot().filter { it.timeTableId == term.timeTableId }.map { it.toDomain() },
+            calendarOverrides = dao.getCalendarOverridesSnapshot().filter { it.termId == term.id }.map { it.toDomain() },
+            occurrenceOverrides = snapshot.filter { it.termId == term.id && it.dateIso == row.date.toString() }
+                .map { it.toDomain() } + row
+        )
+        val proposed = requireNotNull(active.singleOrNull { it.overrideId == row.id }) { "无法核对补课，请刷新排课" }
+        require(active.none { other ->
+            other.courseId == source.courseId && other.overrideId != row.id &&
+                ((first <= other.endPeriod && other.startPeriod <= last) ||
+                    (proposed.timeEvidence.isBasisTrustworthy && other.timeEvidence.isBasisTrustworthy &&
+                        proposed.startTime < other.endTime && other.startTime < proposed.endTime))
+        }) { "补课与该课程在目标日期的排课重叠，请调整日期或节次" }
+    }
+
+    suspend fun saveOccurrenceOverride(override: OccurrenceOverride, makeupSource: CourseScheduleRule?) {
         val resolvedBuildingId = if (override.buildingId == null && !override.room.isNullOrBlank()) {
             val buildings = dao.getBuildingsSnapshot().map { it.toDomain() }
             val aliases = dao.getBuildingAliasesSnapshot().map { it.toDomain() }
@@ -42,6 +81,9 @@ internal class TimetableOccurrenceStore(
         val wrote = database.withTransaction {
             val snapshot = dao.getOccurrenceOverridesSnapshot()
             // 先完成全部拒绝条件，再执行任何删除；事务内提前返回不会自动回滚此前写入。
+            if (makeupSource != null || normalized.id.startsWith("ov_makeup_")) {
+                validateMakeup(normalized, requireNotNull(makeupSource) { "请从原排课添加补课" }, snapshot)
+            }
             val existingById = snapshot.firstOrNull { it.id == normalized.id }
             if (existingById != null && !existingById.moveId.isNullOrBlank() &&
                 normalized.moveId.isNullOrBlank()
