@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +49,7 @@ import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.location.CampusMapProviderRegistry
 import cn.edu.haut.campus.core.model.CapabilityKind
 import cn.edu.haut.campus.core.model.SchoolProfile
+import cn.edu.haut.campus.core.packages.catalog.InstalledSchool
 import cn.edu.haut.campus.core.protocol.ProtocolGatewayRegistry
 import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.library.seat.ui.CampusServicesMatrixBody
@@ -71,6 +73,8 @@ internal fun SchoolCenterScreenContent(
     activeSession: ActiveSession? = null,
     onSwitchProfile: ((String) -> Unit)? = null,
     onAction: (SchoolCenterUiAction) -> Unit = {},
+    packageControls: (@Composable () -> Unit)? = null,
+    installedSchools: List<InstalledSchool> = emptyList(),
     extensionSlotContent: @Composable () -> Unit = {}
 ) {
     val query = state.query
@@ -134,6 +138,7 @@ internal fun SchoolCenterScreenContent(
         ) {
             LazyColumn(
                 modifier = Modifier
+                    .testTag("school-directory-list")
                     .fillMaxSize()
                     .navigationBarsPadding(),
                 contentPadding = PaddingValues(
@@ -150,6 +155,20 @@ internal fun SchoolCenterScreenContent(
                     }
                     selectedSchool != null -> {
                         item(key = "school") { SchoolSummaryCard(selectedSchool) }
+                        val archive = installedSchools.singleOrNull {
+                            it.enabled && it.id == selectedSchool.id && it.current.digest == selectedSchool.verification?.evidenceId
+                        }?.current
+                        if (archive != null) {
+                            item(key = "package-" + archive.digest) {
+                                val current = activeSession?.repository?.school
+                                SchoolPackageDetails(
+                                    archive,
+                                    onOpenOfflineImporter?.takeIf {
+                                        current != null && current.id == selectedSchool.id && current.verification?.evidenceId == archive.digest
+                                    }
+                                )
+                            }
+                        }
                         items(selectedSchool.campuses, key = { "campus-${it.id.value}" }) { campus ->
                             XPeachCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
@@ -192,12 +211,14 @@ internal fun SchoolCenterScreenContent(
                             }
                         }
                         val campusServiceStatuses = buildList {
-                            add(
-                                CampusMapProviderRegistry.Default.capabilityStatus(
-                                    selectedSchool.id,
-                                    selectedSchool.primaryCampus?.id ?: SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID
-                                )
+                            val navigation = CampusMapProviderRegistry.Default.capabilityStatus(
+                                selectedSchool.id, selectedSchool.primaryCampus?.id
                             )
+                            add(if (archive != null && archive.landmarks.isNotEmpty() && !navigation.providerSupports) {
+                                navigation.copy(evidence = archive.school.verification?.copy(
+                                    note = "包内仅有校区示意图，尚未接入可导航的地图路网"
+                                ))
+                            } else navigation)
                             listOf(
                                 CapabilityKind.LIBRARY_CATALOG,
                                 CapabilityKind.LIBRARY_SEATS,
@@ -337,6 +358,9 @@ internal fun SchoolCenterScreenContent(
                             }
                         }
 
+                        if (packageControls != null) {
+                            item(key = "signed-school-packages") { packageControls() }
+                        }
                         item(key = "directory-intro") {
                             XPeachWell(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
@@ -466,13 +490,13 @@ internal fun SchoolCenterScreenContent(
                                         modifier = Modifier.semantics { heading() }
                                     )
                                     Text(
-                                        text = "已内置 ${protocolDescriptors.size} 类主流高校教务协议实现（正方、强智、金智、青果、树维、URP 等），各校实际可用性以独立核验结果为准：",
+                                        text = "已登记 " + protocolDescriptors.size + " 类协议。下列功能来自适配器声明，需对每所学校单独核验才能启用。",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     protocolDescriptors.values.forEach { descriptor ->
                                         Text(
-                                            text = "• ${protocolLabel(descriptor.protocol)}：课表、考试与成绩只读导入",
+                                            text = protocolSummary(descriptor),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

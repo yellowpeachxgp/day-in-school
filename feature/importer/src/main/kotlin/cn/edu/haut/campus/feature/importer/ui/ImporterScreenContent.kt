@@ -113,7 +113,13 @@ fun ImporterScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                 ) {
-                    if (useFlowTabs) {
+                    if (snapshot.offlineOnly) {
+                        Text(
+                            text = "当前学校使用离线导入。请选择课表文件或粘贴课程内容，核对差异后再保存。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("importer_offline_only")
+                        )
+                    } else if (useFlowTabs) {
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -160,7 +166,7 @@ fun ImporterScreenContent(
                     }
 
                     ReducedAnimatedContent(
-                        targetState = snapshot.selectedTab,
+                        targetState = if (snapshot.offlineOnly) ImporterTab.FILE_IMPORT else snapshot.selectedTab,
                         transitionSpec = {
                             val direction = if (targetState.index >= initialState.index) {
                                 AnimatedContentTransitionScope.SlideDirection.Start

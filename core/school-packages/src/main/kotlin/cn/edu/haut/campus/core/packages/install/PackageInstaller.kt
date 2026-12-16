@@ -148,7 +148,15 @@ class PackageInstaller(
     }
 
     /** 回滚到上一个已验证版本；不存在时抛 [PackageError.ROLLBACK_UNAVAILABLE]。 */
-    fun rollback(packageId: String): ActivePackage = store.rollback(packageId)
+    fun rollback(packageId: String): ActivePackage {
+        val restored = store.rollback(packageId)
+        if (!grants.isRevoked(packageId)) {
+            // 只保留当前同意且旧包仍声明的范围，回退不等于重新授权。
+            val retained = grants.permissions(packageId).scopes.intersect(restored.manifest.permissionSet.scopes)
+            grants.grant(packageId, PermissionSet(retained), grants.capabilities(packageId).intersect(restored.manifest.capabilities))
+        }
+        return restored
+    }
 
     /** 撤销后该包所有能力立即失效，重装也需要重新授权。 */
     fun revoke(packageId: String) = grants.revoke(packageId)

@@ -7,11 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.InstalledSchoolDirectory
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.feature.settings.schoolcenter.state.SchoolCenterUiAction
@@ -65,6 +68,16 @@ fun SchoolCenterRoute(
         }
     }
 
+    val snapshot by InstalledSchoolDirectory.state.collectAsStateWithLifecycle()
+    val visible = remember(snapshot, directory) {
+        if (snapshot.installed.isEmpty()) directory
+        else SchoolDirectory(directory.schools, snapshot.installed.filter { it.enabled }.map { it.current.school })
+    }
+    val controls: (@Composable () -> Unit)? = if (sessions != null && activeSession != null) {
+        key(activeSession.profileId, activeSession.generation) {
+            rememberSchoolPackageControls(sessions, activeSession, snapshot)
+        }
+    } else null
     val extensionSlotContent: @Composable () -> Unit = {
         ExtensionPluginSlot(
             profileId = activeSession?.repository?.profileId.orEmpty(),
@@ -76,9 +89,13 @@ fun SchoolCenterRoute(
     }
     SchoolCenterScreenContent(
         state = state,
-        directory = directory,
+        directory = visible,
+        packageControls = controls,
+        installedSchools = snapshot.installed,
         onBack = onBack,
-        onOpenOfflineImporter = onOpenOfflineImporter,
+        onOpenOfflineImporter = onOpenOfflineImporter?.let { open ->
+            { if (sessions == null || (activeSession != null && sessions.currentSnapshot() === activeSession)) open() }
+        },
         onSelectSchool = onSelectSchool,
         activeSession = activeSession,
         onSwitchProfile = onSwitchProfile,

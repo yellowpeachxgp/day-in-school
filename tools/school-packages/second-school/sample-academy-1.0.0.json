@@ -1,0 +1,66 @@
+{
+  "manifest": {
+    "format": "dis-campus-plugin/v1",
+    "id": "org.example.sample-school",
+    "version": "1.0.0",
+    "type": "school-profile",
+    "publisher": "example-offline-campus",
+    "license": "Apache-2.0",
+    "targets": [
+      {
+        "schoolId": "sample-academy",
+        "provider": "sample-offline-academic"
+      }
+    ],
+    "minHostApi": 1,
+    "minAppVersionCode": 1,
+    "capabilities": [
+      "TIMETABLE_READ",
+      "CAMPUS_MAP"
+    ],
+    "requiredPermissions": [],
+    "files": {
+      "profile/school.json": "682ac5e960ce6a7aedf32d43f61ec79067f2fec09c4f12eb159993295f7bd020"
+    },
+    "verification": {
+      "level": "UNVERIFIED",
+      "fixtureDigest": "682ac5e960ce6a7aedf32d43f61ec79067f2fec09c4f12eb159993295f7bd020"
+    }
+  },
+  "profile": {
+    "schoolId": "sample-academy",
+    "displayName": "云杉学院（合成）",
+    "aliases": [
+      "云杉",
+      "合成第二校"
+    ],
+    "campuses": [
+      {
+        "id": "sample-main",
+        "name": "松林校区",
+        "timeZone": "Asia/Shanghai"
+      },
+      {
+        "id": "sample-east",
+        "name": "东园校区",
+        "timeZone": "Asia/Shanghai"
+      }
+    ],
+    "provider": "sample-offline-academic",
+    "protocol": "EAMS",
+    "guide": "模拟资料，未经核验。借阅咨询在松林校区旧馆。",
+    "landmarks": [
+      {
+        "label": "校门",
+        "x": 18,
+        "y": 78
+      },
+      {
+        "label": "旧馆",
+        "x": 43,
+        "y": 32
+      }
+    ]
+  },
+  "signature": "wXKsXLS4FatO74Bwiyo6cGTXK+l8j2lcwLO9dmWYJ3LDwFWFvMj/uYxmFdqJRIk4jWrc6wvIvdxZzK51v7NMBQ=="
+}

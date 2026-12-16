@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.importer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import cn.edu.haut.campus.core.database.CampusRepository
 
 /**
@@ -13,9 +14,12 @@ fun ImporterScreen(
     onNavigateToTimetable: () -> Unit = {},
     onBack: () -> Unit
 ) {
-    ImporterRoute(
-        repository = repository,
-        onNavigateToTimetable = onNavigateToTimetable,
-        onBack = onBack
-    )
+    // 切档时一并释放旧文件选择器、差异预览、网页及其异步回调。
+    key(repository.profileId, repository.sessionGeneration) {
+        ImporterRoute(
+            repository = repository,
+            onNavigateToTimetable = onNavigateToTimetable,
+            onBack = onBack
+        )
+    }
 }

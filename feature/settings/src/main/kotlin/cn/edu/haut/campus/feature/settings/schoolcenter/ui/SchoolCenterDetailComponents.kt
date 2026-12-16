@@ -224,7 +224,7 @@ internal fun SchoolSystemAndCapabilitiesCard(
             )
             SelectionContainer {
                 Text(
-                    text = "教务入口：${system.baseUrl}",
+                    text = if (system.baseUrl.isBlank()) "仅限离线导入，未提供在线教务地址" else "教务入口：${system.baseUrl}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
