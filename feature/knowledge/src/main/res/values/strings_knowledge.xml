@@ -18,7 +18,7 @@
     <string name="cis_knowledge_space_login_title">需要先选择学校身份</string>
     <string name="cis_knowledge_space_login_desc">课程空间按学校账号与个人档案隔离。</string>
     <string name="cis_knowledge_space_login_action">去选择身份</string>
-    <string name="cis_knowledge_space_unsupported_title">当前学校暂未接入课程空间</string>
+    <string name="cis_knowledge_space_unsupported_title">当前学校暂时无法使用课程空间</string>
     <string name="cis_knowledge_space_unsupported_desc">仍可使用本地时间流；不会上传校园账号或资料。</string>
     <string name="cis_knowledge_space_partial_title">部分资料尚未完成索引</string>
     <string name="cis_knowledge_space_partial_desc">部分资料尚未完成文本索引，搜索结果可能不完整。</string>
@@ -47,7 +47,7 @@
 
     <!-- 知识问答 -->
     <string name="cis_knowledge_qa_title">课程问答</string>
-    <string name="cis_knowledge_qa_subtitle">资料证据 · BYOK 单次同意</string>
+    <string name="cis_knowledge_qa_subtitle">根据课程资料回答，每次发送前由你确认</string>
     <string name="cis_knowledge_qa_badge">本地优先</string>
     <string name="cis_knowledge_qa_action_back">返回</string>
     <string name="cis_knowledge_qa_action_import">导入资料</string>
@@ -73,13 +73,13 @@
     <string name="cis_knowledge_qa_stale_desc">资料索引可能不是最新；发送前请核对原文。</string>
     <string name="cis_knowledge_qa_offline_title">网络离线</string>
     <string name="cis_knowledge_qa_offline_desc">网络不可用；未发送的请求不会产生费用。</string>
-    <string name="cis_knowledge_qa_privacy_boundary">隐私边界：AI 使用用户自带 Key，默认关闭；每次发送前展示完整出站文本，点击发送只对这一次生效。Key 与同意 token 不进入界面状态；出站文本只用于本次预览，不写入日志或备份。</string>
+    <string name="cis_knowledge_qa_privacy_boundary">AI 默认关闭，需使用你自己的密钥。发送前请核对全部内容，每次确认只对本次发送有效。应用不会把发送内容写入日志或备份。</string>
 
     <string name="cis_knowledge_qa_byok_title">AI 服务</string>
-    <string name="cis_knowledge_qa_byok_enabled">BYOK 已开启</string>
+    <string name="cis_knowledge_qa_byok_enabled">AI 已开启</string>
     <string name="cis_knowledge_qa_byok_disabled">已配置但关闭</string>
     <string name="cis_knowledge_qa_byok_unconfigured">未配置</string>
-    <string name="cis_knowledge_qa_byok_enabled_desc">将发送到：%1$s；每次仍需预览与单次同意。</string>
+    <string name="cis_knowledge_qa_byok_enabled_desc">接收方为 %1$s。每次发送前都需预览并确认。</string>
     <string name="cis_knowledge_qa_byok_default_endpoint">已配置端点</string>
     <string name="cis_knowledge_qa_byok_disabled_desc">BYOK 默认关闭。开启后仍需逐次预览，不会自动发送。</string>
     <string name="cis_knowledge_qa_byok_unconfigured_desc">请在 AI 服务中配置服务地址和密钥后使用问答。</string>

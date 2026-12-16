@@ -4,6 +4,7 @@ import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.procedures.preview.ProceduresPreviewFixtures
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
+import cn.edu.haut.campus.feature.procedures.state.itinerary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -25,6 +26,27 @@ class ProceduresPreviewFixturesTest {
         assertEquals(ProceduresStatus.ERROR, ProceduresPreviewFixtures.error().status)
         assertEquals(ProceduresStatus.UNSUPPORTED, ProceduresPreviewFixtures.unsupported().status)
         assertTrue(ProceduresPreviewFixtures.emptyFilter().items.isEmpty())
+    }
+
+    @Test
+    fun personalItinerarySortsOnlyActiveVisitsAndKeepsTimeOnlyStepsUnlocated() {
+        val state = ProceduresPreviewFixtures.scheduledReminder()
+        val original = state.items.single()
+        val scheduled = original.steps.single { it.scheduledStartAt != null }
+        val earlier = scheduled.copy(
+            id = "another-step", placeRef = null, mapTarget = null,
+            scheduledStartAt = requireNotNull(scheduled.scheduledStartAt).minusSeconds(3600)
+        )
+        val list = state.copy(items = listOf(
+            original, original.copy(id = "other", steps = listOf(earlier)),
+            original.copy(id = "frozen", definitionChanged = true),
+            original.copy(id = "done", steps = listOf(scheduled.copy(
+                status = cn.edu.haut.campus.core.guide.GuideStepStatus.COMPLETED
+            )))
+        )).itinerary()
+        assertEquals(listOf("other", original.id), list.map { it.item.id })
+        assertEquals(null, list.first().step.mapTarget)
+        assertTrue(ProceduresPreviewFixtures.unavailableCatalog().itinerary().isEmpty())
     }
 
     @Test

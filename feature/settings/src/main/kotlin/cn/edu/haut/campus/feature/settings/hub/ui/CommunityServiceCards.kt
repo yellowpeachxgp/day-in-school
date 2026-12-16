@@ -326,7 +326,7 @@ internal fun CommunityBulletinHeroCard(
     title: String,
     content: String,
     tag: String,
-    version: Long,
+    availability: cn.edu.haut.campus.core.model.CampusContentAvailability,
     clubsCount: Int,
     competitionsCount: Int
 ) {
@@ -384,6 +384,7 @@ internal fun CommunityBulletinHeroCard(
                     modifier = Modifier.semantics { heading() }
                 )
 
+                CampusContentPeriod(availability)
                 if (content.isNotBlank()) {
                     Text(
                         text = content,
@@ -478,6 +479,7 @@ internal fun CampusClubCard(
                         .semantics { heading() }
                 )
 
+                CampusContentPeriod(club.availability)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
@@ -689,6 +691,7 @@ internal fun CampusChannelCard(
                         .semantics { heading() }
                 )
 
+                CampusContentPeriod(channel.availability)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),

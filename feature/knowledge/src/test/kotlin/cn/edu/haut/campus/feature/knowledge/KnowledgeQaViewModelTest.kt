@@ -590,7 +590,7 @@ class KnowledgeQaViewModelTest {
 
         viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
         viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
-        val noticed = awaitState(viewModel) { it.notice?.contains("BYOK") == true }
+        val noticed = awaitState(viewModel) { it.notice == "课程问答暂不可用。请先在“AI 服务”中设置服务地址和密钥，并开启服务。" }
 
         assertTrue(provider.previewRequests.isEmpty())
         assertTrue(provider.sentRequests.isEmpty())

@@ -2,13 +2,16 @@ package cn.edu.haut.campus.feature.opportunities.state
 
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.core.guide.OpportunityTask
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 import java.time.Instant
+import java.time.ZoneId
 
 enum class OpportunitiesStatus {
     LOADING,
@@ -35,7 +38,9 @@ data class OpportunityMaterialUi(
     val completedAt: Instant?,
     val expiresAt: Instant?,
     val expired: Boolean,
-    val effectivelyCompleted: Boolean
+    val effectivelyCompleted: Boolean,
+    val version: String? = null,
+    val reusable: List<ReusableMaterial> = emptyList()
 )
 
 data class OpportunityItemUi(
@@ -60,7 +65,14 @@ data class OpportunityItemUi(
     val manualOverrideReason: String?,
     val missingRequirementIds: List<String>,
     val requirements: List<OpportunityRequirementUi>,
-    val materials: List<OpportunityMaterialUi>
+    val materials: List<OpportunityMaterialUi>,
+    val definitionChanged: Boolean = false,
+    val verifiedAt: String? = null,
+    val reviewBy: String? = null,
+    val zone: ZoneId = HAUT_ZONE_ID,
+    val revision: Long? = null,
+    val tasks: List<OpportunityTask> = emptyList(),
+    val archivedRecords: List<String> = emptyList()
 ) {
     val requiredMaterialCount: Int get() = materials.count { it.required }
     val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.effectivelyCompleted }
@@ -73,9 +85,11 @@ data class ManualOverrideDraft(
 )
 
 data class OpportunitiesUiState(
+    val history: List<String> = emptyList(),
     val status: OpportunitiesStatus = OpportunitiesStatus.LOADING,
     val errorMessage: String? = null,
     val query: String = "",
+    val audience: String? = null,
     val categoryFilter: OpportunityCategory? = null,
     val trackedOnly: Boolean = false,
     val totalCount: Int = 0,
@@ -83,5 +97,15 @@ data class OpportunitiesUiState(
     val selectedItemId: String? = null,
     val notice: String? = null,
     val overrideDraft: ManualOverrideDraft? = null,
-    val busyItemId: String? = null
+    val busyItemId: String? = null,
+    val editor: OpportunityEditor? = null,
+    val linkFeedback: OpportunityLinkFeedback? = null
+)
+
+data class OpportunityLinkFeedback(
+    val itemId: String,
+    val url: String,
+    val draft: String,
+    val openFailed: Boolean,
+    val message: String? = null
 )

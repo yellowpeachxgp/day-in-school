@@ -29,6 +29,15 @@ internal data class RepairTestFixture(
 ) {
     val dao: CampusDao get() = database.campusDao()
 
+    /** 需要保留原始输入的测试必须先等启动清洗结束，超时直接失败。 */
+    suspend fun awaitInitialCleanup() {
+        val field = CampusRepository::class.java.getDeclaredField("repoScope")
+        field.isAccessible = true
+        val scope = field.get(repository) as CoroutineScope
+        val children = checkNotNull(scope.coroutineContext[Job]).children.toList()
+        kotlinx.coroutines.withTimeout(10_000L) { children.forEach { it.join() } }
+    }
+
     fun close() {
         drainRepositoryStartupJobsForTest()
         database.close()

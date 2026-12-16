@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.today.state
 
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.SnoozeChoice
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
@@ -28,7 +29,8 @@ sealed interface TodayUiAction {
     data class MarkParcelPickedUp(val parcelId: String) : TodayUiAction
     data class MarkStationParcelsPickedUp(val stationName: String) : TodayUiAction
     data object SyncParcels : TodayUiAction
-    data class StopSeatDelegation(val planId: String) : TodayUiAction
+    data class StopSeatDelegation(val plan: LibraryBookingPlanEntity) : TodayUiAction
+    data object DismissSeatStopFeedback : TodayUiAction
 
     data class SaveHomeCardLayout(
         val order: List<String>,

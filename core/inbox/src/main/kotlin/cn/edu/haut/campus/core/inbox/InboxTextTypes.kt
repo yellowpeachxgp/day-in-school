@@ -25,13 +25,22 @@ data class TextSpan(
     }
 }
 
-/** 面向解析器的一行纯文本及其字符区间；坐标矩形属于抽取层，不进入纯 JVM 解析内核。 */
+/** 原件行框，PDF 使用显示页点坐标，图片使用相对原图宽高的比例。仅用于本地核对。 */
+data class InboxLineBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    init {
+        require(left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite())
+        require(left <= right && top <= bottom)
+    }
+}
+
+/** 面向解析器的一行文本及其字符区间。 */
 data class ExtractedTextLine(
     val lineIndex: Int,
     val pageIndex: Int?,
     val startOffset: Int,
     val endOffset: Int,
-    val text: String
+    val text: String,
+    val bounds: InboxLineBounds? = null
 ) {
     init {
         require(lineIndex >= 0) { "抽取行号不能为负" }

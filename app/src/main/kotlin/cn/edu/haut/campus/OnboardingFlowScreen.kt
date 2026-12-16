@@ -21,11 +21,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.edu.haut.campus.core.academic.HautLiveAcademicClient
 import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.WallpaperReadScope
+import cn.edu.haut.campus.core.database.TimetableDemoProfile
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
@@ -34,6 +35,7 @@ import cn.edu.haut.campus.core.location.CampusMapNavigator
 import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.reminder.ReminderPermissions
 import cn.edu.haut.campus.ui.onboarding.OnboardingAcademicSyncUiState
+import cn.edu.haut.campus.ui.onboarding.OnboardingDemoDialog
 import cn.edu.haut.campus.ui.onboarding.OnboardingFlowContent
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import kotlinx.coroutines.CancellationException
@@ -72,7 +74,7 @@ enum class OnboardingWizardStep(
         stepNumber = 4,
         shortTitle = "导入课表",
         headline = "导入课表与成绩",
-        subtitle = "支持教务登录同步、文件导入或加载演示课表"
+        subtitle = "选择导入方式，也可以稍后再导入"
     );
 }
 
@@ -109,19 +111,28 @@ fun OnboardingFlowScreen(
 ) {
     val context = LocalContext.current
     val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
-    val syncGateway = remember(repository, context) {
+    val wipe by repository.profileDataWiper.wipeState.collectAsState()
+    val syncGateway = remember(repository, context, wipe) {
+        // 旧协程持有旧网关，即使擦除完成后仍是同一会话，也不能借用新世代提交。
+        val start = wipe
         OnboardingAcademicSyncGateway(
             fetchLiveAcademicData = { studentId, plainPwd, xnm, xqm ->
-                HautLiveAcademicClient.fetchLiveAcademicData(studentId, plainPwd, xnm, xqm)
+                repository.syncOrchestrator.fetchAcademicData(studentId, plainPwd, xnm, xqm, start)
             },
             applyLiveSyncData = { syncData ->
-                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false, start = start)
             },
             saveAuthorizedSyncCredentials = { studentId, plainPwd, xnm, xqm ->
-                repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm)
+                repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm, start)
             },
-            setAutoSyncEnabled = { repository.syncOrchestrator.setAutoSyncEnabled(it) },
-            completeOnboarding = { repository.campusServicesRepository.completeOnboarding() },
+            setAutoSyncEnabled = { repository.syncOrchestrator.setAutoSyncEnabled(it, start) },
+            completeOnboarding = {
+                if (start.allowsAccess) {
+                    repository.profileDataWiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+                        repository.campusServicesRepository.completeOnboarding()
+                    }
+                }
+            },
             requestWidgetRefresh = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) }
         )
     }
@@ -144,7 +155,8 @@ internal fun OnboardingFlowScreenHost(
     repository: CampusRepository? = null,
     onOpenSchoolCenter: () -> Unit = {},
     onOpenAdvancedImporter: () -> Unit = {},
-    initialStepIndex: Int = 0
+    initialStepIndex: Int = 0,
+    openDemoProfile: () -> TimetableDemoProfile = { checkNotNull(repository).timetableRepository.openDemoProfile() }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,7 +171,7 @@ internal fun OnboardingFlowScreenHost(
     val latestActiveStep by rememberUpdatedState(activeStep)
     val latestSchoolId by rememberUpdatedState(activeSchool.id)
 
-    var bannerMessage by remember { mutableStateOf<String?>(null) }
+    var bannerMessage by remember(activeStep, activeSchool.id, repository) { mutableStateOf<String?>(null) }
     var bannerTone by remember { mutableStateOf(XPeachFeedbackTone.INFO) }
     var academicSyncState by remember { mutableStateOf(OnboardingAcademicSyncUiState()) }
     var syncJob by remember { mutableStateOf<Job?>(null) }
@@ -207,26 +219,33 @@ internal fun OnboardingFlowScreenHost(
         }
     }
 
+    var pendingWallpaperRead by remember(repository) { mutableStateOf<WallpaperReadScope?>(null) }
+
+    fun applyWallpaper(read: WallpaperReadScope, errorText: Int, load: suspend WallpaperReadScope.() -> String?) {
+        scope.launch {
+            val message = try {
+                read.load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            bannerTone = if (message == null) XPeachFeedbackTone.WARNING else XPeachFeedbackTone.SUCCESS
+            bannerMessage = message ?: context.getString(errorText)
+        }
+    }
+
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri)
-                    .onSuccess { imported ->
-                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
-                            localPath = imported.localFilePath,
-                            primarySeedArgb = imported.primarySeedArgb,
-                            extractedSwatches = imported.extractedSwatches,
-                            enableLiquidGlass = true
-                        )
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = imported.statusMessage
-                    }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_wallpaper_read_failed)
-                    }
+        val read = pendingWallpaperRead
+        pendingWallpaperRead = null
+        if (uri != null && read != null && repository != null) {
+            applyWallpaper(read, R.string.cis_onboarding_wallpaper_read_failed) {
+                val image = WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri).getOrThrow()
+                image.statusMessage.takeIf {
+                    commit(repository, image.localFilePath, image.primarySeedArgb, image.extractedSwatches, true)
+                }
             }
         }
     }
@@ -242,12 +261,16 @@ internal fun OnboardingFlowScreenHost(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 离开第 4 步、切换学校或引导页退栈时立即取消教务同步，防止旧请求继续写库、落盘凭据或强退引导
-    DisposableEffect(activeStep, activeSchool.id) {
+    // 离开第 4 步、切换学校或账号、引导页退栈时立即取消教务同步，防止旧请求继续写库、落盘凭据或强退引导
+    DisposableEffect(activeStep, activeSchool.id, repository) {
         onDispose { cancelAcademicSync() }
     }
 
-    BackHandler(enabled = currentStepIndex > 0) {
+    // 演示只属于当前引导步骤和账号，不能随页面重建或切换学校恢复。
+    var demoProfile by remember(activeStep, activeSchool.id, repository) { mutableStateOf<TimetableDemoProfile?>(null) }
+    demoProfile?.let { OnboardingDemoDialog(it, onExit = { demoProfile = null }) }
+
+    BackHandler(enabled = currentStepIndex > 0 && demoProfile == null) {
         navigateToStep(currentStepIndex - 1)
     }
 
@@ -289,40 +312,34 @@ internal fun OnboardingFlowScreenHost(
             }
         },
         onSyncDesktopWallpaper = {
-            scope.launch {
-                WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
-                    .onSuccess { res ->
-                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
-                            localPath = res.localFilePath,
-                            primarySeedArgb = res.primarySeedArgb,
-                            extractedSwatches = res.extractedSwatches,
-                            enableLiquidGlass = true
-                        )
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = res.statusMessage
+            if (repository != null) WallpaperReadScope.capture(repository)?.let { read ->
+                applyWallpaper(read, R.string.cis_onboarding_desktop_wallpaper_failed) {
+                    val image = WallpaperThemeEngine.syncSystemDesktopWallpaper(context).getOrThrow()
+                    image.statusMessage.takeIf {
+                        commit(repository, image.localFilePath, image.primarySeedArgb, image.extractedSwatches, true)
                     }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_wallpaper_failed)
-                    }
+                }
             }
         },
         onExtractDesktopColors = {
-            scope.launch {
-                WallpaperThemeEngine.extractSystemDesktopColorsOnly(context)
-                    .onSuccess { swatches ->
-                        val primarySeed = swatches.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
-                        repository?.campusServicesRepository?.saveExtractedDesktopSwatches(primarySeed, swatches)
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_color_applied)
+            if (repository != null) WallpaperReadScope.capture(repository)?.let { read ->
+                applyWallpaper(read, R.string.cis_onboarding_desktop_color_failed) {
+                    val colors = WallpaperThemeEngine.extractSystemDesktopColorsOnly(context).getOrThrow()
+                    val primary = colors.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
+                    context.getString(R.string.cis_onboarding_desktop_color_applied).takeIf {
+                        commit(repository, null, primary, colors)
                     }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_color_failed)
-                    }
+                }
             }
         },
-        onPickGalleryWallpaper = { wallpaperPickerLauncher.launch("image/*") },
+        onPickGalleryWallpaper = {
+            if (pendingWallpaperRead == null && repository != null) {
+                WallpaperReadScope.capture(repository)?.let { read ->
+                    pendingWallpaperRead = read
+                    wallpaperPickerLauncher.launch("image/*")
+                }
+            }
+        },
         onClearWallpaper = {
             scope.launch {
                 repository?.campusServicesRepository?.clearCustomWallpaperTheme()
@@ -376,6 +393,8 @@ internal fun OnboardingFlowScreenHost(
             if (activeStep != OnboardingWizardStep.ACADEMIC_DATA_SETUP) return@OnboardingFlowContent
             cancelAcademicSync()
             val startedSchoolId = activeSchool.id
+            val start = repository?.profileDataWiper?.wipeState?.value
+            if (start?.allowsAccess == false) return@OnboardingFlowContent
             val generation = syncGeneration + 1L
             syncGeneration = generation
             academicSyncState = OnboardingAcademicSyncUiState(
@@ -385,6 +404,7 @@ internal fun OnboardingFlowScreenHost(
             )
             fun isSyncStillValid(): Boolean =
                 syncGeneration == generation &&
+                    repository?.profileDataWiper?.wipeState?.value == start &&
                     latestActiveStep == OnboardingWizardStep.ACADEMIC_DATA_SETUP &&
                     latestSchoolId == startedSchoolId
 
@@ -455,7 +475,17 @@ internal fun OnboardingFlowScreenHost(
                         isError = false
                     )
                     syncGateway.completeOnboarding()
-                    syncGateway.requestWidgetRefresh()
+                    if (isSyncStillValid()) syncGateway.requestWidgetRefresh()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (isSyncStillValid()) {
+                        academicSyncState = OnboardingAcademicSyncUiState(
+                            isSyncing = false,
+                            statusMessage = context.getString(R.string.cis_onboarding_academic_save_failed),
+                            isError = true
+                        )
+                    }
                 } finally {
                     if (syncGeneration == generation) {
                         syncJob = null
@@ -470,12 +500,17 @@ internal fun OnboardingFlowScreenHost(
             }
         },
         onOpenAdvancedImporter = onOpenAdvancedImporter,
-        onLoadDemoSeedData = {
+        onPreviewDemo = {
+            if (latestActiveStep != OnboardingWizardStep.ACADEMIC_DATA_SETUP ||
+                latestSchoolId != SchoolDirectory.HAUT_SCHOOL_ID || demoProfile != null
+            ) return@OnboardingFlowContent
             cancelAcademicSync()
-            scope.launch {
-                runCatching { repository?.timetableRepository?.resetToDemoSeedData() }
-                syncGateway.completeOnboarding()
-                syncGateway.requestWidgetRefresh()
+            try {
+                demoProfile = openDemoProfile()
+                bannerMessage = null
+            } catch (_: Exception) {
+                bannerTone = XPeachFeedbackTone.WARNING
+                bannerMessage = context.getString(R.string.cis_onboarding_demo_failed)
             }
         }
     )

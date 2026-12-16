@@ -137,7 +137,7 @@ class AiServiceViewModel(
             try {
                 gateway.setEnabled(enabled)
                 mutableUiState.update {
-                    it.copy(statusMessage = if (enabled) "BYOK AI 已开启；每次发送仍会先预览。" else "BYOK AI 已关闭。")
+                    it.copy(statusMessage = if (enabled) "AI 服务已开启。每次发送前仍需预览并确认。" else "AI 服务已关闭。")
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
@@ -165,7 +165,7 @@ class AiServiceViewModel(
                     it.copy(
                         confirmClearVisible = false,
                         connectivity = AiConnectivityUiState(),
-                        statusMessage = "已清除本 Profile 的 AI endpoint、Key 与开关状态。"
+                        statusMessage = "已清除当前档案的 AI 服务地址、密钥和开关设置。"
                     )
                 }
             }
@@ -301,9 +301,9 @@ class AiServiceViewModel(
     /** 响应的文本、模型名和结束原因均由服务端控制；连通性测试只展示固定状态和数字用量。 */
     private fun successSummary(usage: AiUsage?): String {
         val usageText = when {
-            usage?.totalTokens != null -> " · tokens " + usage.totalTokens
+            usage?.totalTokens != null -> " · 共 " + usage.totalTokens + " 个词元"
             usage?.promptTokens != null || usage?.completionTokens != null ->
-                " · tokens " + (usage.promptTokens ?: 0) + "/" + (usage.completionTokens ?: 0)
+                " · 输入/输出词元 " + (usage.promptTokens ?: 0) + "/" + (usage.completionTokens ?: 0)
             else -> ""
         }
         return "连通性测试成功" + usageText
@@ -315,18 +315,18 @@ class AiServiceViewModel(
      */
     private fun failureMessage(result: AiResult.Failure): String {
         val base = when (result.error) {
-            AiError.AUTH_REJECTED -> "Provider 拒绝了 Key，请检查是否过期或填错"
-            AiError.RATE_LIMITED -> "Provider 限流，请稍后重试"
+            AiError.AUTH_REJECTED -> "AI 服务拒绝了密钥，请检查是否已过期或输入有误"
+            AiError.RATE_LIMITED -> "AI 服务限制了请求频率，请稍后重试"
             AiError.TIMEOUT -> "连接超时"
             AiError.NETWORK_OFFLINE -> "网络不可达"
             AiError.TLS_ERROR -> "TLS 校验失败"
-            AiError.ENDPOINT_NOT_HTTPS -> "endpoint 不是允许的 HTTPS"
-            AiError.FEATURE_DISABLED -> "BYOK AI 仍处于关闭状态"
-            AiError.NOT_CONFIGURED -> "尚未配置 endpoint 或 Key"
+            AiError.ENDPOINT_NOT_HTTPS -> "请使用有效的 HTTPS 服务地址"
+            AiError.FEATURE_DISABLED -> "AI 服务尚未开启"
+            AiError.NOT_CONFIGURED -> "尚未设置服务地址或密钥"
             AiError.CONSENT_INVALID,
             AiError.CONSENT_EXPIRED,
             AiError.CONSENT_CONSUMED,
-            AiError.CONSENT_MISMATCH -> "发送同意已失效，请重新生成预览"
+            AiError.CONSENT_MISMATCH -> "本次发送确认已失效，请重新生成预览"
             AiError.CANCELLED -> "已取消"
             else -> "连通性测试失败"
         }

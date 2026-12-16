@@ -134,7 +134,8 @@ data class ProcedureRunSnapshot(
     val materialNotes: Map<Int, String> = emptyMap(),
     val createdAt: Instant,
     val updatedAt: Instant,
-    val revision: Long
+    val revision: Long,
+    val personal: GuidePersonalRecord? = null
 ) {
     init {
         require(revision > 0) { "procedure 进度 revision 必须为正" }
@@ -229,9 +230,12 @@ data class OpportunityProgressSnapshot(
     val applicationStatus: OpportunityApplicationStatus = OpportunityApplicationStatus.TRACKING,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val revision: Long
+    val revision: Long,
+    val personal: GuidePersonalRecord? = null,
+    val archives: List<OpportunityArchive> = emptyList()
 ) {
     init {
+        require(archives.all { it.belongsTo(this) }) { "历史记录与当前申请归属或修订不一致" }
         require(revision > 0) { "opportunity 进度 revision 必须为正" }
         require(!updatedAt.isBefore(createdAt)) { "opportunity 进度 updatedAt 不能早于 createdAt" }
         requireProgressIdentity(packId, itemId, artifactSha256, "opportunity")

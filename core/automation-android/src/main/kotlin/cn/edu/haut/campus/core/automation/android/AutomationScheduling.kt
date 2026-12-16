@@ -17,6 +17,7 @@ import androidx.work.workDataOf
 import cn.edu.haut.campus.core.automation.PlannedTriggerInstance
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
+import cn.edu.haut.campus.core.reminder.cancelProfileWorkForWipe
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -48,13 +49,14 @@ object AutomationAlarmScheduler {
     }
 
     fun cancel(context: Context, accountScope: AccountBackgroundScope) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        pendingIntent(context, accountScope, noCreate = true)?.let { pending ->
-            runCatching {
-                alarmManager.cancel(pending)
-                pending.cancel()
-            }
-        }
+        runCatching { cancelForWipe(context, accountScope) }
+    }
+
+    internal fun cancelForWipe(context: Context, accountScope: AccountBackgroundScope) {
+        val pending = pendingIntent(context, accountScope, noCreate = true) ?: return
+        val alarmManager = checkNotNull(context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)
+        alarmManager.cancel(pending)
+        pending.cancel()
     }
 
     private fun pendingIntent(
@@ -107,8 +109,8 @@ class AutomationRestoreReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val sessions = AccountSessionCoordinator.getInstance(context.applicationContext)
-                val active = runCatching { sessions.initialize() }.getOrNull()
-                if (active != null) {
+                val restored = sessions.initialize()
+                sessions.withActiveSession(restored.profileId, restored.generation) { active ->
                     val runtime = AutomationRuntime.current(active) ?: AutomationRuntime.bind(context.applicationContext, active)
                     runtime.processWake("restore")
                 }
@@ -192,6 +194,11 @@ object AutomationRuntimeCoordinator {
                 request
             )
         }
+    }
+
+    internal suspend fun cancelForWipe(context: Context, accountScope: AccountBackgroundScope) {
+        cancelProfileWorkForWipe(context, periodicName(accountScope), immediateName(accountScope))
+        AutomationAlarmScheduler.cancelForWipe(context, accountScope)
     }
 
     fun cancelAll(context: Context, accountScope: AccountBackgroundScope) {

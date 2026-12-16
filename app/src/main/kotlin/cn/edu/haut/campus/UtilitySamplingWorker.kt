@@ -12,6 +12,7 @@ import androidx.work.workDataOf
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
+import cn.edu.haut.campus.core.reminder.cancelProfileWorkForWipe
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -60,8 +61,9 @@ class UtilitySamplingWorker(
             val appContext = context.applicationContext
             val accountScope = AccountBackgroundScope.from(session)
             session.repository.profileDataWiper.registerBeforeWipeHook("utility_sampling_worker_hook") {
-                cancelPeriodicWork(appContext, accountScope)
+                cancelProfileWorkForWipe(appContext, uniqueWorkName(accountScope), LEGACY_UNIQUE_WORK_NAME)
             }
+            if (!session.repository.profileDataWiper.wipeState.value.allowsAccess) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

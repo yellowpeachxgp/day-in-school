@@ -234,7 +234,7 @@ object DegreeAuditor {
         val declaredCodesByCourseName = mutableMapOf<String, MutableMap<String, String>>()
         fun registerDeclaredCourseRef(ref: PlanCourseRef) {
             val originalCode = ref.code?.trim()?.takeIf { it.isNotEmpty() } ?: return
-            val normalizedCode = normalizedNonBlank(ref.code) ?: return
+            val normalizedCode = normalizedCourseCode(ref.code) ?: return
             declaredCodesByCourseName.getOrPut(normalize(ref.name)) { mutableMapOf() }[normalizedCode] = originalCode
         }
         plan.allGroups().forEach { group ->
@@ -246,7 +246,7 @@ object DegreeAuditor {
         }
 
         fun effectiveTargetRef(rule: CourseRename): PlanCourseRef? {
-            val explicit = normalizedNonBlank(rule.now.code)
+            val explicit = normalizedCourseCode(rule.now.code)
             if (explicit != null) return rule.now
             val declared = declaredCodesByCourseName[normalize(rule.now.name)].orEmpty()
             if (declared.size > 1) return null
@@ -255,8 +255,8 @@ object DegreeAuditor {
         }
 
         fun endpointMatchScore(ref: PlanCourseRef, attempt: GradeAttempt): Int {
-            val refCode = normalizedNonBlank(ref.code)
-            val attemptCode = normalizedNonBlank(attempt.courseKey)
+            val refCode = normalizedCourseCode(ref.code)
+            val attemptCode = normalizedCourseCode(attempt.courseKey)
             return if (refCode != null) {
                 if (attemptCode != null && attemptCode == refCode) 2 else 0
             } else {
@@ -270,8 +270,8 @@ object DegreeAuditor {
          * 至少一侧缺 code 时才用标题。false fork 时只取最高匹配强度。
          */
         fun refsChainScore(source: PlanCourseRef, target: PlanCourseRef): Int {
-            val sourceCode = normalizedNonBlank(source.code)
-            val targetCode = normalizedNonBlank(target.code)
+            val sourceCode = normalizedCourseCode(source.code)
+            val targetCode = normalizedCourseCode(target.code)
             if (sourceCode != null && targetCode != null) {
                 if (sourceCode != targetCode) return 0
                 return if (normalize(source.name) == normalize(target.name)) 3 else 2
@@ -361,7 +361,7 @@ object DegreeAuditor {
                     refsChainMatch(candidateTarget, prior)
                 }
                 if (targetTouchesEarlierEndpoint) return null
-                if (sourceTouchesEarlierEndpoint && normalizedNonBlank(candidate.was.code) == null) {
+                if (sourceTouchesEarlierEndpoint && normalizedCourseCode(candidate.was.code) == null) {
                     return RenameResolution(current, suppliedTargetCodes)
                 }
                 candidate.was.code?.trim()?.takeIf { it.isNotEmpty() }?.let { code ->
@@ -422,9 +422,9 @@ object DegreeAuditor {
                 val effectiveTarget = effectiveTargetRef(terminal)
                     ?: return RenameResolutionOutcome(resolved = null, incompatibleAttempt = false)
                 val initialIndex = plan.renames.indexOf(match.rule)
-                if (match.matchedTarget && normalizedNonBlank(match.targetRefAtMatch.code) == null) {
+                if (match.matchedTarget && normalizedCourseCode(match.targetRefAtMatch.code) == null) {
                     val suppliedCode = resolution.suppliedTargetCodes[initialIndex]
-                    if (suppliedCode != null && normalizedNonBlank(attempt.courseKey) != normalizedNonBlank(suppliedCode)) {
+                    if (suppliedCode != null && normalizedCourseCode(attempt.courseKey) != normalizedCourseCode(suppliedCode)) {
                         // target 端一开始只能按名称命中；后继既然为中间课程补出唯一 code，
                         // 不同码成绩就不得搭链进入最终要求。这是已证明的不匹配，不是目的地歧义。
                         return RenameResolutionOutcome(resolved = null, incompatibleAttempt = true)
@@ -973,8 +973,8 @@ object DegreeAuditor {
      * 选课沙盘等下游缺口匹配必须复用本规则，不得另造近似语义。
      */
     fun matchesCourseRef(ref: PlanCourseRef, courseKey: String, courseName: String): Boolean {
-        val refCode = normalizedNonBlank(ref.code)
-        val key = normalizedNonBlank(courseKey)
+        val refCode = normalizedCourseCode(ref.code)
+        val key = normalizedCourseCode(courseKey)
         if (refCode != null && key != null) {
             // 同名不同码是不同课程；显式 code 冲突时不得退化为名称命中。
             return refCode == key
@@ -987,7 +987,8 @@ object DegreeAuditor {
         return normalize(a.name) == normalize(b.name)
     }
 
-    private fun normalizedNonBlank(text: String?): String? =
+    /** 培养方案、选课目录和旧草稿共用的课程号比较规则，显示时仍保留原文。 */
+    fun normalizedCourseCode(text: String?): String? =
         text?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
 
     private fun normalize(text: String): String = text.trim().lowercase(Locale.ROOT)

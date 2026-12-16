@@ -25,7 +25,8 @@ fun GradesScreen(
     onNavigateToEmptyClassrooms: () -> Unit = {},
     onNavigateToCompetitions: () -> Unit = {},
     resetTrigger: Int = 0,
-    onNavigateToDegree: (() -> Unit)? = null
+    onNavigateToDegree: (() -> Unit)? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     GradesRoute(
         gradesRepository = gradesRepository,
@@ -43,6 +44,7 @@ fun GradesScreen(
         onNavigateToEmptyClassrooms = onNavigateToEmptyClassrooms,
         onNavigateToCompetitions = onNavigateToCompetitions,
         resetTrigger = resetTrigger,
-        onNavigateToDegree = onNavigateToDegree
+        onNavigateToDegree = onNavigateToDegree,
+        onNavigateToSandbox = onNavigateToSandbox
     )
 }

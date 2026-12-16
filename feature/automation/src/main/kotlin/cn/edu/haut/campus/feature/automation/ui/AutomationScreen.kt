@@ -146,7 +146,8 @@ fun AutomationScreen(
                     AutomationScreenMode.LIST -> AutomationRuleListMode(state = state, onAction = onAction)
                     AutomationScreenMode.EDITOR -> AutomationRuleEditorSection(
                         draft = state.draft,
-                        onAction = onAction
+                        onAction = onAction,
+                        recentRuns = state.runs.filter { it.ruleId == state.draft.id }.take(3)
                     )
                     AutomationScreenMode.RUNS -> AutomationRunHistorySection(
                         runs = state.runs,

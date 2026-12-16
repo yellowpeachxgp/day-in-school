@@ -21,6 +21,8 @@ data class MaterialChecklistItem(
     val effectivelyCompleted: Boolean get() = completedAt != null && !expired
 }
 
+data class MaterialSource(val itemId: String, val index: Int, val revision: Long)
+
 data class OpportunityProgressState(
     val snapshot: OpportunityProgressSnapshot,
     val assessment: EligibilityAssessment,
@@ -54,6 +56,7 @@ class OpportunityProgressTracker(
                 artifactSha256 = guidePackage.artifactSha256,
                 createdAt = now,
                 updatedAt = now,
+                personal = guidePackage.recordFor(item.id),
                 revision = 1
             ).also { store.saveOpportunityProgress(it) }
         } else {
@@ -85,11 +88,10 @@ class OpportunityProgressTracker(
         val materials = item.materials.mapIndexed { index, material ->
             val completedAt = snapshot.completedMaterials[index]
             val validDays = material.validDays
-            val expiresAt = if (completedAt != null && validDays != null) {
-                completedAt.plus(Duration.ofDays(validDays.toLong()))
-            } else {
-                null
-            }
+            val expiresAt = listOfNotNull(
+                completedAt?.let { at -> validDays?.let { at.plus(Duration.ofDays(it.toLong())) } },
+                snapshot.personal?.versions?.get(index)?.validUntil
+            ).minOrNull()
             MaterialChecklistItem(
                 index = index,
                 material = material,
@@ -167,10 +169,85 @@ class OpportunityProgressTracker(
         } else {
             snapshot.completedMaterials - materialIndex
         }
-        val updated = touch(snapshot.copy(completedMaterials = updatedMaterials))
+        val personal = snapshot.personal ?: requireNotNull(guidePackage.recordFor(itemId))
+        val updated = touch(snapshot.copy(
+            completedMaterials = updatedMaterials,
+            personal = personal.copy(versions = personal.versions - materialIndex)
+        ))
         store.saveOpportunityProgress(updated)
         evaluate(guidePackage, itemId, updated)
     }
+
+    /** 预览和提交之间只比较本次编辑的步骤列表，避免覆盖另一端或另一个窗口的变动。 */
+    suspend fun replaceTasks(
+        scope: SchoolAccountScope,
+        guidePackage: GuidePackage,
+        itemId: String,
+        expected: List<OpportunityTask>,
+        tasks: List<OpportunityTask>
+    ) = writeMutex.withLock {
+        val snapshot = loadCompatible(scope, guidePackage, itemId)
+        val record = snapshot.personal ?: requireNotNull(guidePackage.recordFor(itemId))
+        if (record.tasks != expected) throw GuideOperationException("步骤已变化，请重新查看后再保存")
+        if (tasks.size > 100) throw GuideOperationException("每个项目最多保存 100 个个人步骤")
+        store.saveOpportunityProgress(touch(snapshot.copy(personal = record.copy(tasks = tasks))))
+    }
+
+    /** 仅在用户明确确认后登记自己的材料版本，复用时再次读取原记录，不重置原有效期。 */
+    suspend fun confirmMaterial(
+        scope: SchoolAccountScope,
+        guidePackage: GuidePackage,
+        itemId: String,
+        index: Int,
+        version: MaterialRevision,
+        reuse: MaterialSource? = null
+    ) = writeMutex.withLock {
+        val snapshot = loadCompatible(scope, guidePackage, itemId)
+        val record = snapshot.personal ?: requireNotNull(guidePackage.recordFor(itemId))
+        if (index !in requireOpportunity(guidePackage, itemId).materials.indices) {
+            throw GuideOperationException("未找到材料，请重新查看清单")
+        }
+        val now = clock.instant()
+        var prepared = now
+        var revision = version
+        if (reuse != null) {
+            val original = loadCompatible(scope, guidePackage, reuse.itemId)
+            val source = evaluate(guidePackage, reuse.itemId, original).materials.getOrNull(reuse.index)
+            if (reuse.itemId == itemId || source == null || !source.effectivelyCompleted ||
+                original.revision != reuse.revision ||
+                original.personal?.versions?.get(reuse.index) != version
+            ) throw GuideOperationException("原材料已变化或过期，请重新核对")
+            prepared = requireNotNull(source.completedAt)
+            revision = version.copy(validUntil = source.expiresAt)
+        }
+        val next = touch(snapshot.copy(
+            completedMaterials = snapshot.completedMaterials + (index to prepared),
+            personal = record.copy(versions = record.versions + (index to revision))
+        ))
+        if (!evaluate(guidePackage, itemId, next).materials[index].effectivelyCompleted) {
+            throw GuideOperationException("材料已过期，请准备新版本")
+        }
+        store.saveOpportunityProgress(next)
+    }
+
+    /** 明确选择按新版重新核对后才切换。保留个人步骤和进度，清空不再适用的判断与材料勾选。 */
+    suspend fun reconfirm(scope: SchoolAccountScope, guidePackage: GuidePackage, itemId: String, revision: Long) =
+        writeMutex.withLock {
+            requireScopeSchool(scope, guidePackage)
+            val old = store.loadOpportunityProgress(scope, guidePackage.packId, itemId)
+                ?: throw GuideOperationException("申请记录已变化，请重新查看")
+            if (old.scope != scope || old.packId != guidePackage.packId || old.itemId != itemId || old.revision != revision ||
+                (old.artifactSha256 == guidePackage.artifactSha256 && old.packVersion == guidePackage.version)
+            ) throw GuideOperationException("申请记录已变化，请重新查看")
+            requireOpportunity(guidePackage, itemId)
+            val personal = requireNotNull(guidePackage.recordFor(itemId)).copy(tasks = old.personal?.tasks.orEmpty())
+            val next = touch(old.copy(
+                artifactSha256 = guidePackage.artifactSha256, packVersion = guidePackage.version,
+                completedMaterials = emptyMap(), facts = emptyMap(), eligibilityOverride = null, personal = personal
+            )).copy(archives = old.archives + OpportunityArchive.capture(old))
+            evaluate(guidePackage, itemId, next)
+            store.saveOpportunityProgress(next)
+        }
 
     suspend fun setOverride(
         scope: SchoolAccountScope,
@@ -218,8 +295,9 @@ class OpportunityProgressTracker(
         requireScopeSchool(scope, guidePackage)
         val snapshot = store.loadOpportunityProgress(scope, guidePackage.packId, itemId)
             ?: throw GuideOperationException("机会进度不存在：" + itemId)
+        if (snapshot.scope != scope) throw GuideOperationException("申请记录不属于当前档案")
         ensureCompatible(snapshot, guidePackage, itemId)
-        return snapshot
+        return if (snapshot.personal == null) snapshot.copy(personal = guidePackage.recordFor(itemId)) else snapshot
     }
 
     private fun requireOpportunity(guidePackage: GuidePackage, itemId: String): DisDatapackItem.OpportunityCatalog =
