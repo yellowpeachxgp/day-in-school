@@ -1,8 +1,10 @@
 package cn.edu.haut.campus.core.database
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.room.withTransaction
+import cn.edu.haut.campus.core.campusservices.NoBoundUtilityRoomsException
 import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
 import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
 import cn.edu.haut.campus.core.campusservices.UtilityAccountSecureStore
@@ -14,6 +16,11 @@ import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.UtilityMeterDomain
 import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
 import cn.edu.haut.campus.core.model.UtilityReadingDomain
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -30,6 +37,9 @@ internal class UtilityService(
     private val database = environment.database
     private val preferences = environment.preferences
     private val utilityAndFocusDao = environment.database.utilityAndFocusDao()
+    private val trackingMutex = Mutex()
+    private val trackingConsent = booleanPreferencesKey("utility_explicit_tracking_v2")
+    private var trackingRevision = 0L
     private val wanxiaoUtilityClient = WanxiaoUtilityClient()
     private val profileId: String get() = environment.accountProfile.id
     private val supportsHautServices: Boolean get() = environment.supportsHautServices
@@ -58,57 +68,94 @@ internal class UtilityService(
     fun utilityAccountSecureStore(): UtilityAccountSecureStore = utilityAccountStore
 
     suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean) {
-        preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] = allowed
+        trackingMutex.withLock {
+            trackingRevision++
+            preferences.edit { prefs ->
+                prefs[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] = allowed
+                if (!allowed) prefs.remove(trackingConsent)
+            }
         }
     }
-
 
     fun readUtilityAccountResult(): UtilityAccountReadResult =
         utilityAccountStore.readAccountResult()
 
-    /**
-     * 在线查询本人已绑定房间水电并同步更新缓存与每日电表采样。
-     */
+    /** 只从明确的持续采样按钮进入。先核实房间，成功后再保存账号。 */
     suspend fun saveAndRefreshOnlineUtilities(
         rawAccount: String? = null,
         allowUnverified: Boolean = false
+    ): Result<List<OnlineUtilityRoomSnapshot>> = refreshTracking(rawAccount, allowUnverified, enrolling = true)
+
+    private suspend fun refreshTracking(
+        rawAccount: String?, allowUnverified: Boolean, enrolling: Boolean
     ): Result<List<OnlineUtilityRoomSnapshot>> = runCatching {
-        val accountToUse = if (!rawAccount.isNullOrBlank()) {
-            val clean = UtilityAccountSecureStore.validateAccountFormat(rawAccount)
-            var switched = false
-            utilityAccountStore.saveOrSwitchAccount(clean) {
-                switched = true
+        val session = checkNotNull(AccountSessionCoordinator.getInstance(appContext).currentSnapshot())
+        val wiper = session.repository.profileDataWiper
+        val wipeGeneration = wiper.wipeState.value.generation
+        fun checkOwner() {
+            check(session.profileId == profileId && session.generation == activeSessionGeneration &&
+                AccountSessionCoordinator.getInstance(appContext).currentSnapshot() === session &&
+                wiper.wipeState.value.let { it.allowsAccess && it.generation == wipeGeneration })
+        }
+        checkOwner()
+        val (revision, account) = trackingMutex.withLock {
+            val prefs = preferences.data.first()
+            check(supportsHautServices && prefs[CampusRepositoryPrefKeys.FF_UTILITIES_ENABLED] != false)
+            if (enrolling) {
+                check(allowUnverified)
+                trackingRevision++
+            } else {
+                check(prefs[trackingConsent] == true && prefs[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] == true)
             }
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] = true
-            }
-            if (switched) {
-                database.withTransaction {
-                    utilityAndFocusDao.clearAllOnlineRooms()
-                    utilityAndFocusDao.clearAllDailySamples()
+            val input = rawAccount?.takeIf { it.isNotBlank() } ?: utilityAccountStore.readPlainOrNull()
+            trackingRevision to UtilityAccountSecureStore.validateAccountFormat(input.orEmpty())
+        }
+        val startedAtMs = System.currentTimeMillis()
+        val snapshots = try {
+            wanxiaoUtilityClient.queryOwnBoundRooms(account, allowUnverifiedTransport = true)
+        } catch (empty: NoBoundUtilityRoomsException) {
+            if (enrolling) throw empty
+            emptyList()
+        }
+        val finishedAtMs = System.currentTimeMillis()
+        currentCoroutineContext().ensureActive()
+        checkOwner()
+        val stored = wiper.withProfileDataAccess(wipeGeneration, requireConfiguration = false) {
+            trackingMutex.withLock {
+                checkOwner()
+                check(revision == trackingRevision)
+                val prefs = preferences.data.first()
+                check(prefs[CampusRepositoryPrefKeys.FF_UTILITIES_ENABLED] != false)
+                val previousRooms = utilityAndFocusDao.getOnlineRoomsSnapshot().map { it.roomId }.toSet()
+                if (!enrolling) {
+                    check(prefs[trackingConsent] == true && utilityAccountStore.readPlainOrNull() == account)
+                    if (!UtilitySamplingPolicy.matchesTrackedRooms(previousRooms, snapshots)) {
+                        clearTrackingLocked()
+                        error("绑定房间已改变，已停止采样，请重新确认。")
+                    }
+                } else {
+                    check(snapshots.any { !it.failed && it.devices.isNotEmpty() })
+                    check(UtilitySamplingPolicy.matchesTrackedRooms(snapshots.map { it.roomId }.toSet(), snapshots))
+                    if (utilityAccountStore.readPlainOrNull() != account ||
+                        !UtilitySamplingPolicy.matchesTrackedRooms(previousRooms, snapshots)
+                    ) clearTrackingLocked()
+                    utilityAccountStore.saveOrSwitchAccount(account)
                 }
-            }
-            clean
-        } else {
-            when (val saved = utilityAccountStore.readAccountResult()) {
-                is UtilityAccountReadResult.Active -> saved.plainAccount
-                is UtilityAccountReadResult.InvalidatedAndReset ->
-                    throw IllegalStateException("安全密钥已重置，请重新输入本人校园卡账号")
-                is UtilityAccountReadResult.Empty ->
-                    throw IllegalArgumentException("请先填写本人校园卡账号（通常为学号）")
+                saveTrackingSnapshot(snapshots, startedAtMs, finishedAtMs)
+                if (enrolling) preferences.edit {
+                    it[trackingConsent] = true
+                    it[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] = true
+                }
+                true
             }
         }
+        check(stored == true)
+        snapshots
+    }.onFailure { if (it is CancellationException) throw it }
 
-        val startedAtMs = System.currentTimeMillis()
-        val effectiveAllowOnline = allowUnverified || !rawAccount.isNullOrBlank() ||
-            (preferences.data.first()[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] ?: false)
-        val snapshots = wanxiaoUtilityClient.queryOwnBoundRooms(
-            account = accountToUse,
-            allowUnverifiedTransport = effectiveAllowOnline
-        )
-        val finishedAtMs = System.currentTimeMillis()
-
+    private suspend fun saveTrackingSnapshot(
+        snapshots: List<OnlineUtilityRoomSnapshot>, startedAtMs: Long, finishedAtMs: Long
+    ) {
         database.withTransaction {
             val existingRooms = utilityAndFocusDao.getOnlineRoomsSnapshot().associateBy { it.roomId }
             val updatedEntities = snapshots.map { snap ->
@@ -145,8 +192,6 @@ internal class UtilityService(
                 prefs[CampusRepositoryPrefKeys.LAST_UTILITY_SAMPLE_MS] = finishedAtMs
             }
         }
-        runCatching { notifyDailyUtilitySummaryIfEligible(finishedAtMs) }
-        snapshots
     }
 
     /**
@@ -159,7 +204,7 @@ internal class UtilityService(
         val prefs = preferences.data.first()
         val utilitiesEnabled = supportsHautServices && (prefs[CampusRepositoryPrefKeys.FF_UTILITIES_ENABLED] ?: true)
         val allowUnverified = prefs[CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT] ?: false
-        if (!utilitiesEnabled || !allowUnverified) {
+        if (!UtilitySamplingPolicy.mayTrack(supportsHautServices, utilitiesEnabled, allowUnverified, prefs[trackingConsent] == true)) {
             runCatching { notifyDailyUtilitySummaryIfEligible(nowEpochMs) }
             return false
         }
@@ -170,16 +215,8 @@ internal class UtilityService(
             return false
         }
 
-        val activeAccount = (utilityAccountStore.readAccountResult() as? UtilityAccountReadResult.Active)
-            ?.plainAccount ?: run {
-                runCatching { notifyDailyUtilitySummaryIfEligible(nowEpochMs) }
-                return false
-            }
-
-        val sampled = saveAndRefreshOnlineUtilities(
-            rawAccount = activeAccount,
-            allowUnverified = true
-        ).isSuccess
+        val sampled = refreshTracking(null, allowUnverified = true, enrolling = false)
+            .getOrNull()?.any { !it.failed } == true
         runCatching { notifyDailyUtilitySummaryIfEligible(nowEpochMs) }
         return sampled
     }
@@ -214,7 +251,9 @@ internal class UtilityService(
         val lastNotifiedDate = prefs[CampusRepositoryPrefKeys.LAST_UTILITY_DAILY_NOTIFY_DATE]
 
         val payload = DormElectricityNotificationSubsystem.buildNotificationPayload(
-            onlineRooms = utilityOnlineRoomsFlow.first(),
+            onlineRooms = if (prefs[trackingConsent] == true) utilityOnlineRoomsFlow.first().filter {
+                it.updatedAtEpochMs in 1L..nowEpochMs && UtilitySamplingPolicy.sameDay(it.updatedAtEpochMs, nowEpochMs)
+            } else emptyList(),
             dailySamples = utilityDailySamplesFlow.first(),
             manualMeters = utilityMetersFlow.first(),
             manualReadings = utilityReadingsFlow.first(),
@@ -282,7 +321,16 @@ internal class UtilityService(
     }
 
     suspend fun clearUtilityAccountAndOnlineCache() {
-        runCatching { utilityAccountStore.wipeAll() }
+        trackingMutex.withLock { clearTrackingLocked() }
+    }
+
+    private suspend fun clearTrackingLocked() {
+        trackingRevision++
+        preferences.edit {
+            it.remove(trackingConsent)
+            it.remove(CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT)
+        }
+        utilityAccountStore.wipeAll()
         database.withTransaction {
             utilityAndFocusDao.clearAllOnlineRooms()
             utilityAndFocusDao.clearAllDailySamples()

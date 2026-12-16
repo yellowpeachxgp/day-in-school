@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.Composable
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.library.seat.LibrarySeatRoute
 
@@ -12,10 +13,12 @@ fun LibrarySeatBookingScreen(
     initialViewMode: Int = 1,
     onNavigateToXpeachCloud: (() -> Unit)? = null
 ) {
-    LibrarySeatRoute(
-        onBack = onBack,
-        repository = repository,
-        initialViewMode = initialViewMode,
-        onNavigateToXpeachCloud = onNavigateToXpeachCloud
-    )
+    CampusLifeEntry(HomeCardModule.LIBRARY_SEAT, repository, onBack) {
+        LibrarySeatRoute(
+            onBack = onBack,
+            repository = repository,
+            initialViewMode = initialViewMode,
+            onNavigateToXpeachCloud = onNavigateToXpeachCloud
+        )
+    }
 }

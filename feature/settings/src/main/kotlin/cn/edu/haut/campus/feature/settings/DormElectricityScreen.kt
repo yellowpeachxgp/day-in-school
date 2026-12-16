@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.Composable
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.dorm.DormElectricityRoute
 
@@ -10,5 +11,7 @@ fun DormElectricityScreen(
     repository: CampusRepository,
     onBack: () -> Unit
 ) {
-    DormElectricityRoute(repository = repository, onBack = onBack)
+    CampusLifeEntry(HomeCardModule.DORM_ELECTRICITY, repository, onBack) {
+        DormElectricityRoute(repository = repository, onBack = onBack)
+    }
 }

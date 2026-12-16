@@ -68,12 +68,12 @@ class StudyFocusViewModel(
                 val now = System.currentTimeMillis()
                 mutableUiState.update { it.copy(nowMs = now, diagnosticSummary = diagnosticSummaryProvider()) }
                 val running = mutableUiState.value.activeSession
-                val tickerKey = running?.let { it.id.toString() + ":" + it.expectedEndAtEpochMs }
+                val tickerKey = running?.let { it.id.toString() + ":" + it.generation + ":" + it.expectedEndAtEpochMs }
                 if (tickerKey != restoredTickerKey) {
-                    restoredTickerKey = tickerKey
+                    // 恢复路径已判断是否到期，不要在同一轮对同一代再次提交完成。
                     focusCoordinator.restoreOrCompleteActiveSession()
-                }
-                if (running != null && now >= running.expectedEndAtEpochMs) {
+                    restoredTickerKey = tickerKey
+                } else if (running != null && now >= running.expectedEndAtEpochMs) {
                     focusCoordinator.completeFocusSessionIfDue(
                         sessionId = running.id,
                         expectedGeneration = running.generation,

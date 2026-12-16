@@ -39,7 +39,6 @@ object DormElectricityNotificationSubsystem {
     private const val EXTRA_OVERLAY_ROUTE = "extra_overlay_route"
     private const val OVERLAY_ROUTE_ELECTRICITY = "electricity"
 
-    private val NUMERIC_PREFIX_REGEX = Regex("^\\s*([+-]?\\d+(?:\\.\\d+)?)")
     private val PURE_NUMBER_REGEX = Regex("^\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*$")
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -70,12 +69,8 @@ object DormElectricityNotificationSubsystem {
         }
     }
 
-    fun parseBalanceNumber(raw: String): Double? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty() || trimmed == WanxiaoProtocolParser.MISSING_PLACEHOLDER) return null
-        val match = NUMERIC_PREFIX_REGEX.find(trimmed) ?: return null
-        return match.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() }
-    }
+    fun parseBalanceNumber(raw: String): Double? =
+        WanxiaoProtocolParser.parseElectricTodayUseKwh(raw)?.first
 
     fun formatMetricWithDefaultUnit(raw: String, defaultUnit: String = "度"): String {
         val trimmed = raw.trim()
@@ -122,6 +117,7 @@ object DormElectricityNotificationSubsystem {
 
         val onlineSummaries = mutableListOf<DeviceSummary>()
         for (room in onlineRooms) {
+            if (room.failed || room.updatedAtEpochMs <= 0L) continue
             val devices = decodeOnlineDevicesJson(room.devicesJson)
                 .filter { it.category == UtilityMeterCategory.ELECTRICITY }
             for (dev in devices) {
@@ -133,7 +129,7 @@ object DormElectricityNotificationSubsystem {
                 val todayUseText = formatMetricWithDefaultUnit(dev.todayUseRaw, "度")
                     .takeIf { it != WanxiaoProtocolParser.MISSING_PLACEHOLDER }
                     ?: sampleToday?.let { "${"%.2f".format(it.usedValue)}度" }
-                    ?: "0.00度"
+                    ?: "用量未知"
                 val balanceText = formatMetricWithDefaultUnit(dev.balanceRaw, "度")
                 val balanceVal = parseBalanceNumber(dev.balanceRaw)
                 val isLow = balanceVal != null && balanceVal <= lowThreshold
@@ -190,7 +186,7 @@ object DormElectricityNotificationSubsystem {
                 null
             }
             val effectiveThreshold = if (meter.lowThreshold > 0.0) minOf(lowThreshold, meter.lowThreshold) else lowThreshold
-            val isLow = latest.value <= effectiveThreshold
+            val isLow = latest.value.isFinite() && latest.value >= 0.0 && latest.value <= effectiveThreshold
             val title = if (isLow) "电费不足 · ${meter.roomName}" else "宿舍电费 · ${meter.roomName}"
             val usedPart = if (deltaUsed != null) {
                 "近期已用 ${"%.2f".format(deltaUsed)}${meter.unit} · "

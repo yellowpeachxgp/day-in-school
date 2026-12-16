@@ -167,12 +167,22 @@ internal fun TodayCampusBentoSection(
         "番茄钟倒计时"
     }
 
-    val (elecBadge, elecSub) = remember(onlineRooms, utilityMeters, utilityReadings) {
+    val (elecBadge, elecSub) = remember(onlineRooms, utilityMeters, utilityReadings, todayDate) {
         if (onlineRooms.isNotEmpty()) {
             val room = onlineRooms.first()
-            val firstDev = decodeOnlineDevicesJson(room.devicesJson).firstOrNull()
-            val b = firstDev?.balanceRaw?.takeIf { it.isNotBlank() } ?: "已绑定"
-            b to room.roomName
+            val firstDev = decodeOnlineDevicesJson(room.devicesJson).firstOrNull {
+                it.category == cn.edu.haut.campus.core.campusservices.UtilityMeterCategory.ELECTRICITY
+            }
+            val date = java.time.Instant.ofEpochMilli(room.updatedAtEpochMs)
+                .atZone(cn.edu.haut.campus.core.model.HAUT_ZONE_ID).toLocalDate()
+            val badge = when {
+                room.failed || date != todayDate -> "待刷新"
+                firstDev == null -> "暂无电表"
+                cn.edu.haut.campus.core.database.DormElectricityNotificationSubsystem
+                    .parseBalanceNumber(firstDev.balanceRaw) == null -> "待核对"
+                else -> firstDev.balanceRaw
+            }
+            badge to room.roomName
         } else if (utilityMeters.isNotEmpty()) {
             val meter = utilityMeters.first()
             val latest = utilityReadings.filter { it.meterId == meter.id }

@@ -28,5 +28,9 @@ data class LibraryCatalogUiState(
     val resultBooks: List<CatalogBook> = emptyList(),
     val selectedBook: CatalogBook? = null,
     val activeBookDetail: CatalogBookDetail? = null,
-    val isDetailLoading: Boolean = false
+    val isDetailLoading: Boolean = false,
+    val suggestedKeywords: Boolean = false,
+    val hotBooksUnavailable: Boolean = false,
+    val pageError: String? = null,
+    val detailError: String? = null
 )

@@ -223,6 +223,8 @@ object WanxiaoProtocolParser {
     }
 }
 
+class NoBoundUtilityRoomsException : IllegalArgumentException("未找到绑定房间，请先在完美校园“智能水电”绑定自己的宿舍。")
+
 /**
  * 智能水电只读查询客户端。
  */
@@ -247,9 +249,7 @@ class WanxiaoUtilityClient(
         )
         val bindRoomBody = WanxiaoProtocolParser.parseEnvelopeBody(bindRoomResponseText)
         val boundRooms = WanxiaoProtocolParser.parseBoundRooms(bindRoomBody)
-        require(boundRooms.isNotEmpty()) {
-            "未找到绑定房间，请先在完美校园“智能水电”绑定自己的宿舍。"
-        }
+        if (boundRooms.isEmpty()) throw NoBoundUtilityRoomsException()
         require(boundRooms.size <= WanxiaoProtocolParser.MAX_BOUND_ROOMS) {
             "返回房间数异常，已停止查询"
         }

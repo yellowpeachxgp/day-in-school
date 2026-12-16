@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.Composable
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.focus.StudyFocusRoute
 
@@ -10,5 +11,7 @@ fun StudyFocusScreen(
     repository: CampusRepository,
     onBack: () -> Unit
 ) {
-    StudyFocusRoute(repository = repository, onBack = onBack)
+    CampusLifeEntry(HomeCardModule.STUDY_FOCUS, repository, onBack) {
+        StudyFocusRoute(repository = repository, onBack = onBack)
+    }
 }

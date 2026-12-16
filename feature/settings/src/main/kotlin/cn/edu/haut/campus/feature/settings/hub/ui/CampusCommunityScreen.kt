@@ -80,6 +80,11 @@ import cn.edu.haut.campus.core.model.PresetCampusCommunityCatalog
 import cn.edu.haut.campus.core.model.PresetQqChannelItem
 import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.hub.state.CampusCommunityUiAction
+import cn.edu.haut.campus.feature.settings.hub.state.directorySource
+import cn.edu.haut.campus.feature.settings.hub.state.feedbackChannel
+import cn.edu.haut.campus.feature.settings.hub.state.feedbackGroup
+import cn.edu.haut.campus.feature.settings.hub.state.matchesDirectorySearch
+import kotlinx.coroutines.CancellationException
 import cn.edu.haut.campus.feature.settings.hub.state.CampusCommunityUiState
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.launch
@@ -135,28 +140,28 @@ internal fun CampusCommunityScreenContent(
     var editingClubItem by remember(catalog.clubs) { mutableStateOf<CampusClubItem?>(null) }
     var isRefreshingCloud by remember { mutableStateOf(false) }
 
-    val triggerRefresh: () -> Unit = {
-        if (!isRefreshingCloud) {
-            scope.launch {
-                isRefreshingCloud = true
-                actions.refreshCampusCommunityContent()
-                    .onSuccess { updated ->
-                        feedbackText = "已更新目录：社团 ${updated.clubs.size} 个、竞赛 ${updated.competitions.size} 项"
-                    }
-                    .onFailure {
-                        feedbackText = "刷新失败，当前显示本地数据"
-                    }
-                isRefreshingCloud = false
+    suspend fun refreshDirectory(manual: Boolean) {
+        if (isRefreshingCloud) return
+        isRefreshingCloud = true
+        try {
+            val updated = actions.refreshCampusCommunityContent().getOrThrow()
+            if (manual) feedbackText = "已更新目录，社团 " + updated.clubs.size + " 个、竞赛 " + updated.competitions.size + " 项。"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val reason = when (error) {
+                is java.net.SocketTimeoutException -> "目录刷新超时"
+                is java.io.IOException -> "当前无法连接目录服务"
+                else -> "目录刷新失败"
             }
-        }
-    }
-
-    LaunchedEffect(actions, state.matrix.status) {
-        if (state.matrix.status == SettingsUiMatrix.Status.CONTENT) {
-            isRefreshingCloud = true
-            runCatching { actions.refreshCampusCommunityContent() }
+            feedbackText = "$reason，保留原有内容，请稍后重试。"
+        } finally {
             isRefreshingCloud = false
         }
+    }
+    val triggerRefresh: () -> Unit = { scope.launch { refreshDirectory(true) } }
+    LaunchedEffect(actions, state.matrix.status) {
+        if (state.matrix.status == SettingsUiMatrix.Status.CONTENT) refreshDirectory(false)
     }
 
     val viewState = state.matrix.toCommunityCampusViewState(
@@ -324,6 +329,10 @@ internal fun CampusCommunityScreenContent(
                         )
                     }
 
+                    Text(
+                        directorySource(catalog.isFromCloud, prefs.lastCampusContentSyncEpochMillis, System.currentTimeMillis()),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                     XPeachFeedbackBanner(
                         message = feedbackText,
                         tone = XPeachFeedbackTone.INFO,
@@ -382,15 +391,10 @@ internal fun CampusCommunityScreenContent(
                         ) {
                             val q = clubSearchQuery.trim().lowercase()
                             catalog.clubs.filter { club ->
+                                if (!club.enabled) return@filter false
                                 val catOk = selectedClubCategory == null || club.category == selectedClubCategory
                                 val groupNo = prefs.customClubGroupNumbers[club.id] ?: club.qqGroupNumber
-                                val queryOk = q.isEmpty() ||
-                                    club.name.lowercase().contains(q) ||
-                                    club.summary.lowercase().contains(q) ||
-                                    club.affiliatedUnit.lowercase().contains(q) ||
-                                    club.activityVenue.lowercase().contains(q) ||
-                                    groupNo.contains(q) ||
-                                    club.highlights.any { it.lowercase().contains(q) }
+                                val queryOk = club.matchesDirectorySearch(q, groupNo)
                                 catOk && queryOk
                             }
                         }
@@ -742,12 +746,16 @@ internal fun CampusCommunityScreenContent(
                         }
                     } else {
                         // 1. App 用户交流群、QQ 频道与问题反馈专卡（与校内社团招新群严格区分）
-                        val appUserQqGroup = prefs.customClubGroupNumbers["__app_user_feedback_qq_group__"]?.takeIf { it.isNotBlank() }
-                            ?: catalog.officialChannels.userFeedbackQqGroup.takeIf { it.isNotBlank() }
-                        val appUserChannelUrl = prefs.customChannelUrls["__app_user_feedback_channel__"]?.takeIf { it.isNotBlank() }
-                            ?: catalog.officialChannels.userFeedbackChannelUrl.takeIf {
-                                it.isNotBlank() && !it.contains("github.com", ignoreCase = true)
-                            }
+                        val appUserQqGroup = feedbackGroup(
+                            prefs.customClubGroupNumbers["__app_user_feedback_qq_group__"]?.takeIf { it.isNotBlank() }
+                                ?: catalog.officialChannels.userFeedbackQqGroup.takeIf { it.isNotBlank() }
+                        )
+                        val appUserChannelUrl = feedbackChannel(
+                            prefs.customChannelUrls["__app_user_feedback_channel__"]?.takeIf { it.isNotBlank() }
+                                ?: catalog.officialChannels.userFeedbackChannelUrl.takeIf {
+                                    it.isNotBlank() && !it.contains("github.com", ignoreCase = true)
+                                }
+                        )
                         var showEditAppFeedbackGroupDialog by remember { mutableStateOf(false) }
 
                         XPeachCard(modifier = Modifier.fillMaxWidth()) {
@@ -817,7 +825,7 @@ internal fun CampusCommunityScreenContent(
                                         modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = {
                                             copyCommunityText(context, "用户交流QQ群", appUserQqGroup)
-                                            feedbackText = "已复制用户交流群号：$appUserQqGroup"
+                                            feedbackText = "已复制用户交流群号"
                                         }
                                     )
                                     XPeachFilterPill(
@@ -851,7 +859,7 @@ internal fun CampusCommunityScreenContent(
                                         modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = {
                                             copyCommunityText(context, "用户交流QQ频道", appUserChannelUrl)
-                                            feedbackText = "已复制 QQ 频道链接：$appUserChannelUrl"
+                                            feedbackText = "已复制 QQ 频道链接"
                                         }
                                     )
                                 }
@@ -881,6 +889,8 @@ internal fun CampusCommunityScreenContent(
                         if (showEditAppFeedbackGroupDialog) {
                             var qqInput by remember(appUserQqGroup) { mutableStateOf(appUserQqGroup.orEmpty()) }
                             var chInput by remember(appUserChannelUrl) { mutableStateOf(appUserChannelUrl.orEmpty()) }
+                            val validGroup = qqInput.isBlank() || feedbackGroup(qqInput) != null
+                            val validChannel = chInput.isBlank() || feedbackChannel(chInput) != null
                             XPeachAlertDialog(
                                 onDismissRequest = { showEditAppFeedbackGroupDialog = false },
                                 title = { Text("配置用户交流 QQ 群与频道") },
@@ -907,10 +917,13 @@ internal fun CampusCommunityScreenContent(
                                             shape = RoundedCornerShape(RadiusTokens.Control),
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        if (!validGroup) Text("请填写有效的群号或留空。")
+                                        if (!validChannel) Text("请填写有效的 HTTPS 频道链接或留空。")
                                     }
                                 },
                                 confirmButton = {
                                     CampusPrimaryButton(
+                                        enabled = validGroup && validChannel,
                                         label = stringResource(R.string.settings_hub_action_save),
                                         onClick = {
                                             scope.launch {

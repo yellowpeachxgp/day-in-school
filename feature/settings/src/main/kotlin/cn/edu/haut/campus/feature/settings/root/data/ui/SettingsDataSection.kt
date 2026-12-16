@@ -91,6 +91,9 @@ internal fun SettingsDataSectionContent(
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                     )
+                }.onFailure {
+                    cn.edu.haut.campus.feature.settings.hub.ui.copyCommunityText(context, "目录参考链接", url)
+                    onFeedback("未找到可打开该页面的应用，请从剪贴板复制链接。")
                 }
             }
         )
@@ -116,6 +119,8 @@ internal fun SettingsDataSectionContent(
             )
             Spacer(modifier = Modifier.height(SpacingTokens.Xs))
 
+            CampusIconPreview(alternate = false)
+            CampusIconPreview(alternate = true)
             SettingsToggleLine(
                 title = stringResource(R.string.settings_sec_data_anime_icon_title),
                 subtitle = stringResource(R.string.settings_sec_data_anime_icon_desc),
@@ -126,10 +131,15 @@ internal fun SettingsDataSectionContent(
                             context = context,
                             enableAnimeIcon = enabled
                         )
-                        onRefreshWidgets()
+                        check(context.readIconSelection() == enabled)
                         animeLauncherAliasEnabled = enabled
+                        onRefreshWidgets()
                         onFeedback(if (enabled) animeEnabledFeedback else animeDisabledFeedback)
                     }.onFailure {
+                        runCatching {
+                            LauncherIconAliasReconciler.reconcile(context)
+                            context.readIconSelection()
+                        }.getOrNull()?.let { animeLauncherAliasEnabled = it }
                         onFeedback(animeUnsupportedFeedback)
                     }
                 }
@@ -208,13 +218,17 @@ internal fun SettingsDataSectionContent(
                 )
             }
 
-            SettingsToggleLine(
-                title = stringResource(R.string.settings_sec_data_library_catalog_toggle),
-                checked = prefs.libraryNativeEnabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { actions.setCampusServiceFeatureFlag(libraryNativeEnabled = enabled) }
-                }
-            )
+            if (isHautCampus) {
+                SettingsToggleLine(
+                    title = stringResource(R.string.settings_sec_data_library_catalog_toggle),
+                    checked = prefs.libraryNativeEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { actions.setCampusServiceFeatureFlag(libraryNativeEnabled = enabled) }
+                    }
+                )
+            } else {
+                Text("本校暂未接入在线水电、馆藏和选座，可使用手工台账与专注计时。")
+            }
 
             if (isHautCampus) {
                 SettingsToggleLine(
@@ -226,15 +240,13 @@ internal fun SettingsDataSectionContent(
                 )
             }
 
-            if (isHautCampus) {
-                SettingsToggleLine(
-                    title = stringResource(R.string.settings_sec_data_focus_toggle),
-                    checked = prefs.focusEnabled,
-                    onCheckedChange = { enabled ->
-                        scope.launch { actions.setCampusServiceFeatureFlag(focusEnabled = enabled) }
-                    }
-                )
-            }
+            SettingsToggleLine(
+                title = stringResource(R.string.settings_sec_data_focus_toggle),
+                checked = prefs.focusEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { actions.setCampusServiceFeatureFlag(focusEnabled = enabled) }
+                }
+            )
 
             SettingsToggleLine(
                 title = stringResource(R.string.settings_sec_data_today_focus_pill_toggle),

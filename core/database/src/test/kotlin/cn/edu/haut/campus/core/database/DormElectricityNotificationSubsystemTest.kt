@@ -21,6 +21,20 @@ import org.robolectric.annotation.Config
 class DormElectricityNotificationSubsystemTest {
 
     @Test
+    fun malformedBalancesAndFailedCachedRoomCannotTriggerLowBalance() {
+        for (raw in listOf("3元", "-2度", "3度欠费", "0.2.3", "NaN", "2e4", "1吨", "0度/小时")) {
+            assertNull(DormElectricityNotificationSubsystem.parseBalanceNumber(raw))
+        }
+        val devices = encodeOnlineDevicesJson(listOf(
+            OnlineUtilityDevice("电表", UtilityMeterCategory.ELECTRICITY, "1度", "2度", "5度", "正常")
+        ))
+        val room = UtilityOnlineRoomDomain("room", "合成房间", null, devices, 100L, true)
+        assertNull(DormElectricityNotificationSubsystem.buildNotificationPayload(
+            listOf(room), emptyList(), emptyList(), emptyList(), "2026-12-10", 15.0
+        ))
+    }
+
+    @Test
     fun parseBalanceAndFormatDefaultUnit_handlesRawAndPlainNumbers() {
         assertEquals(28.5, DormElectricityNotificationSubsystem.parseBalanceNumber("28.50度")!!, 1e-6)
         assertEquals(12.3, DormElectricityNotificationSubsystem.parseBalanceNumber("12.3 kWh")!!, 1e-6)

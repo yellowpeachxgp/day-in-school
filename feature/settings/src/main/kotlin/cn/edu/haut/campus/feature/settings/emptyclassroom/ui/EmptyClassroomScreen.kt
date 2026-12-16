@@ -103,14 +103,14 @@ internal fun EmptyClassroomScreenContent(
         currentTerm?.let { TeachingWeekCalculator.resolveDate(today, it, calendarOverrides).teachingWeek } ?: 1
     }
 
-    var selectedCampusKey by remember(prefs.selectedCampusId, rules.size) {
-        mutableStateOf(
-            if (prefs.selectedCampusId.contains("songshan", ignoreCase = true) ||
-                (prefs.selectedCampusId.isBlank() &&
-                    rules.any { it.rawRoom.contains("嵩山") || it.rawRoom.contains("齐礼阎") })
-            ) "songshanlu" else "lianhuajie"
-        )
+    var pickedCampus by remember(prefs.selectedCampusId) { mutableStateOf<String?>(null) }
+    val selectedCampusKey = pickedCampus ?: when {
+        CampusStudyRoomCatalog.isSongshanCampus(prefs.selectedCampusId) -> "songshanlu"
+        (prefs.selectedCampusId.isBlank() || prefs.selectedCampusId == "auto") &&
+            rules.any { it.rawRoom.contains("嵩山") || it.rawRoom.contains("齐礼阎") } -> "songshanlu"
+        else -> "lianhuajie"
     }
+    val source = CampusStudyRoomCatalog.catalogProvenanceForCampus(selectedCampusKey)
     val campusDisplayName = if (selectedCampusKey == "songshanlu") "嵩山路校区" else "莲花街校区"
 
     val selectedDate = slotController.selectedDate
@@ -146,8 +146,10 @@ internal fun EmptyClassroomScreenContent(
             occurrenceOverrides = occurrenceOverrides
         )
     }
-    val hasScheduleBasis = scheduleBasisEvaluation.hasBasis
-    val basisReasonLabel = scheduleBasisEvaluation.reasonLabel ?: "尚无课表依据"
+    val outsideTerm = currentTerm != null && (selectedTeachingWeek !in 1..currentTerm.weekCount ||
+        selectedDateInCurrentWeek.isBefore(currentTerm.startDate))
+    val hasScheduleBasis = scheduleBasisEvaluation.hasBasis && !outsideTerm
+    val basisReasonLabel = if (outsideTerm) "所选日期不在当前学期" else scheduleBasisEvaluation.reasonLabel ?: "尚无课表依据"
     val selectedSlotIndex = slotController.selectedSlotIndex
     val slotManuallyPicked = slotController.slotManuallyPicked
 
@@ -284,6 +286,16 @@ internal fun EmptyClassroomScreenContent(
                             )
                         }
                         Text(
+                            text = (source.sourceReference ?: "校区参考名录") + " · " +
+                                (source.verifiedAt?.toString() ?: "核实日期未知"),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text("开放时间未核实，暂无近期现场报告或实时占用信息。楼层按教室编号推测。")
+                        if (hasScheduleBasis) Text(
+                            if (busyRoomsInSlot.isEmpty()) "个人课表未查到该时段的上课教室。"
+                            else "该时段本人有排课，已排除对应教室。"
+                        )
+                        Text(
                             text = if (hasScheduleBasis) {
                                 "数据来源说明：当前展示为校区公共教学楼自习教室名录 + 个人课表无冲突推算（已自动排除您本人在所选节次有课的教室），非全校教务实时排课占用数据，现场请以教室实际使用情况为准。"
                             } else {
@@ -324,12 +336,12 @@ internal fun EmptyClassroomScreenContent(
                             XPeachFilterPill(
                                 label = "莲花街校区",
                                 selected = selectedCampusKey == "lianhuajie",
-                                onClick = { selectedCampusKey = "lianhuajie" }
+                                onClick = { pickedCampus = "lianhuajie" }
                             )
                             XPeachFilterPill(
                                 label = "嵩山路校区",
                                 selected = selectedCampusKey == "songshanlu",
-                                onClick = { selectedCampusKey = "songshanlu" }
+                                onClick = { pickedCampus = "songshanlu" }
                             )
                             XPeachFilterPill(
                                 label = "本周",
@@ -487,12 +499,15 @@ internal fun EmptyClassroomScreenContent(
                                 }
                             }
 
+                            if (freeRooms.isEmpty()) Text("当前筛选没有候选教室，请调整楼栋或节次。")
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                             ) {
                                 for (roomCode in freeRooms) {
+                                    val floor = CampusStudyRoomCatalog.estimatedFloor(selectedCampusKey, roomCode)
+                                    val floorNote = floor?.let { " · 约 " + it + " 层" }.orEmpty()
                                     val roomA11y = stringResource(
                                         R.string.settings_libtools_classroom_nav_room_a11y,
                                         buildingName,
@@ -512,7 +527,7 @@ internal fun EmptyClassroomScreenContent(
                                                 shape = roomChipShape
                                             )
                                             .semantics(mergeDescendants = true) {
-                                                contentDescription = roomA11y
+                                                contentDescription = roomA11y + floorNote
                                             }
                                             .clickable(role = Role.Button) {
                                                 val navTarget = if (roomCode.contains("嵩山")) {
@@ -527,7 +542,7 @@ internal fun EmptyClassroomScreenContent(
                                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                     ) {
                                         Text(
-                                            text = roomCode,
+                                            text = roomCode + floorNote,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
