@@ -111,6 +111,20 @@ object OpportunitiesPreviewFixtures {
         materials = listOf(material(expiredMaterial, completed = expiredMaterial))
     )
 
+    fun planning() = manualOverride().let { state ->
+        state.copy(editor = cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor(
+            item = state.items.single(),
+            mode = cn.edu.haut.campus.feature.opportunities.state.EditorMode.PLAN,
+            dateTime = "2027-05-01 09:00",
+            interval = "60"
+        ))
+    }
+
+    fun unavailableCatalog() = manualOverride().copy(
+        items = emptyList(), totalCount = 0, selectedItemId = null,
+        history = listOf("示例旧清单 · 来源暂不可用，请重新确认。")
+    )
+
     fun loading() = OpportunitiesUiState(status = OpportunitiesStatus.LOADING)
 
     fun error() = OpportunitiesUiState(
@@ -157,6 +171,18 @@ object OpportunitiesPreviewFixtures {
         ),
         selectedItemId = "demo-scholarship"
     )
+
+    fun readOnlyHistory(): OpportunitiesUiState {
+        val current = item(tracked = true).copy(
+            archivedRecords = listOf("只读历史 · 合成证书依据 · 不计入当前资格和材料")
+        )
+        return OpportunitiesUiState(
+            status = OpportunitiesStatus.READY,
+            totalCount = 1,
+            items = listOf(current),
+            selectedItemId = current.id
+        )
+    }
 
     fun userAttestationStillNeedsVerification(): OpportunitiesUiState {
         val base = item(tracked = true, eligibility = EligibilityState.NEEDS_VERIFICATION)
@@ -208,6 +234,12 @@ object OpportunitiesPreviewFixtures {
         totalCount = 1,
         items = listOf(item(tracked = true, overridden = true)),
         selectedItemId = "demo-scholarship"
+    )
+
+    fun linkFailure() = manualOverride().copy(
+        linkFeedback = cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback(
+            "demo-scholarship", "https://example.com/apply", "示例申请入口待复核", openFailed = true
+        )
     )
 
     fun overrideDialog() = manualOverride().copy(
@@ -321,6 +353,12 @@ private fun OpportunitiesPreviewTrackedProgress() {
     OpportunitiesScreen(state = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial(), onAction = {}, onBack = {})
 }
 
+@Preview(showBackground = true, name = "换版后查看旧版个人记录")
+@Composable
+private fun OpportunitiesPreviewReadOnlyHistory() {
+    OpportunitiesScreen(state = OpportunitiesPreviewFixtures.readOnlyHistory(), onAction = {}, onBack = {})
+}
+
 @Preview(showBackground = true, name = "user-attestation-still-needs-verification")
 @Composable
 private fun OpportunitiesPreviewUserAttestation() {
@@ -429,4 +467,22 @@ private fun OpportunitiesStageNNeedsLoginPreview() {
             stateOverride = OpportunitiesPreviewFixtures.stageNViewStates.getValue("needs_login")
         )
     }
+}
+
+@Preview(showBackground = true, name = "个人目标倒排")
+@Composable
+private fun OpportunitiesPlanningPreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.planning(), {}, {})
+}
+
+@Preview(showBackground = true, name = "链接纠错")
+@Composable
+private fun OpportunitiesLinkFailurePreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.linkFailure(), {}, {})
+}
+
+@Preview(showBackground = true, name = "旧申请清单")
+@Composable
+private fun OpportunitiesHistoryPreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.unavailableCatalog(), {}, {})
 }

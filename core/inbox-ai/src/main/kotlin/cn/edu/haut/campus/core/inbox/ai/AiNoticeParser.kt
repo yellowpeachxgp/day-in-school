@@ -90,6 +90,15 @@ class AiNoticeParserFactory(
         )
     }
 
+    /** 包括在同一服务地址更换密钥的情形。发送时服务端口还会在提交边界再次核验。 */
+    suspend fun isCurrent(preview: AiNoticeParsePreview): Boolean {
+        val settings = settingsAccess.settings(preview.context.scope)
+        val outbound = preview.sendPreview
+        return settings.enabled && settings.configured && settings.endpoint == preview.endpoint &&
+            settings.configurationGeneration == outbound.configurationGeneration &&
+            preview.endpoint.host == outbound.endpointHost && preview.endpoint.model == outbound.model
+    }
+
     fun parser(preview: AiNoticeParsePreview, consent: AiConsentToken): AiNoticeParser =
         AiNoticeParser(
             provider = provider,

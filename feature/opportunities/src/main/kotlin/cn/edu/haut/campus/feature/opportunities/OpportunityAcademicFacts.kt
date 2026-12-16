@@ -7,7 +7,6 @@ import cn.edu.haut.campus.core.model.AttemptType
 import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.Clock
 import java.time.LocalDate
 
@@ -94,8 +93,8 @@ object OpportunityAcademicFactComputer {
         }
         val weighted = relevant.fold(BigDecimal.ZERO) { acc, row ->
             acc + row.credits.multiply(row.gradePoint!!)
-        }.divide(credits, 4, RoundingMode.HALF_UP)
-        val satisfied = weighted >= BigDecimal("3.0")
+        }
+        val satisfied = weighted >= credits.multiply(BigDecimal("3.0"))
         return satisfaction(satisfied) to
             "按成绩库全部带教务课程绩点记录加权判断，GPA " + (if (satisfied) "已达到" else "未达到") + " 3.0 阈值；不是教务官方汇总，数值不在机会中心展示"
     }
@@ -122,10 +121,10 @@ object OpportunityAcademicFactComputer {
                 "存在单科低于 70 分：" + below70.joinToString("、") { it.name }.take(120)
         }
         val credits = scored.fold(BigDecimal.ZERO) { acc, row -> acc + row.credits }
-        val average = scored.fold(BigDecimal.ZERO) { acc, row ->
+        val weightedScore = scored.fold(BigDecimal.ZERO) { acc, row ->
             acc + row.credits.multiply(row.numericScore!!)
-        }.divide(credits, 4, RoundingMode.HALF_UP)
-        val satisfied = average >= BigDecimal("80")
+        }
+        val satisfied = weightedScore >= credits.multiply(BigDecimal("80"))
         return satisfaction(satisfied) to
             "按成绩库学分加权判断，平均分 " + (if (satisfied) "已达到" else "未达到") + " 80 阈值且单科均不低于 70；科研与表现条件仍需核实，数值不在机会中心展示"
     }

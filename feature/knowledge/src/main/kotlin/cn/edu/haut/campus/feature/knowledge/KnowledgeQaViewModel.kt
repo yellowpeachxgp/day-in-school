@@ -255,7 +255,7 @@ internal class KnowledgeQaViewModel(
                 throw error
             } catch (error: CoursePhotoTooLarge) {
                 val limit = NumberFormat.getIntegerInstance().format(error.maxPixels)
-                publish { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
+                publish { it.copy(notice = "照片超过本机文字识别的 $limit 像素上限。请缩小照片后重试。") }
             } catch (_: Exception) {
                 publish { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
             } finally {
@@ -422,7 +422,7 @@ internal class KnowledgeQaViewModel(
         val settings = currentSettings
         val endpoint = settings.endpoint
         if (endpoint == null || !settings.enabled || !settings.configured) {
-            _uiState.update { it.copy(notice = "BYOK 未开启或尚未配置 endpoint/Key，课程问答不可用。") }
+            _uiState.update { it.copy(notice = "课程问答暂不可用。请先在“AI 服务”中设置服务地址和密钥，并开启服务。") }
             return
         }
         val generation = ++inputGeneration
@@ -475,8 +475,8 @@ internal class KnowledgeQaViewModel(
                         it.copy(
                             preparing = false,
                             notice = error.message ?: when (error.error) {
-                                AiError.FEATURE_DISABLED -> "BYOK 默认关闭，请先在 AI 服务中开启。"
-                                AiError.NOT_CONFIGURED -> "尚未配置 AI endpoint 或 Key。"
+                                AiError.FEATURE_DISABLED -> "AI 服务默认关闭，请先在“AI 服务”中开启。"
+                                AiError.NOT_CONFIGURED -> "尚未填写 AI 服务地址或密钥。"
                                 else -> "AI 服务不可用。"
                             }
                         )

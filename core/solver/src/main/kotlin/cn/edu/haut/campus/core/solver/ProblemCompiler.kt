@@ -72,8 +72,8 @@ internal object ProblemCompiler {
         validateWeeksWithinGrid(problem)
         val hardById = problem.hard.associateBy { it.ref.id }
         val activeHard = problem.hard.filter { it.ref.id in activeConstraintIds }
-        val requiredIds = activeHard.filterIsInstance<HardConstraint.RequireOffering>()
-            .mapTo(linkedSetOf()) { it.offeringId }
+        val requirements = activeHard.filterIsInstance<HardConstraint.RequireOffering>()
+        val requiredIds = requirements.mapTo(linkedSetOf()) { it.offeringId }
         val capacityPolicy = activeHard.filterIsInstance<HardConstraint.CapacityPolicy>().firstOrNull()
         val commutePolicy = activeHard.filterIsInstance<HardConstraint.CommutePolicy>().firstOrNull()
         val timeExclusions = activeHard.filterIsInstance<HardConstraint.TimeExclusion>()
@@ -152,7 +152,16 @@ internal object ProblemCompiler {
             }
         }
 
-        val byOffering = options.groupBy { it.source.offeringId }
+        // 仅在建立选一变量时归组。前面的互斥检查和最终输出都使用候选自身的开课编号。
+        val replacements = buildMap<String, String> {
+            for (constraint in requirements) {
+                for (id in constraint.alternativeOfferingIds) {
+                    require(id !in requiredIds && id !in this) { "替补开课不能重复归组" }
+                    put(id, constraint.offeringId)
+                }
+            }
+        }
+        val byOffering = options.groupBy { replacements[it.source.offeringId] ?: it.source.offeringId }
         val offeringIds = byOffering.keys.sorted()
         var immediateInfeasible = false
         val variables = offeringIds.mapIndexed { variableIndex, offeringId ->

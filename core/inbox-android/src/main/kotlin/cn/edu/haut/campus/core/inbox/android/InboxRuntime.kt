@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import android.content.Context
+import cn.edu.haut.campus.core.ai.android.AiAndroidServiceRegistry
+import cn.edu.haut.campus.core.inbox.ai.AiNoticeParserFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -10,6 +12,7 @@ import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxEntityWritePort
 import cn.edu.haut.campus.core.database.inboxScope
 import cn.edu.haut.campus.core.inbox.ChineseRelativeDateResolver
+import cn.edu.haut.campus.core.inbox.ExtractedText
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.ParseIssueKind
 import cn.edu.haut.campus.core.model.EntityRef
@@ -137,6 +140,16 @@ class InboxRuntime private constructor(
         clock = clockFn
     )
 
+    /** 只有用户打开可选预览时才创建。与设置和课程问答共用账号服务及撤权边界。 */
+    val noticeAi: InboxAiCoordinator by lazy {
+        val service = AiAndroidServiceRegistry.forProfile(appContext.applicationContext, scope, database)
+        InboxAiCoordinator(
+            ingest,
+            AiNoticeParserFactory(service.providerPortForSession(sessions, session), service.settingsAccess()),
+            service::issueConsent
+        )
+    }
+
     val applier: InboxProposalApplier = InboxProposalApplier(
         repository = repository,
         store = store,
@@ -181,6 +194,12 @@ class InboxRuntime private constructor(
         val item = store.getItem(itemId) ?: return@readSnapshot null
         loadExtractedText(item, blobStore, scope)
     }
+
+    suspend fun extractionForItem(itemId: String, generation: Long): ExtractedText? =
+        readSnapshot(generation) {
+            val item = store.getItem(itemId) ?: return@readSnapshot null
+            loadExtraction(item, blobStore, scope)
+        }
 
     /** 原件须同时属于当前 Profile 及正在查看的收件箱条目。 */
     suspend fun originalsForItem(

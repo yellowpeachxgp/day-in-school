@@ -42,14 +42,14 @@
 
     <!-- 本地确定性与安全边界声明 -->
     <string name="cis_automation_guardrail_title">本地确定性规则边界</string>
-    <string name="cis_automation_guardrail_body">所有规则仅在当前账号本机执行，不调用 BYOK AI、不上传校园凭据；证据缺失或数据陈旧时按未知处理，绝不触发确定性结论。</string>
+    <string name="cis_automation_guardrail_body">规则只在本机为当前账号运行，不调用 AI，也不上传校园登录信息。数据陈旧或缺失时，判断结果为“未知”。</string>
 
     <!-- 10/11 态状态矩阵文案 -->
     <string name="cis_automation_state_loading_title">正在读取本地自动化规则</string>
     <string name="cis_automation_state_loading_desc">仅读取当前账号已保存的规则与模板，不发起云端请求。</string>
     <string name="cis_automation_state_empty_title">还没有自动化规则</string>
     <string name="cis_automation_state_empty_desc">可以从下方 4 个内置模板一键套用，或新建定时、课前、水电阈值、校区围栏与领域事件规则；所有动作只在本机执行。</string>
-    <string name="cis_automation_state_partial_title">部分自动化证据暂不可用</string>
+    <string name="cis_automation_state_partial_title">部分规则所需的数据暂时不可用</string>
     <string name="cis_automation_state_partial_desc">部分依赖证据不可用；相关条件会保守按未知跳过，不产生误触发。</string>
     <string name="cis_automation_state_stale_title">依赖证据缓存可能已陈旧</string>
     <string name="cis_automation_state_stale_desc">陈旧数据不会触发确定性结论；建议刷新课表或水电采样后再评估。</string>
@@ -88,20 +88,20 @@
 
     <!-- 4 个内置模板的触发/条件/动作摘要 -->
     <string name="cis_automation_tpl_rain_trigger">工作日 07:20 定时</string>
-    <string name="cis_automation_tpl_rain_condition">今天有课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
-    <string name="cis_automation_tpl_rain_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_rain_condition">八点有尚未开始的课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
+    <string name="cis_automation_tpl_rain_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_commute_trigger">课程/实践课前 60 分钟</string>
-    <string name="cis_automation_tpl_commute_condition">跨校区通勤 1–120 分钟（无路线证据按未知跳过）</string>
-    <string name="cis_automation_tpl_commute_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_commute_condition">跨校区单程 1–120 分钟，需填写用时并确认课程教学楼</string>
+    <string name="cis_automation_tpl_commute_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_utility_trigger">每周五 17:30 定时</string>
     <string name="cis_automation_tpl_utility_condition">周五 + 7 天内电表余额低于 20 度</string>
-    <string name="cis_automation_tpl_utility_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_utility_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_cancel_trigger">监听课程变更事件（course.changed）</string>
     <string name="cis_automation_tpl_cancel_condition">差异中明确包含临时停课语义</string>
-    <string name="cis_automation_tpl_cancel_action">发送本地通知 + 创建 90 分钟自习日程</string>
+    <string name="cis_automation_tpl_cancel_action">发送自习建议，不自动创建日程</string>
 
     <string name="cis_automation_tpl_generic_trigger">按模板内置触发器配置</string>
     <string name="cis_automation_tpl_generic_condition">证据齐全且新鲜时才通过</string>
@@ -114,6 +114,14 @@
     <string name="cis_automation_editor_template_notice">模板草稿：%1$s。模板规则默认关闭，启用前请核对触发器与证据条件。</string>
     <string name="cis_automation_editor_preserved_notice">已保留 %1$d 项高级条件与 %2$d 项高级动作；当前表单未展开的高级配置在保存时不会静默丢弃。</string>
     <string name="cis_automation_editor_name_label">规则名称</string>
+    <string name="cis_automation_need_travel_time">尚未填写跨校单程用时。请在条件中填写分钟数。</string>
+    <string name="cis_automation_need_weather_consent">尚未同意天气服务条款，不会查询天气。</string>
+    <string name="cis_automation_editor_recent_runs">最近的运行记录</string>
+    <string name="cis_automation_recent_run">%1$s · %2$s</string>
+    <string name="cis_automation_quiet_title">通知免打扰</string>
+    <string name="cis_automation_quiet_hint">按 %1$s 的当地时间设置。免打扰期间跳过通知，结束后不补发。</string>
+    <string name="cis_automation_quiet_start">开始时间（如 22:00）</string>
+    <string name="cis_automation_quiet_end">结束时间（如 06:00）</string>
     <string name="cis_automation_editor_enable_title">启用规则</string>
     <string name="cis_automation_editor_enable_subtitle">关闭时仅保存本地配置，不会触发后台调度</string>
 
@@ -128,7 +136,7 @@
     <string name="cis_automation_editor_connector_to_action">条件全部通过后执行动作</string>
     <string name="cis_automation_editor_step_action_badge">步骤 3 · 本地动作</string>
     <string name="cis_automation_editor_step_action_title">执行哪些动作</string>
-    <string name="cis_automation_editor_step_action_subtitle">动作全部在本地完成，不调用 BYOK AI，不执行校方外部写操作</string>
+    <string name="cis_automation_editor_step_action_subtitle">动作在本机执行，不调用 AI，也不会修改学校系统中的数据。</string>
     <string name="cis_automation_editor_active_actions">已选 %1$d 项</string>
 
     <!-- 触发器表单项 -->
@@ -157,9 +165,10 @@
     <string name="cis_automation_cond_commute_title">跨校区通勤时长</string>
     <string name="cis_automation_cond_commute_sub">路线证据缺失时按未知跳过，不猜测通勤时间</string>
     <string name="cis_automation_field_commute_from">起点校区 ID（可留空）</string>
+    <string name="cis_automation_field_travel_minutes">跨校单程需要几分钟</string>
     <string name="cis_automation_field_commute_min">通勤下限（分钟）</string>
     <string name="cis_automation_field_commute_max">通勤上限（分钟）</string>
-    <string name="cis_automation_commute_hint">跨校区路线证据不足时按未知处理且不触发；设置非零下限可表达“确需跨校区通勤”。</string>
+    <string name="cis_automation_commute_hint">填写单程分钟数。起点留空时使用档案或已选校区。课前提醒从该课教学楼确定终点，试运行取未来 36 小时内的下一节课。同校、缺少楼号或未填时长时不提醒。</string>
     <string name="cis_automation_cond_freshness_title">数据新鲜度门槛</string>
     <string name="cis_automation_cond_freshness_sub">课表缓存超过上限小时数即视为陈旧并阻止触发</string>
     <string name="cis_automation_field_freshness_hours">课表允许最大陈旧时长（小时）</string>
@@ -192,11 +201,11 @@
     <string name="cis_automation_field_event_start">多少分钟后开始</string>
     <string name="cis_automation_field_event_duration">日程时长（分钟）</string>
     <string name="cis_automation_act_refresh_title">刷新首页卡片与小组件</string>
-    <string name="cis_automation_act_refresh_sub">静默刷新本地今日概览与桌面小组件</string>
+    <string name="cis_automation_act_refresh_sub">勾选后会按现有同步设置检查教务和水电数据，并刷新小组件</string>
 
     <!-- UCR-001 试运行结构化结果面板 -->
     <string name="cis_automation_dry_run_title">试运行结构化结果</string>
-    <string name="cis_automation_dry_run_disclaimer">本次为本地只读模拟推演，未发送真实通知、未写入待办日程，也未调用 BYOK AI。</string>
+    <string name="cis_automation_dry_run_disclaimer">这是本机试运行。没有发送通知、添加待办或日程，也没有调用 AI。</string>
     <string name="cis_automation_dry_run_time">评估时间 %1$s · 耗时 %2$d ms</string>
     <string name="cis_automation_dry_run_eval_header">条件评估（%1$d/%2$d 项通过）</string>
     <string name="cis_automation_dry_run_eval_header_skipped">条件评估（未执行）</string>

@@ -24,10 +24,13 @@ import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.timeline.EventStatus
+import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.feature.map.preview.DayReplayPreviewFixtures
 import cn.edu.haut.campus.feature.map.preview.IndoorNavigationPreviewFixtures
 import cn.edu.haut.campus.feature.map.preview.IndoorNavigationStageNPreviewHarness
 import cn.edu.haut.campus.feature.map.preview.PilotIndoorSectionStageNPreviewHarness
+import cn.edu.haut.campus.feature.map.replay.DayReplayStopInput
 import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
 import cn.edu.haut.campus.feature.map.tiles.CampusTileCache
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -71,6 +74,27 @@ class MapIndoorReplaySemanticsTest {
         fun restoreTileLoading() {
             CampusTileCache.tileLoadingEnabled = true
         }
+    }
+
+    @Test
+    fun reminderOnlyDayShowsOpportunityAndTimeWithoutAnEmptyDayMessage() {
+        val empty = DayReplayPreviewFixtures.emptyDay
+        val reminder = DayReplayStopInput(
+            eventId = "guide:sample", kind = TimelineKind.OPPORTUNITY_MILESTONE, title = "合成项目个人提醒",
+            startMinute = 570, endMinute = null, rawRoom = null, buildingIdHint = null, status = EventStatus.SCHEDULED
+        )
+        val plan = requireNotNull(empty.primaryPlan).copy(reminders = listOf(reminder))
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true, fontScale = 2f) {
+                DayReplayScreen(state = empty.copy(primaryPlan = plan), onAction = {}, onClose = {})
+            }
+        }
+        composeRule.onAllNodesWithText("这一天暂无可回放事件").assertCountEquals(0)
+        composeRule.onAllNodesWithText("这一天只有时间提醒，没有通勤路线").assertCountEquals(1)
+        composeRule.onAllNodesWithText("仅提醒，不计入通勤").assertCountEquals(1)
+        val rows = composeRule.onAllNodesWithText("09:30 · 机会 · 合成项目个人提醒")
+        rows.assertCountEquals(1)
+        rows[0].performScrollTo().assertIsDisplayed()
     }
 
     @Test

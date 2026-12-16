@@ -578,6 +578,7 @@ private fun InboxDetailContent(
     detail.openOriginal?.let { originalBlob ->
         InboxOriginalDialog(
             original = originalBlob,
+            evidence = detail.selectedSourceLine(segments, activeSelectedSegmentNumber),
             canRead = canReadOriginal,
             onClose = { onAction(InboxUiAction.CloseOriginal) }
         )
@@ -674,10 +675,28 @@ private fun InboxDetailContent(
                 onOpenOriginal = { blobId -> onAction(InboxUiAction.OpenOriginal(blobId)) }
             )
 
-            InboxReferenceDateCard(
-                detail = detail,
-                onAction = onAction
-            )
+            if (detail.canRetryOriginal && detail.proposals.isEmpty()) {
+                CampusOutlinedButton(
+                    label = stringResource(
+                        if (detail.retryingOriginal) R.string.cis_inbox_retrying_original
+                        else R.string.cis_inbox_retry_original
+                    ),
+                    enabled = detail.aiProgress == null && !detail.retryingOriginal && !detail.reparseInFlight,
+                    onClick = { onAction(InboxUiAction.RetryOriginal) },
+                    modifier = Modifier.fillMaxWidth().testTag("inbox_retry_original")
+                )
+            }
+
+            if (detail.extractedText.isNotBlank()) {
+                InboxReferenceDateCard(
+                    detail = detail,
+                    onAction = onAction
+                )
+            }
+
+            if (detail.offerAi && detail.proposals.none { it.statusName == "APPLIED" }) {
+                InboxAiReview(detail, onAction)
+            }
 
             XPeachSectionHeader(
                 title = stringResource(R.string.cis_inbox_proposals_section_title),
@@ -688,7 +707,10 @@ private fun InboxDetailContent(
                 CampusStateView(
                     state = CampusViewState.Empty(
                         title = stringResource(R.string.cis_inbox_proposals_empty_title),
-                        description = stringResource(R.string.cis_inbox_proposals_empty_desc)
+                        description = stringResource(
+                            if (detail.extractedText.isBlank()) R.string.cis_inbox_retry_desc
+                            else R.string.cis_inbox_proposals_empty_desc
+                        )
                     ),
                     compact = true,
                     modifier = Modifier.testTag("inbox_proposals_empty_view")

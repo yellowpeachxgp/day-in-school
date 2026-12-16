@@ -123,7 +123,8 @@ data class CampusCommunityBulletin(
     val title: String = "合作社团与学科竞赛",
     val content: String = "收录校内合作社团招新群与常见学科竞赛信息，可按专业筛选赛事并查看官网。",
     val tag: String = "社团与竞赛",
-    val actionUrl: String = ""
+    val actionUrl: String = "",
+    val availability: CampusContentAvailability = CampusContentAvailability()
 )
 
 /**
@@ -139,7 +140,8 @@ data class PresetQqChannelItem(
     val channelNumberHint: String = "点击加入",
     val enabled: Boolean = true,
     val pinned: Boolean = false,
-    val sortOrder: Int = 100
+    val sortOrder: Int = 100,
+    val availability: CampusContentAvailability = CampusContentAvailability()
 )
 
 /**
@@ -160,7 +162,8 @@ data class CampusClubItem(
     val highlights: List<String> = emptyList(),
     val enabled: Boolean = true,
     val pinned: Boolean = false,
-    val sortOrder: Int = 100
+    val sortOrder: Int = 100,
+    val availability: CampusContentAvailability = CampusContentAvailability()
 )
 
 /**
@@ -190,7 +193,8 @@ data class CampusCompetitionItem(
     val partnerClubQq: String = "",
     val enabled: Boolean = true,
     val pinned: Boolean = false,
-    val sortOrder: Int = 100
+    val sortOrder: Int = 100,
+    val availability: CampusContentAvailability = CampusContentAvailability()
 ) {
     fun matchesMajorTrack(track: CampusMajorTrack?): Boolean {
         if (track == null || track == CampusMajorTrack.ALL_MAJORS) return true

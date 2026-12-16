@@ -35,6 +35,8 @@ dependencies {
     api(project(":core:database"))
     api(project(":core:vault"))
     api(project(":core:textextract"))
+    implementation(project(":core:inbox-ai"))
+    implementation(project(":core:ai-android"))
     implementation(project(":core:timeline"))
     implementation(project(":core:reminder"))
     implementation(libs.androidx.core.ktx)

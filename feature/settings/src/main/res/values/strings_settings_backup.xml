@@ -2,8 +2,8 @@
 <resources>
     <!-- 备份中心主卡片 -->
     <string name="settings_backup_title">备份与恢复</string>
-    <string name="settings_backup_subtitle">dis-backup/v1 · 端侧口令派生加密</string>
-    <string name="settings_backup_badge_encrypted">端侧加密</string>
+    <string name="settings_backup_subtitle">用备份口令在本机加密 · dis-backup/v1</string>
+    <string name="settings_backup_badge_encrypted">本机加密</string>
     <string name="settings_backup_security_boundary">本地备份不含 AI Key 与敏感凭据，恢复前可预览摘要。</string>
     <string name="settings_backup_action_export">导出备份</string>
     <string name="settings_backup_action_restore">恢复备份</string>
@@ -25,11 +25,11 @@
     <string name="settings_backup_matrix_permission_desc">授予系统文档选择器访问权限后方可读写备份文件</string>
     <string name="settings_backup_matrix_permission_summary">仅读写你主动选择的单个备份文件</string>
     <string name="settings_backup_matrix_login_title">需要先确认当前身份</string>
-    <string name="settings_backup_matrix_login_desc">备份与恢复按学校账号与 Profile 隔离执行</string>
+    <string name="settings_backup_matrix_login_desc">备份和恢复按学校账号与档案分开进行，请先确认当前档案。</string>
     <string name="settings_backup_matrix_offline_title">离线状态下仍可本地备份</string>
     <string name="settings_backup_matrix_offline_desc">本地加密导出与恢复不依赖网络连接</string>
     <string name="settings_backup_matrix_unsupported_title">当前环境不支持备份服务</string>
-    <string name="settings_backup_matrix_unsupported_desc">当前账号 Vault 备份服务尚未就绪</string>
+    <string name="settings_backup_matrix_unsupported_desc">当前档案暂时无法备份或恢复数据。</string>
 
     <!-- 向导步骤条 -->
     <string name="settings_backup_step_indicator_cd">第 %1$d 步，共 %2$d 步：%3$s</string>
@@ -57,7 +57,7 @@
 
     <!-- 恢复向导 -->
     <string name="settings_backup_restore_dialog_title">恢复备份</string>
-    <string name="settings_backup_restore_intro">先检查备份并预览摘要，再选择合并或替换。恢复在单个事务中完成，失败不会部分写入。</string>
+    <string name="settings_backup_restore_intro">先检查备份，再选择合并或替换。数据统一提交，搜索、提醒和桌面会在提交后刷新。</string>
     <string name="settings_backup_restore_choose_file">选择备份文件</string>
     <string name="settings_backup_restore_rechoose_file">重新选择文件</string>
     <string name="settings_backup_restore_file_label">文件：%1$s</string>
@@ -66,16 +66,55 @@
     <string name="settings_backup_restore_inspect">检查备份</string>
     <string name="settings_backup_restore_inspecting">检查中…</string>
     <string name="settings_backup_restore_running_title">正在执行备份校验或恢复…</string>
-    <string name="settings_backup_restore_running_desc">单事务执行，异常时自动回滚不会发生部分写入</string>
+    <string name="settings_backup_restore_running_desc">请等待文件校验和数据提交结果</string>
+    <string name="settings_backup_refresh_search">搜索索引</string>
+    <string name="settings_backup_refresh_reminders">日程提醒</string>
+    <string name="settings_backup_refresh_booking">预约提醒</string>
+    <string name="settings_backup_refresh_widgets">桌面组件</string>
+    <string name="settings_backup_refresh_running">正在刷新%1$s。</string>
+    <string name="settings_backup_refresh_uncertain">上次恢复的提交结果未确认，请核对本机数据。这里只刷新现有数据，不重新导入或执行预约。</string>
+    <string name="settings_backup_refresh_retry_pending">%1$s尚未刷新完成，可单独重试。</string>
+    <string name="settings_backup_refresh_pending">数据已提交，%1$s尚未刷新完成。可以单独重试，无需再次导入。</string>
+    <string name="settings_backup_refresh_retry">只重试未完成的刷新</string>
+    <string name="settings_backup_refresh_done">搜索和提醒已刷新，已请求更新桌面组件。</string>
+    <string name="settings_backup_refresh_storage_error">无法读写刷新进度，重启后请检查搜索、提醒与桌面组件。</string>
     <string name="settings_backup_restore_preview_heading">恢复前摘要预览</string>
-    <string name="settings_backup_restore_preview_meta">格式 v%1$d · schema v%2$d · %3$d 条目</string>
-    <string name="settings_backup_restore_preview_counts">新增 %1$d · 未变化 %2$d · REPLACE 移除 %3$d · 冲突 %4$d</string>
+    <string name="settings_backup_restore_preview_meta">文件格式 v%1$d · 数据结构 v%2$d · 共 %3$d 项</string>
+    <string name="settings_backup_restore_preview_counts">新增 %1$d · 更新 %2$d · 未变化 %3$d · 保留 %4$d · 移除 %5$d · 待选择 %6$d · 仅重置本机字段 %7$d</string>
+    <string name="settings_backup_restore_resets">以下本机字段未导出，写入时会清空或重新生成，即使备份字段相同也会重置。涉及%1$s。</string>
+    <string name="settings_backup_restore_row_reset">仅重置本机字段</string>
+    <string name="settings_backup_restore_row_reset_detail">将重置%1$s</string>
+    <string name="settings_backup_field_occurrence">单次调课变更标识</string>
+    <string name="settings_backup_field_diagnostic">预约诊断信息</string>
+    <string name="settings_backup_field_sources">快递来源</string>
+    <string name="settings_backup_field_provenance">快递字段来源</string>
+    <string name="settings_backup_field_checkpoints">快递轨迹</string>
+    <string name="settings_backup_field_event">日程来源</string>
+    <string name="settings_backup_field_generated">本机生成字段</string>
+    <string name="settings_backup_restore_remove_warning">替换将移除 %1$d 条本机独有记录，其中附件 %2$d 个，共 %3$d 字节。同键冲突将使用备份内容。</string>
+    <string name="settings_backup_restore_details">逐行预览（%1$d–%2$d，共 %3$d 条）</string>
+    <string name="settings_backup_restore_previous">上一页</string>
+    <string name="settings_backup_restore_next">下一页</string>
+    <string name="settings_backup_restore_row">%1$s · %2$s · %3$s</string>
+    <string name="settings_backup_restore_row_conflict">内容不同，摘要前缀为本机 %1$s、备份 %2$s</string>
+    <string name="settings_backup_restore_row_insert">新增</string>
+    <string name="settings_backup_restore_row_update">使用备份更新</string>
+    <string name="settings_backup_restore_row_keep">保留本机</string>
+    <string name="settings_backup_restore_row_pending">待选择</string>
+    <string name="settings_backup_restore_row_remove">移除</string>
+    <string name="settings_backup_restore_row_same">未变化</string>
+    <string name="settings_backup_restore_local_attachment">本机附件 %1$d 字节</string>
+    <string name="settings_backup_restore_incoming_attachment">备份附件 %1$d 字节</string>
+    <string name="settings_backup_restore_confirm_title">确认本次恢复</string>
+    <string name="settings_backup_restore_confirm_check">将再次核对备份文件、当前档案与本机数据。有变化时会停止恢复，请重新检查。</string>
+    <string name="settings_backup_restore_confirm_run">确认恢复</string>
+    <string name="settings_backup_restore_confirm_cancel">返回修改</string>
     <string name="settings_backup_restore_table_chip">%1$s：%2$d 条</string>
     <string name="settings_backup_restore_mode_heading">选择恢复方式</string>
-    <string name="settings_backup_restore_mode_merge_title">合并（MERGE）</string>
-    <string name="settings_backup_restore_mode_merge_desc">不删除本机多出的数据；冲突逐条选择</string>
-    <string name="settings_backup_restore_mode_replace_title">替换（REPLACE）</string>
-    <string name="settings_backup_restore_mode_replace_desc">所选分类恢复为备份内容；仅在预览确认后执行</string>
+    <string name="settings_backup_restore_mode_merge_title">合并</string>
+    <string name="settings_backup_restore_mode_merge_desc">本机独有记录会保留，同键冲突可逐条选择</string>
+    <string name="settings_backup_restore_mode_replace_title">替换</string>
+    <string name="settings_backup_restore_mode_replace_desc">选定分类以备份为准，本机独有记录和附件将移除</string>
     <string name="settings_backup_restore_conflicts_heading">冲突行（逐条选择）</string>
     <string name="settings_backup_restore_keep_local">保留本机</string>
     <string name="settings_backup_restore_keep_local_selected">✓ 保留本机</string>
@@ -83,8 +122,7 @@
     <string name="settings_backup_restore_use_backup_selected">✓ 使用备份</string>
     <string name="settings_backup_restore_batch_keep_local">全部保留本机</string>
     <string name="settings_backup_restore_batch_use_backup">全部使用备份</string>
-    <string name="settings_backup_restore_conflicts_overflow">仅展开前 20 条；其余 %1$d 条可用上方批量选择</string>
-    <string name="settings_backup_restore_conflicts_unresolved">MERGE 需要完成全部冲突选择</string>
+    <string name="settings_backup_restore_conflicts_unresolved">请先为所有冲突选择处理方式</string>
     <string name="settings_backup_restore_run">开始恢复</string>
     <string name="settings_backup_restore_running_button">恢复中…</string>
     <string name="settings_backup_restore_toggle_source">更改备份文件或口令</string>
@@ -92,14 +130,14 @@
 
     <!-- 跨设备端到端同步面板 -->
     <string name="settings_backup_sync_title">跨设备端到端同步</string>
-    <string name="settings_backup_sync_subtitle">云端仅存密文 · 独立于静态快照备份</string>
+    <string name="settings_backup_sync_subtitle">同步内容在本机加密，云端仍可看到部分同步信息。同步与文件备份相互独立。</string>
     <string name="settings_backup_sync_status_unavailable">同步服务不可用</string>
     <string name="settings_backup_sync_status_enabled">已启用</string>
     <string name="settings_backup_sync_status_device_segment"> · 设备 %1$s</string>
     <string name="settings_backup_sync_status_space_segment"> · 同步空间 %1$s</string>
-    <string name="settings_backup_sync_status_disabled">未启用；需要 XPeach Cloud 登录和显式 E2EE_CLOUD_SYNC 同意</string>
+    <string name="settings_backup_sync_status_disabled">尚未开启。请登录 XPeach Cloud，阅读说明并同意端到端加密同步。</string>
     <string name="settings_backup_sync_last_run">最近运行：%1$s</string>
-    <string name="settings_backup_sync_pending_writes">待确认写入 %1$d 个；网络恢复后会按原幂等键重试</string>
+    <string name="settings_backup_sync_pending_writes">还有 %1$d 项同步结果待确认。</string>
     <string name="settings_backup_sync_open_consent">开启同步</string>
     <string name="settings_backup_sync_run_now">立即同步</string>
     <string name="settings_backup_sync_running_button">同步中…</string>
@@ -117,11 +155,11 @@
     <string name="settings_backup_sync_matrix_error_title">同步操作失败</string>
     <string name="settings_backup_sync_matrix_error_desc">跨设备同步暂未完成，可稍后重试；本机数据未受影响</string>
     <string name="settings_backup_sync_matrix_permission_title">需要重新确认同步同意</string>
-    <string name="settings_backup_sync_matrix_permission_desc">需要明确同意 E2EE_CLOUD_SYNC 协议后方可继续同步</string>
+    <string name="settings_backup_sync_matrix_permission_desc">请先阅读并同意端到端加密同步协议（E2EE_CLOUD_SYNC），再继续同步。</string>
     <string name="settings_backup_sync_matrix_login_title">需要先登录 XPeach Cloud</string>
     <string name="settings_backup_sync_matrix_login_desc">登录后仅同步经本机密钥加密的密文记录</string>
     <string name="settings_backup_sync_matrix_offline_title">当前离线</string>
-    <string name="settings_backup_sync_matrix_offline_desc">跨设备同步会在网络恢复后按幂等键自动重试</string>
+    <string name="settings_backup_sync_matrix_offline_desc">暂时无法连接同步服务。请检查网络，恢复连接后再试。</string>
     <string name="settings_backup_sync_unsupported_title">当前云端暂未启用端到端同步</string>
     <string name="settings_backup_sync_unsupported_desc">当前连接的云端环境未开放跨设备端到端同步；本地加密备份导出与恢复仍可正常使用。</string>
 
@@ -147,7 +185,7 @@
     <!-- E2EE 同意弹窗 -->
     <string name="settings_backup_consent_title">开启端到端跨设备同步</string>
     <string name="settings_backup_consent_key_warning">恢复密钥只由你手动保管；换机时必须粘贴同一密钥。它不是备份口令，也不会上传到云端。</string>
-    <string name="settings_backup_consent_ack_text">我理解上述云端元数据、配额与撤回生命周期，并明确同意 E2EE_CLOUD_SYNC</string>
+    <string name="settings_backup_consent_ack_text">我已了解云端可见的信息、配额和撤回同意的影响，同意开启端到端加密同步（E2EE_CLOUD_SYNC）。</string>
     <string name="settings_backup_consent_device_label">设备备注（可选，不填硬件序列号）</string>
     <string name="settings_backup_consent_recovery_warning">立即抄写恢复密钥；关闭后本界面不再显示。</string>
     <string name="settings_backup_consent_create_space">创建新同步空间并启用</string>

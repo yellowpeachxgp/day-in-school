@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +34,7 @@ import cn.edu.haut.campus.feature.dorm.DormSnapshot
 import cn.edu.haut.campus.feature.dorm.R
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
+import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,14 +70,6 @@ internal fun DutyTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (Dor
             )
         }
         Spacer(Modifier.height(SpacingTokens.Md))
-        OutlinedTextField(
-            value = state.dutyRotaDraft.leaveReason,
-            onValueChange = { onAction(DormUiAction.UpdateDutyRotaDraft(state.dutyRotaDraft.copy(leaveReason = it.take(240)))) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.cis_dorm_duty_leave_reason_label)) },
-            minLines = 2,
-        )
-        Spacer(Modifier.height(SpacingTokens.Md))
         CampusPrimaryButton(
             label = stringResource(R.string.cis_dorm_duty_create_action),
             onClick = { onAction(DormUiAction.CreateDutyRota) },
@@ -90,7 +84,9 @@ internal fun DutyTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (Dor
                 subtitle = stringResource(R.string.cis_dorm_duty_tasks_subtitle),
             )
             val tasks = snapshot?.dutyTasks.orEmpty()
-            if (tasks.isEmpty()) {
+            if (cn.edu.haut.campus.feature.dorm.DormPart.TASKS in snapshot?.failedParts.orEmpty()) {
+                Text("值日任务未能完整加载，请重试。")
+            } else if (tasks.isEmpty()) {
                 Text(
                     text = stringResource(R.string.cis_dorm_duty_tasks_empty),
                     style = MaterialTheme.typography.bodySmall,
@@ -100,16 +96,20 @@ internal fun DutyTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (Dor
             val currentMember = snapshot?.members?.firstOrNull { it.cloudUserId == state.currentCloudUserId && it.isActive }
             val swaps = snapshot?.dutySwaps.orEmpty()
             tasks.forEach { task ->
-                DutyTaskRow(
-                    task = task,
-                    members = snapshot?.members.orEmpty(),
-                    currentMember = currentMember,
-                    hasOpenSwap = swaps.any { it.dutyTaskId == task.taskId && it.status == "PENDING" },
-                    hasAcceptedSwap = swaps.any { it.dutyTaskId == task.taskId && it.status == "ACCEPTED" },
-                    leaveReason = state.dutyRotaDraft.leaveReason,
-                    actionInFlight = state.actionInFlight,
-                    onAction = onAction,
-                )
+                val leaveKey = snapshot?.selectedGroupId?.let { DutyLeaveKey(it, task.taskId) }
+                key(leaveKey) {
+                    DutyTaskRow(
+                        task = task,
+                        members = snapshot?.members.orEmpty(),
+                        currentMember = currentMember,
+                        hasOpenSwap = swaps.any { it.dutyTaskId == task.taskId && it.status == "PENDING" },
+                        hasAcceptedSwap = swaps.any { it.dutyTaskId == task.taskId && it.status == "ACCEPTED" },
+                        leaveKey = leaveKey,
+                        leaveReason = leaveKey?.let { state.leaveReasons[it] }.orEmpty(),
+                        actionInFlight = state.actionInFlight,
+                        onAction = onAction,
+                    )
+                }
             }
         }
     }
@@ -139,6 +139,7 @@ private fun DutyTaskRow(
     currentMember: DormMember?,
     hasOpenSwap: Boolean,
     hasAcceptedSwap: Boolean,
+    leaveKey: DutyLeaveKey?,
     leaveReason: String,
     actionInFlight: Boolean,
     onAction: (DormUiAction) -> Unit,
@@ -173,23 +174,33 @@ private fun DutyTaskRow(
                 )
             }
             Text("负责人：" + memberLabel(members, task.assignedMemberId), style = MaterialTheme.typography.labelSmall)
-            task.completionNote?.let { Text("完成说明：" + it, style = MaterialTheme.typography.labelSmall) }
-            task.confirmationNote?.let { Text("确认说明：" + it, style = MaterialTheme.typography.labelSmall) }
-            task.skipReason?.let { Text("请假/跳过原因：" + it, style = MaterialTheme.typography.labelSmall) }
+            HistoryNote(task.taskId, "完成说明", task.completionNote, legacyTemplate = "骨架 UI 确认完成")
+            HistoryNote(task.taskId, "确认说明", task.confirmationNote, legacyTemplate = "骨架 UI 复核确认")
+            HistoryNote(task.taskId, "请假原因", task.skipReason, legacyTemplate = "请假且暂无 accepted 代值")
+            val canManage = currentMember != null && currentMember.role in setOf("OWNER", "ADMIN")
+            val canRequestLeave = canManage && !hasAcceptedSwap && task.status == DormDutyTaskStatus.PENDING
+            if (canRequestLeave && leaveKey != null) {
+                OutlinedTextField(
+                    value = leaveReason,
+                    onValueChange = { onAction(DormUiAction.UpdateLeaveReason(leaveKey, it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.cis_dorm_duty_leave_reason_label)) },
+                    minLines = 2,
+                )
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
             ) {
                 if (task.status == DormDutyTaskStatus.PENDING) {
                     val isAssignee = currentMember?.memberId == task.assignedMemberId
-                    val canManage = (currentMember?.role ?: "") in setOf("OWNER", "ADMIN")
-                    val target = members.firstOrNull { it.isActive && it.memberId != task.assignedMemberId }
+                    val targets = members.filter { it.isActive && it.memberId != task.assignedMemberId }
                     CampusOutlinedButton(
                         label = if (isAssignee) "完成" else "仅负责人完成",
                         enabled = !actionInFlight && isAssignee,
                         onClick = { onAction(DormUiAction.CompleteDutyTask(task.taskId)) },
                     )
-                    if (target != null) {
+                    for (target in if (hasOpenSwap || hasAcceptedSwap) targets.take(1) else targets) {
                         val canRequest = isAssignee || canManage
                         CampusTextButton(
                             label = if (hasOpenSwap || hasAcceptedSwap) "已有换班" else "请" + target.displayLabel + "代值",
@@ -197,11 +208,13 @@ private fun DutyTaskRow(
                             onClick = { onAction(DormUiAction.RequestDutySwap(task.taskId, target.memberId)) },
                         )
                     }
-                    CampusTextButton(
-                        label = "请假",
-                        enabled = !actionInFlight && canManage && !hasAcceptedSwap,
-                        onClick = { onAction(DormUiAction.SkipDutyTask(task.taskId, leaveReason)) },
-                    )
+                    if (canRequestLeave && leaveKey != null) {
+                        CampusTextButton(
+                            label = "请假",
+                            enabled = !actionInFlight && leaveReason.isNotBlank(),
+                            onClick = { onAction(DormUiAction.SkipDutyTask(leaveKey)) },
+                        )
+                    }
                 } else if (task.status == DormDutyTaskStatus.COMPLETED) {
                     val canConfirm = currentMember != null && currentMember.memberId != task.assignedMemberId
                     CampusOutlinedButton(
@@ -235,9 +248,13 @@ private fun DutySwapRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            swap.reason?.let {
-                Text("原因：" + it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            HistoryNote(
+                swap.swapId,
+                "原因",
+                swap.reason,
+                legacyTemplate = if (swap.type == "COVER") "骨架 UI 发起单次代值请求" else null,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
@@ -385,13 +402,14 @@ private fun RepairRow(
                 style = MaterialTheme.typography.labelSmall,
             )
             Text(text = repair.description, style = MaterialTheme.typography.bodySmall)
+            Text("报修时间 " + repair.createdAt + "　最近更新 " + repair.updatedAt, style = MaterialTheme.typography.labelSmall)
             Text(
                 text = "报告人 " + memberLabel(members, repair.reporterMemberId) +
                     (repair.assignedMemberId?.let { " · 协调人 " + memberLabel(members, it) } ?: ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            repair.resolutionNote?.let { Text("处理备注：" + it, style = MaterialTheme.typography.labelSmall) }
+            HistoryNote(repair.repairId, "处理备注", repair.resolutionNote, legacyTemplate = "骨架 UI 状态流转")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),

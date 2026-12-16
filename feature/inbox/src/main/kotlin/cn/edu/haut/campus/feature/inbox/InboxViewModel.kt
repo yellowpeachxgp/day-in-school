@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
+import cn.edu.haut.campus.core.inbox.ProposalGeneration
+import cn.edu.haut.campus.core.inbox.android.InboxAiPreparation
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
 import cn.edu.haut.campus.core.inbox.android.InboxIngestService
@@ -12,6 +14,8 @@ import cn.edu.haut.campus.core.inbox.android.InboxProposalView
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.inbox.android.RoomInboxStore
 import cn.edu.haut.campus.core.vault.StoredBlob
+import cn.edu.haut.campus.feature.inbox.state.InboxAiPreviewUi
+import cn.edu.haut.campus.feature.inbox.state.InboxAiProgress
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
@@ -58,6 +62,8 @@ class InboxViewModel(
     private var detailJob: Job? = null
     private var proposalsJob: Job? = null
     private var originalJob: Job? = null
+    private var aiJob: Job? = null
+    private var review: InboxAiPreparation.Ready? = null
     private val edits = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     private val dateTimeLabel = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
@@ -83,6 +89,7 @@ class InboxViewModel(
     private fun revokeAccess(nextState: InboxUiState = unavailableState) {
         val previous = access
         access = null
+        clearAi()
         previous?.scope?.cancel()
         itemsJob = null
         detailJob = null
@@ -191,6 +198,11 @@ class InboxViewModel(
             is InboxUiAction.SelectTab -> mutableState.update { it.copy(tab = action.tab) }
             is InboxUiAction.OpenItem -> openItem(grant, action.itemId)
             is InboxUiAction.OpenOriginal -> openOriginal(grant, action.blobId)
+            InboxUiAction.PreviewAi -> previewAi(grant)
+            is InboxUiAction.SendAi -> sendAi(grant, action.preview)
+            is InboxUiAction.CancelAi -> cancelAi(action.preview)
+            is InboxUiAction.WithdrawAi -> withdrawAi(grant, action.proposalId)
+            InboxUiAction.RetryOriginal -> retryOriginal(grant)
             InboxUiAction.CloseOriginal -> closeOriginal()
             is InboxUiAction.UpdateReferenceDateEdit -> updateReferenceDateEdit(action.text)
             InboxUiAction.ReparseWithReferenceDate -> reparse(grant)
@@ -206,6 +218,7 @@ class InboxViewModel(
     }
 
     private fun backToList() {
+        clearAi()
         originalJob?.cancel()
         detailJob?.cancel()
         proposalsJob?.cancel()
@@ -214,6 +227,7 @@ class InboxViewModel(
 
     private fun openItem(grant: Access, itemId: String) {
         if (mutableState.value.items.none { it.id == itemId }) return
+        clearAi()
         originalJob?.cancel()
         detailJob?.cancel()
         proposalsJob?.cancel()
@@ -238,8 +252,9 @@ class InboxViewModel(
                 publish(grant) { it.copy(detail = null, message = "条目不存在或已被清理") }
                 return@launch
             }
-            val extracted = runtime.extractedTextForItem(itemId, grant.generation) ?: ""
-            val originals = runtime.originalsForItem(itemId, grant.generation).map {
+            val extracted = runtime.extractionForItem(itemId, grant.generation)
+            val refs = runtime.originalsForItem(itemId, grant.generation)
+            val originals = refs.map {
                 InboxOriginalUiModel(it.blobId, mimeLabel(it.mimeType))
             }
             val issueKinds = parseIssueKinds(item.parserError)
@@ -247,7 +262,13 @@ class InboxViewModel(
                 state.detail?.takeIf { it.itemId == itemId }?.let { detail ->
                     state.copy(
                         detail = detail.copy(
-                            extractedText = extracted,
+                            extractedText = extracted?.plainText.orEmpty(),
+                            sourceLines = extracted?.lines.orEmpty(),
+                            offerAi = !extracted?.plainText.isNullOrBlank() &&
+                                (item.status == "PENDING" || item.status == "PARSE_FAILED"),
+                            canRetryOriginal = item.status == "PARSE_FAILED" && refs.any {
+                                it.mimeType == "application/pdf" || it.mimeType.startsWith("image/")
+                            },
                             originals = originals,
                             referenceDateIso = item.referenceDateIso,
                             referenceDateEdit = item.referenceDateIso ?: "",
@@ -258,6 +279,127 @@ class InboxViewModel(
                 } ?: state
             }
             if (published) observeProposals(grant, itemId)
+        }
+    }
+
+    private fun clearAi() {
+        aiJob?.cancel()
+        aiJob = null
+        review?.discard()
+        review = null
+    }
+
+    private fun cancelAi(preview: InboxAiPreviewUi) {
+        if (mutableState.value.detail?.aiPreview !== preview) return
+        clearAi()
+        mutableState.update { it.copy(detail = it.detail?.copy(aiPreview = null, aiFeedback = "已取消，未发送通知")) }
+    }
+
+    private fun previewAi(grant: Access) {
+        val detail = mutableState.value.detail?.takeIf { it.canPreviewAi } ?: return
+        if (detail.referenceDateEdit.trim() != detail.referenceDateIso.orEmpty()) {
+            mutableState.update { it.copy(detail = detail.copy(aiFeedback = "日期已修改，请先按新日期重新解析")) }
+            return
+        }
+        clearAi()
+        mutableState.update { it.copy(detail = detail.copy(aiProgress = InboxAiProgress.PREPARING, aiFeedback = null)) }
+        aiJob = grant.scope.launch {
+            val result = try {
+                runtime.noticeAi.preview(detail.itemId, grant.generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                InboxAiPreparation.Unavailable("无法生成 AI 预览，请检查服务设置。仍可手动核对本机候选。")
+            }
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(grant) || mutableState.value.detail?.itemId != detail.itemId) return@launch
+            val ready = result as? InboxAiPreparation.Ready
+            val preview = ready?.let { InboxAiPreviewUi(it.host, it.model, it.messages) }
+            review = ready
+            publish(grant) { state ->
+                val current = state.detail?.takeIf { it.itemId == detail.itemId } ?: return@publish state
+                state.copy(
+                    detail = current.copy(
+                        aiPreview = preview,
+                        aiProgress = null,
+                        aiFeedback = (result as? InboxAiPreparation.Unavailable)?.explanation
+                    )
+                )
+            }
+        }
+    }
+
+    private fun sendAi(grant: Access, preview: InboxAiPreviewUi) {
+        val detail = mutableState.value.detail?.takeIf { it.aiPreview === preview } ?: return
+        val ready = review ?: return
+        review = null
+        mutableState.update {
+            it.copy(detail = detail.copy(aiPreview = null, aiProgress = InboxAiProgress.SENDING))
+        }
+        aiJob = grant.scope.launch {
+            val message = try {
+                runtime.noticeAi.sendConfirmed(ready)
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                "本次解析已中断，请核对服务设置后重新预览。"
+            } catch (_: Exception) {
+                "AI 解析未完成，请手动核对原文和本机候选。"
+            }
+            publish(grant) { state ->
+                val current = state.detail?.takeIf { it.itemId == detail.itemId } ?: return@publish state
+                state.copy(detail = current.copy(aiProgress = null, aiFeedback = message))
+            }
+        }
+    }
+
+    private fun withdrawAi(grant: Access, proposalId: String) {
+        val detail = mutableState.value.detail ?: return
+        val model = detail.proposals.singleOrNull { it.proposalId == proposalId } ?: return
+        if (!model.pending || !model.modelGenerated || model.applying) return
+        grant.scope.launch {
+            val removed = try {
+                runtime.noticeAi.withdraw(detail.itemId, proposalId, grant.generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            publish(grant) { state ->
+                val current = state.detail?.takeIf { it.itemId == detail.itemId } ?: return@publish state
+                state.copy(detail = current.copy(
+                    aiFeedback = if (removed) "已撤销 AI 候选" else "候选已变化，请重新核对"
+                ))
+            }
+        }
+    }
+
+    private fun retryOriginal(grant: Access) {
+        val detail = mutableState.value.detail ?: return
+        if (detail.aiProgress != null || !detail.canRetryOriginal || detail.retryingOriginal || detail.reparseInFlight ||
+            detail.proposals.isNotEmpty()
+        ) return
+        mutableState.update { it.copy(detail = detail.copy(retryingOriginal = true)) }
+        detailJob?.cancel()
+        detailJob = grant.scope.launch {
+            val result = try {
+                runtime.ingest.retryOriginal(detail.itemId, grant.generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                InboxIngestOutcome.Rejected("retry-failed")
+            }
+            val message = when (result) {
+                is InboxIngestOutcome.Created -> "已重新识别，请核对候选"
+                is InboxIngestOutcome.ParseFailed -> when (result.reasonKind) {
+                    "date-basis-missing" -> "已识别文字，请补充原消息日期"
+                    "extraction-empty" -> "未找到文字，请检查原件是否清晰"
+                    "extraction-failed" -> "识别失败，请检查原件或稍后重试"
+                    else -> "已识别文字，请核对原文和日期"
+                }
+                else -> "原件不可用或通知已变化，请重新核对"
+            }
+            val published = publish(grant) { it.copy(message = message) }
+            if (published && mutableState.value.detail?.itemId == detail.itemId) openItem(grant, detail.itemId)
         }
     }
 
@@ -322,8 +464,9 @@ class InboxViewModel(
         )
 
     private fun updateReferenceDateEdit(text: String) {
+        if (mutableState.value.detail?.aiProgress != null) return
         mutableState.update { state ->
-            state.detail?.let { state.copy(detail = it.copy(referenceDateEdit = text.take(10))) } ?: state
+            state.detail?.let { state.copy(detail = it.copy(referenceDateEdit = text.take(10), aiFeedback = null)) } ?: state
         }
     }
 
@@ -331,7 +474,7 @@ class InboxViewModel(
         val detail = mutableState.value.detail ?: return
         val raw = detail.referenceDateEdit.trim()
         val date = runCatching { LocalDate.parse(raw) }.getOrNull()
-        if (detail.reparseInFlight || detail.proposals.any { it.applying }) return
+        if (detail.aiProgress != null || detail.retryingOriginal || detail.reparseInFlight || detail.proposals.any { it.applying }) return
         if (date == null) {
             mutableState.update { it.copy(message = "参考日期格式应为 yyyy-MM-dd") }
             return
@@ -355,7 +498,7 @@ class InboxViewModel(
                 is InboxIngestOutcome.Rejected -> when (outcome.reasonKind) {
                     "item-final" -> "通知已经应用或忽略"
                     "session-changed" -> "身份已切换，本次重解析已取消"
-                    else -> "无法重新解析：" + outcome.reasonKind
+                    else -> "无法重新解析，请检查原文是否可读"
                 }
             }
             publish(grant) { state ->
@@ -460,7 +603,7 @@ class InboxViewModel(
     private fun parseIssueKinds(parserError: String?): List<String> {
         if (parserError.isNullOrBlank()) return emptyList()
         return runCatching {
-            InboxIngestService.decodeStringList(parserError.substringAfter(':', ""))
+            InboxIngestService.decodeStringList(parserError.substringAfter(':', parserError))
         }.getOrDefault(emptyList())
     }
 
@@ -534,7 +677,8 @@ internal suspend fun toInboxProposalUiModel(
         duplicateNotice = preview?.duplicateAppliedRefs?.isNotEmpty() == true,
         editValues = editValues,
         confirmation = confirmation,
-        sourceSpans = view.sourceSpans
+        sourceSpans = view.sourceSpans,
+        modelGenerated = view.action.generation == ProposalGeneration.MODEL_GENERATED
     )
 }
 

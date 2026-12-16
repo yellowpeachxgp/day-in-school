@@ -80,10 +80,10 @@ class FacilityRadarViewModelTest {
         assertTrue(contested.primaryContested)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("空闲") == true)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("拥挤") == true)
-        assertTrue(contested.statuses.single().divergenceLabel?.contains("云端快照计数") == true)
-        assertTrue(contested.statuses.single().divergenceLabel?.contains("非当前精确值") == true)
-        assertTrue(contested.statuses.single().reportCountLabel.contains("云端快照计数"))
-        assertTrue(contested.statuses.single().reportCountLabel.contains("非当前精确值"))
+        assertTrue(contested.statuses.single().divergenceLabel?.contains("上次云端统计") == true)
+        assertTrue(contested.statuses.single().divergenceLabel?.contains("并非实时数据") == true)
+        assertTrue(contested.statuses.single().reportCountLabel.contains("上次云端统计"))
+        assertTrue(contested.statuses.single().reportCountLabel.contains("并非实时数据"))
         assertTrue(contested.statuses.single().provenanceLabel.contains("非官方实时"))
     }
 
@@ -163,6 +163,98 @@ class FacilityRadarViewModelTest {
         assertTrue(study.cloudUnverifiable)
         assertTrue(study.primaryStatusLabel.contains("云端未返回/未登记"))
         assertFalse(study.primaryStatusLabel.contains("无近期上报"))
+    }
+
+    @Test
+    fun uncertainReportRetryKeepsObservationAndSelectionChangesCancelQueuedWrites() = runTest {
+        val mutableClock = MutableClock(clock.instant(), zone)
+        val fake = FakeFacilityRadarRepository().apply { failNextReport = true }
+        val vm = FacilityRadarViewModel({ fake }, mutableClock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.ReportStateSelected("OUT_OF_SERVICE"))
+        vm.dispatch(FacilityRadarUiAction.ReportNoteChanged("卡纸"))
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        mutableClock.now = mutableClock.now.plusSeconds(30)
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        assertEquals(listOf(clock.instant(), clock.instant()), fake.observations)
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertEquals(2, fake.observations.size)
+    }
+
+    @Test
+    fun missingPlaceCannotBeWrittenEvenByDispatchingActionsDirectly() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.writesEnabled)
+        vm.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        assertTrue(fake.subscribeKeys.isEmpty())
+        assertEquals(null, fake.lastReportPlaceRef)
+        vm.dispatch(FacilityRadarUiAction.FavoriteToggled("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertTrue("haut/lianhuajie/facility/study-a" in fake.favoriteSet)
+    }
+
+    @Test
+    fun verifiedAndFavoriteFiltersUseTheSameDirectoryAsTheMap() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.VerifiedOnlyToggled)
+        val ref = vm.uiState.value.entries.single().placeRef
+        assertTrue(ref.endsWith("washer-a"))
+        vm.dispatch(FacilityRadarUiAction.FavoriteToggled(ref))
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.VerifiedOnlyToggled)
+        vm.dispatch(FacilityRadarUiAction.FavoritesOnlyToggled)
+        vm.dispatch(FacilityRadarUiAction.ViewModeSelected(cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode.MAP))
+        assertEquals(ref, vm.uiState.value.entries.single().placeRef)
+    }
+
+    @Test
+    fun offlineKeepsOnlyCurrentSessionSummaryAndCannotSubmitOrSubscribe() = runTest {
+        val fake = FakeFacilityRadarRepository()
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        fake.offline = true
+        vm.dispatch(FacilityRadarUiAction.RetryClicked)
+        advanceUntilIdle()
+        assertEquals(FacilityRadarStatus.OFFLINE, vm.uiState.value.status)
+        assertTrue(vm.uiState.value.notice.orEmpty().contains("上次联网核对"))
+        assertTrue(vm.uiState.value.entries.first().statuses.isNotEmpty())
+        assertFalse(vm.uiState.value.writesEnabled)
+        assertTrue(vm.uiState.value.detail?.reports.orEmpty().isEmpty())
+        fake.authenticationRequired = true
+        vm.dispatch(FacilityRadarUiAction.RetryClicked)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.entries.all { it.statuses.isEmpty() })
+    }
+
+    @Test
+    fun correctionKeepsItsOriginalMetricAndCannotFollowASelectionChange() = runTest {
+        val fake = FakeFacilityRadarRepository()
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.ReportMetricSelected("ACCESS"))
+        vm.dispatch(FacilityRadarUiAction.CorrectionStarted("report-original"))
+        vm.dispatch(FacilityRadarUiAction.ReportMetricSelected("SAFETY"))
+        assertEquals("OPERATION", vm.uiState.value.reportMetric)
+        vm.dispatch(FacilityRadarUiAction.ReportNoteChanged("只属于原设施"))
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.detail?.correctionTargetReportId)
+        assertTrue(vm.uiState.value.reportNote.isEmpty())
+        vm.dispatch(FacilityRadarUiAction.CorrectionStarted("report-original"))
+        assertEquals(null, vm.uiState.value.detail?.correctionTargetReportId)
     }
 
     @Test
@@ -286,9 +378,12 @@ class FacilityRadarViewModelTest {
     private inner class FakeFacilityRadarRepository : FacilityRadarRepository {
         override val scope: SchoolAccountScope = this@FacilityRadarViewModelTest.scope
         override val zone: ZoneId = this@FacilityRadarViewModelTest.zone
+        var offline = false
         var authenticationRequired = false
         var expireWasherStatus = false
         var markStudyUnverifiable = false
+        val observations = mutableListOf<Instant>()
+        var failNextReport = false
         var failNextSubscribe = false
         var lastCorrectsReportId: String? = null
         var lastReportPlaceRef: String? = null
@@ -326,6 +421,10 @@ class FacilityRadarViewModelTest {
         override suspend fun catalogEntries(): List<FacilityCatalogEntry> = entries
         override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult> {
             if (authenticationRequired) return CommunityResult.AuthenticationRequired
+            if (offline) return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(
+                kind = cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK,
+                code = "NETWORK_UNAVAILABLE", message = "离线", retryable = true
+            ))
             val visible = listOf(status("haut/lianhuajie/facility/washer-a", if (expireWasherStatus) expiredOperation() else operationWorking()), status("haut/lianhuajie/facility/study-a", contestedOccupancy()))
             return success(FacilityStatusQueryResult(
                 statuses = if (markStudyUnverifiable) visible.filter { it.placeRef != "haut/lianhuajie/facility/study-a" } else visible,
@@ -335,6 +434,13 @@ class FacilityRadarViewModelTest {
         override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> = success(if (placeRef.endsWith("washer-a")) listOf(originalReport) else emptyList())
         override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> = success(emptyList())
         override suspend fun submitReport(placeRef: String, metric: FacilityStatusMetric, state: FacilityObservationState, observedAt: Instant, correctsReportId: String?, note: String?): CommunityResult<FacilityPlaceReport> {
+            observations += observedAt
+            if (failNextReport) {
+                failNextReport = false
+                return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(
+                    cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "结果待核对", retryable = true
+                ))
+            }
             lastReportPlaceRef = placeRef; lastReportState = state; lastCorrectsReportId = correctsReportId
             return success(originalReport.copy(reportId = "report-new", state = state, reportKind = if (correctsReportId == null) FacilityReportKind.OBSERVATION else FacilityReportKind.CORRECTION, correctsReportId = correctsReportId, note = note))
         }
