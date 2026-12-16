@@ -67,8 +67,12 @@ internal suspend fun createCommunityTeamTimeRepository(
     val baseUrl = initialIdentity?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(
         repository.campusServicesRepository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
     )
+    suspend fun currentIdentity() = identityPort.snapshot()?.takeIf {
+        it == initialIdentity && it.profileId == activeSession.profileId &&
+            repository.sessionGeneration == activeSession.generation
+    }
     val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
-        val identity = identityPort.snapshot()
+        val identity = currentIdentity()
         if (identity == null) {
             CommunitySessionSnapshot(accessToken = null, cacheIdentity = null)
         } else {
@@ -106,7 +110,8 @@ internal suspend fun createCommunityTeamTimeRepository(
     )
     return CommunityTeamTimeRepository(
         client = communityAssembly.client,
-        cloudUserIdProvider = { identityPort.snapshot()?.cloudUserId },
+        cloudUserIdProvider = { currentIdentity()?.cloudUserId },
+        readPersonalEvent = { id -> personalEventStore?.readDraft(id)?.draft },
         timelineService = timelineService,
         personalEventStore = personalEventStore,
         scope = scope,
@@ -116,7 +121,7 @@ internal suspend fun createCommunityTeamTimeRepository(
             communityAssembly.client.groupMembership(
                 CommunityCacheIdentity(initial.cloudUserId, initial.generation),
             ) {
-                repository.sessionGeneration == activeSession.generation && identityPort.snapshot() == initial
+                currentIdentity() == initial
             }
         },
     )

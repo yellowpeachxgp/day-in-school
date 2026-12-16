@@ -19,15 +19,18 @@ import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
 import cn.edu.haut.campus.core.solver.TeachingTimeGrid
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxStatus
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiAction
+import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +38,47 @@ import org.junit.Test
 class CourseSandboxViewModelTest {
     private val scope = SchoolAccountScope(SchoolId("school"), AccountId("acct"), ProfileId("prof"))
     private val termId = "2026-spring"
+
+    @Test
+    fun loadingCannotAdvertiseReadyOrQueueAnEarlySolve() = runBlocking {
+        // 不依赖调度顺序，分别检查首次发射以及正在等待目录的状态。
+        fun assertLoading(state: CourseSandboxUiState) {
+            assertEquals(CourseSandboxStatus.LOADING, state.status)
+            assertFalse(state.catalogAvailable)
+            assertFalse(state.canSolve)
+            assertTrue(state.generatedPlans.isEmpty())
+        }
+        assertLoading(CourseSandboxUiState())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val model = CourseSandboxViewModel(
+            contextProvider = {
+                entered.complete(Unit)
+                release.await()
+                input()
+            },
+            scenarioStore = InMemoryCourseSandboxScenarioStore(scope),
+            draftStore = InMemorySelectionDraftStore()
+        )
+        try {
+            assertLoading(model.uiState.value)
+            withTimeout(5_000) { entered.await() }
+            assertLoading(model.uiState.value)
+            model.onAction(CourseSandboxUiAction.SolveClicked)
+            assertLoading(model.uiState.value)
+            release.complete(Unit)
+            waitFor("目录加载完成") { model.uiState.value.canSolve }
+            val loaded = model.uiState.value
+            assertEquals(CourseSandboxStatus.PARTIAL, loaded.status)
+            assertEquals(termId, loaded.termLabel)
+            assertTrue(loaded.catalogAvailable && !loaded.working && loaded.generatedPlans.isEmpty())
+            model.onAction(CourseSandboxUiAction.SolveClicked)
+            waitFor("用户主动求解") { !model.uiState.value.working }
+            assertEquals(1, model.uiState.value.generatedPlans.size)
+        } finally {
+            model.closeForSessionEnd()
+        }
+    }
 
     @Test
     fun solveSaveCompareAndExportDraftWithoutSubmission() = runBlocking {

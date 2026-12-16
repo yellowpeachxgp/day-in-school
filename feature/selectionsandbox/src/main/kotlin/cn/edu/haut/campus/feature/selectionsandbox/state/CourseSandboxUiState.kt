@@ -27,7 +27,14 @@ data class SandboxConstraintUi(
     val allowUnknownTravel: Boolean = false,
     val maxSectionsPerDay: Int = 8,
     val preferDegreeRequirements: Boolean = true,
-    val maxSolutions: Int = 3
+    val maxSolutions: Int = 3,
+    val required: Set<String> = emptySet(),
+    val manualFull: Set<Pair<String, String>> = emptySet(),
+    val keepFridayAfternoonFree: Boolean = false,
+    val preferLunchBreak: Boolean = false,
+    val useDraft: Boolean = true,
+    val commuteBufferMinutes: Int = 10,
+    val mutuallyExclusiveOfferingGroups: List<Set<String>> = emptyList()
 )
 
 @Immutable
@@ -62,7 +69,9 @@ data class SavedScenarioUi(
     val updatedLabel: String,
     /** 数据质量计数（学分/容量/周次未知教学班数）；对比与列表都显式展示，不藏在成本里。 */
     val unknownLabel: String,
-    val selectedForCompare: Boolean
+    val selectedForCompare: Boolean,
+    val checklist: String? = null,
+    val courses: List<String> = emptyList()
 )
 
 @Immutable
@@ -98,10 +107,17 @@ data class CourseSandboxUiState(
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,
-    val catalogAvailable: Boolean = true,
-    val canSolve: Boolean = true,
+    // 初始状态在异步读取开始前就能被观察到。只有正式输入和目录一起发布后才允许求解。
+    val catalogAvailable: Boolean = false,
+    val canSolve: Boolean = false,
     val localCandidates: LocalCandidatesUi? = null,
-    val candidateConflictMessages: List<String> = emptyList()
+    val candidateConflictMessages: List<String> = emptyList(),
+    val catalog: PlanningCatalogUi? = null
 ) {
+    // 待保存的导入、已应用的候选和求解无解都有各自的提示，只有目录确实为空时才引导录入。
+    val showEmptyCatalog: Boolean
+        get() = status == CourseSandboxStatus.EMPTY && !canSolve &&
+            (localCandidates == null || (localCandidates.teachingClassCount == 0 && !localCandidates.hasChanges))
+
     val comparisonScenarios: List<SavedScenarioUi> get() = savedScenarios.filter { it.id in compareScenarioIds }
 }

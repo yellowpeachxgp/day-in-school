@@ -549,6 +549,14 @@ internal fun buildHighlightedSourceText(
     }
 }
 
+internal fun InboxDetailUiModel.selectedSourceLine(segments: List<InboxHighlightSegment>, selected: Int?) =
+    (segments.firstOrNull { it.number == selected } ?: segments.firstOrNull())?.let { segment ->
+        sourceLines.firstOrNull { line ->
+            line.lineIndex == segment.lineIndex && line.pageIndex == segment.pageIndex &&
+                segment.startOffset in line.startOffset until line.endOffset
+        }
+    }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InboxSourceHighlightCard(
@@ -747,8 +755,11 @@ internal fun InboxSourceHighlightCard(
                             original.label.contains("图片") -> Icons.Rounded.Image
                             else -> Icons.Rounded.Description
                         }
+                        val page = detail.selectedSourceLine(segments, selectedSegmentNumber)?.pageIndex
                         CampusOutlinedButton(
-                            label = stringResource(R.string.cis_inbox_source_view_original, original.label),
+                            label = if (page != null && original.label.contains("PDF")) {
+                                stringResource(R.string.cis_inbox_view_evidence_page, page + 1)
+                            } else stringResource(R.string.cis_inbox_source_view_original, original.label),
                             leadingIcon = icon,
                             onClick = { onOpenOriginal(original.blobId) },
                             modifier = Modifier.testTag("inbox_open_original_${original.blobId}")

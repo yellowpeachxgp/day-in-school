@@ -151,9 +151,9 @@ internal class AppPreferencesStore(
             lastAcademicDataSyncTermId = prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_TERM_ID],
             customChannelUrls = decodeKeyValueMap(prefs[CampusRepositoryPrefKeys.CUSTOM_CHANNEL_URLS]),
             customClubGroupNumbers = decodeKeyValueMap(prefs[CampusRepositoryPrefKeys.CUSTOM_CLUB_GROUPS]),
-            campusCommunityCatalog = CampusCloudOidcHelper.parseCampusContentJsonString(
-                prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON]
-            ) ?: cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog(),
+            campusCommunityCatalog = cachedCampusCatalog(
+                prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON], environment.accountProfile.schoolId
+            ),
             lastCampusContentSyncEpochMillis = prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS],
             reminderConfig = reminderConfig,
             reminderPolicyRevision = prefs[CampusRepositoryPrefKeys.REMINDER_POLICY_REVISION]
@@ -211,7 +211,7 @@ internal class AppPreferencesStore(
             selectedCampusId = prefs[CampusRepositoryPrefKeys.SELECTED_CAMPUS_ID] ?: "auto",
             customCampusZonesJson = prefs[CampusRepositoryPrefKeys.CUSTOM_CAMPUS_ZONES_JSON] ?: "[]"
         )
-    }.flowOn(Dispatchers.IO)
+    }.withCurrentCampusCatalog().flowOn(Dispatchers.IO)
 
 
     private fun extractNetworkProxyConfig(prefs: androidx.datastore.preferences.core.Preferences): NetworkProxyConfig {

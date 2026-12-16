@@ -101,4 +101,12 @@
     <string name="cis_facilityradar_action_timer_edit">修改</string>
     <string name="cis_facilityradar_action_timer_complete">完成</string>
     <string name="cis_facilityradar_action_timer_cancel">取消</string>
+    <string name="cis_facilityradar_unconfirmed_place">该地点尚未在线核实。可收藏、手动计时，联网后请重新选择地点核对。</string>
+    <string name="cis_facilityradar_filter_verified">可订阅地点</string>
+    <string name="cis_facilityradar_filter_favorites">我的收藏</string>
+    <string name="cis_facilityradar_show_more">显示更多地点（还有 %1$d 个）</string>
+    <string name="cis_facilityradar_pilot_room">5 号楼目标门牌（如 5126）</string>
+    <string name="cis_facilityradar_plan_access">避开受阻入口，计算室内路线</string>
+    <string name="cis_facilityradar_open_map">在校园地图查看楼宇</string>
+    <string name="cis_facilityradar_missing_subscription">这个订阅的地点不在当前目录中，可能已下架或变更编号。原编号 %1$s</string>
 </resources>

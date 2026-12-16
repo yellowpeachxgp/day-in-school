@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.inbox.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
@@ -41,6 +43,8 @@ import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.inbox.ExtractedTextLine
+import cn.edu.haut.campus.core.inbox.InboxLineBounds
 import cn.edu.haut.campus.core.inbox.InboxIngestDecisions
 import cn.edu.haut.campus.core.model.StoredBlobRef
 import cn.edu.haut.campus.core.vault.StoredBlob
@@ -56,16 +60,21 @@ private const val MAX_IMAGE_EDGE = 1600
 @Composable
 internal fun InboxOriginalDialog(
     original: StoredBlob,
+    evidence: ExtractedTextLine?,
     canRead: (StoredBlobRef) -> Boolean,
     onClose: () -> Unit
 ) {
     val cache = LocalContext.current.cacheDir
-    var page by remember(original) { mutableIntStateOf(0) }
+    var page by remember(original) {
+        mutableIntStateOf(if (original.ref.mimeType == "application/pdf") evidence?.pageIndex ?: 0 else 0)
+    }
     var data by remember(original, page) { mutableStateOf<OriginalPage?>(null) }
     var failed by remember(original, page) { mutableStateOf(false) }
     LaunchedEffect(original, page) {
         val rendered = withContext(Dispatchers.IO) {
-            if (canRead(original.ref)) runCatching { readPage(original, cache, page) }.getOrNull() else null
+            if (canRead(original.ref)) runCatching {
+                readPage(original, cache, page, evidence?.takeIf { it.pageIndex == page }?.bounds)
+            }.getOrNull() else null
         }
         if (!canRead(original.ref)) {
             rendered?.bitmap?.recycle()
@@ -170,7 +179,7 @@ internal fun InboxOriginalDialog(
 
 private data class OriginalPage(val pageCount: Int, val bitmap: Bitmap? = null, val text: String? = null)
 
-private fun readPage(original: StoredBlob, cache: File, page: Int): OriginalPage? {
+private fun readPage(original: StoredBlob, cache: File, page: Int, bounds: InboxLineBounds?): OriginalPage? {
     if (original.ref.byteCount !in 1L..InboxIngestDecisions.MAX_ORIGINAL_BYTES.toLong()) return null
     val bytes = original.content()
     val mime = original.ref.mimeType
@@ -179,8 +188,11 @@ private fun readPage(original: StoredBlob, cache: File, page: Int): OriginalPage
             val pages = bytes.toString(Charsets.UTF_8).chunked(TEXT_PAGE_LENGTH)
             OriginalPage(pages.size, text = pages.getOrNull(page).orEmpty())
         }
-        mime.startsWith("image/") -> readImage(bytes)?.let { OriginalPage(1, bitmap = it) }
-        mime == "application/pdf" -> readPdfPage(bytes, cache, page)
+        mime.startsWith("image/") -> readImage(bytes)?.let {
+            it.highlight(bounds, it.width.toFloat(), it.height.toFloat())
+            OriginalPage(1, bitmap = it)
+        }
+        mime == "application/pdf" -> readPdfPage(bytes, cache, page, bounds)
         else -> null
     }
 }
@@ -192,11 +204,23 @@ private fun readImage(bytes: ByteArray): Bitmap? {
     if (edge <= 0) return null
     var sample = 1
     while (edge / sample > MAX_IMAGE_EDGE) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inMutable = true
+    }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
-private fun readPdfPage(bytes: ByteArray, cache: File, page: Int): OriginalPage =
+private fun Bitmap.highlight(bounds: InboxLineBounds?, sx: Float, sy: Float) {
+    if (bounds == null) return
+    val paint = Paint().apply {
+        color = ColorTokens.Provenance.EstimatedLight.accent.toArgb()
+        alpha = 80
+    }
+    Canvas(this).drawRect(bounds.left * sx, bounds.top * sy, bounds.right * sx, bounds.bottom * sy, paint)
+}
+
+private fun readPdfPage(bytes: ByteArray, cache: File, page: Int, bounds: InboxLineBounds?): OriginalPage =
     withUnlinkedInboxPdf(cache, bytes) { fd ->
         ParcelFileDescriptor.dup(fd).use { descriptor ->
             PdfRenderer(descriptor).use { renderer ->
@@ -209,6 +233,7 @@ private fun readPdfPage(bytes: ByteArray, cache: File, page: Int): OriginalPage 
                     )
                     bitmap.eraseColor(ColorTokens.CardLight.toArgb())
                     pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap.highlight(bounds, bitmap.width.toFloat() / pdfPage.width, bitmap.height.toFloat() / pdfPage.height)
                     OriginalPage(renderer.pageCount, bitmap = bitmap)
                 }
             }

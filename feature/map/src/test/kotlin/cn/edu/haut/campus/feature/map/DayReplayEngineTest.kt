@@ -204,6 +204,26 @@ class DayReplayEngineTest {
     }
 
     @Test
+    fun onlineDeadlineDoesNotCreateOrInterruptTheCommuteBetweenTwoLocations() {
+        val visit = input("visit", 600, 620, buildingHint = "b_b", kind = TimelineKind.PROCEDURE_STEP)
+        val deadline = input("online", 590, null, buildingHint = "b_c", kind = TimelineKind.OPPORTUNITY_MILESTONE)
+        val lesson = input("lesson", 480, 560, buildingHint = "b_a")
+        val plan = DayReplayEngine.buildPlan(
+            "当天", date, listOf(deadline, lesson, visit),
+            resolveBuilding = resolverWith(mapOf("b_a" to bA, "b_b" to bB, "b_c" to bC)),
+            matrix = matrixFor(mapOf((bA to bB) to TravelTimeEstimate.Reachable(6))),
+            estimator = straightLineEstimator
+        )
+        assertEquals(listOf(deadline), plan.reminders)
+        assertEquals(listOf("lesson", "visit"), plan.stops.map { it.eventId })
+        assertEquals(DayReplayLegStatus.WALK, plan.legs.single().status)
+        assertEquals(120, plan.stats.walkMeters)
+        assertEquals(0, plan.stats.unresolvedLegs)
+        assertEquals(0, plan.stats.crossCampusLegs)
+        assertEquals(DayReplayPhase.WALKING, DayReplayEngine.playbackPosition(plan, 597f).phase)
+    }
+
+    @Test
     fun comparisonComputesSignedDeltas() {
         fun plan(minutes: Int, meters: Int): DayReplayPlan =
             DayReplayEngine.buildPlan(

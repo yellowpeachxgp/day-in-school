@@ -93,7 +93,7 @@ class BuiltinAutomationRuntimeTest {
 
     @Test
     fun missedBeforeEventWithinLookbehindIsPlannedForRecovery() = runTest {
-        val recoveryNow = Instant.parse("2026-03-02T01:00:00Z")
+        val recoveryNow = Instant.parse("2026-03-02T00:35:00Z")
         val event = timelineEvent(start = Instant.parse("2026-03-02T00:40:00Z"))
         val service = StaticTimelineService(listOf(event))
         val rule = AutomationTestFixtures.rule(
@@ -104,6 +104,11 @@ class BuiltinAutomationRuntimeTest {
 
         assertEquals(1, planned.size)
         assertEquals(Instant.parse("2026-03-02T00:20:00Z"), planned.single().fireAt)
+        for (wake in listOf(event.start, planned.single().fireAt.plusSeconds(7200))) {
+            assertTrue(
+                BuiltinTriggerPlanner.planBeforeEvent(rule, service, wake, Duration.ofHours(6), Duration.ofHours(2)).isEmpty()
+            )
+        }
     }
 
     @Test

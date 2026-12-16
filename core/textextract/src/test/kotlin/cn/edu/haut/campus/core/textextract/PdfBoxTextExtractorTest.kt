@@ -2,6 +2,8 @@ package cn.edu.haut.campus.core.textextract
 
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.textextract.pdf.PdfBoxTextExtractor
+import cn.edu.haut.campus.core.textextract.pdf.PdfRaster
+import cn.edu.haut.campus.core.textextract.pdf.completePdfPages
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -202,6 +204,51 @@ class PdfBoxTextExtractorTest {
         val line = result.lines.single { it.text.contains("Report") }
         assertTrue("raised reference 行不匹配，全部行: " + result.lines.map { it.text }, line.text.contains("[1]"))
         assertTrue(line.text.indexOf("Report") < line.text.indexOf("[1]"))
+    }
+
+    @Test
+    fun scannedAndBlankPagesKeepPhysicalOrderAndPointCoordinates() = runBlocking {
+        val context = TextExtractionContext.synthetic()
+        val request = PdfExtractionRequest(
+            pdfWithPages(0 to emptyList(), 0 to listOf("Embedded"), 0 to emptyList(), 90 to listOf("4")),
+            context
+        )
+        val embedded = PdfBoxTextExtractor().extractPdf(request)
+        val rendered = mutableListOf<Int>()
+        val engine = object : OcrEnginePort {
+            override fun close() = Unit
+
+            override suspend fun extractImage(request: ImageExtractionRequest): ExtractedText {
+                val index = request.image.pixel(0, 0)
+                val line = ExtractedTextLine(
+                    0, 0, "识别$index", 0.82f, TextBoundingBox.axisAligned(1f, 1f, 3f, 2f),
+                    TextCoordinateSpace.IMAGE_PIXEL_TOP_LEFT
+                )
+                return embedded.copy(lines = if (index == 2) emptyList() else listOf(line))
+            }
+        }
+        fun render(index: Int): PdfRaster {
+            rendered += index
+            return PdfRaster(ArgbImage(4, 2, IntArray(8) { index }), 600f, 400f)
+        }
+        val mixed = completePdfPages(embedded, context, engine, ::render)
+        assertEquals(listOf(0, 2, 3), rendered)
+        assertEquals(listOf(0, 1, 3), mixed.lines.map { it.pageIndex })
+        assertEquals(listOf(0, 1, 2), mixed.lines.map { it.lineIndex })
+        assertEquals("识别0\nEmbedded\n识别3", mixed.plainText)
+        assertEquals(4, mixed.metadata.pageCount)
+        assertEquals(embedded.sourceHashSha256, mixed.sourceHashSha256)
+        assertEquals(TextCoordinateSpace.PDF_POINT_TOP_LEFT, mixed.lines.last().coordinateSpace)
+        assertEquals(150f, mixed.lines.last().box.minX, 0.001f)
+        assertEquals(200f, mixed.lines.last().box.minY, 0.001f)
+        assertEquals(ExtractionConfirmationState.UNCONFIRMED, mixed.confirmationState)
+
+        val scanned = embedded.copy(lines = emptyList(), metadata = embedded.metadata.copy(pageCount = 1))
+        assertEquals("识别0", completePdfPages(scanned, context, engine, ::render).plainText)
+        val blank = completePdfPages(scanned, context, engine) { render(2) }
+        assertEquals("", blank.plainText)
+        assertEquals(SnapshotCompleteness.EMPTY_CONFIRMED, blank.provenance.completeness)
+        assertTrue(blank.metadata.warnings.isNotEmpty())
     }
 
     private fun pdfWithPages(vararg pages: Pair<Int, List<String>>): ByteArray {

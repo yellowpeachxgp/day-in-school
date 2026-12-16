@@ -7,12 +7,14 @@ import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.degree.DegreeRuntimeFactory
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.Course
+import cn.edu.haut.campus.core.plan.AttemptAggregator
+import cn.edu.haut.campus.core.model.RetakeInclusionStrategy
 import cn.edu.haut.campus.core.selection.CourseOffering
 import cn.edu.haut.campus.core.selection.SelectionDraft
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxInput
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenario
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenarioStore
-import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxStatus
 import cn.edu.haut.campus.feature.selectionsandbox.state.LocalCandidatesUi
 import java.time.Instant
@@ -24,7 +26,8 @@ import kotlinx.coroutines.flow.first
 data class CourseSandboxCatalog(
     val scope: SchoolAccountScope,
     val termId: String,
-    val offerings: List<CourseOffering>
+    val offerings: List<CourseOffering>,
+    val updatedAt: Instant? = null
 )
 
 /** 读取已获取的本地候选目录。null 表示无目录证据，空列表表示该快照没有候选。 */
@@ -38,7 +41,10 @@ fun interface CourseSandboxCatalogSource {
 
 internal data class CourseSandboxPageData(
     val input: CourseSandboxInput,
-    val localCandidates: LocalCandidatesUi? = null
+    val localCandidates: LocalCandidatesUi? = null,
+    val updatedAt: Instant? = null,
+    val completed: Set<String> = emptySet(),
+    val enrolled: List<Course> = emptyList()
 )
 
 /** 会话内的真实本地输入及写入端口。网络提交能力不进入此对象。 */
@@ -56,7 +62,8 @@ internal class ScopedCourseSandboxRuntime(
     private val closed = AtomicBoolean(false)
 
     suspend fun loadPage(): CourseSandboxPageData {
-        val local = readLocalContext()
+        val page = readLocalContext()
+        val local = page.input
         val catalog = catalogs.read(accountScope, local.termId)
         return inActiveSession { active ->
             if (currentTerm(active) != local.termId) {
@@ -67,19 +74,20 @@ internal class ScopedCourseSandboxRuntime(
                 throw CourseSandboxContextException(CourseSandboxStatus.ERROR_TERMINAL, "候选目录与当前身份或学期不匹配")
             }
             if (catalog != null) {
-                return@inActiveSession CourseSandboxPageData(
-                    local.copy(offerings = catalog.offerings.toList(), catalogAvailable = true)
+                return@inActiveSession page.copy(
+                    local.copy(offerings = catalog.offerings.toList(), catalogAvailable = true), updatedAt = catalog.updatedAt
                 )
             }
             val text = persistence.candidates.read(local.termId)
             try {
                 val offerings = LocalSandboxCandidates.parse(text, local.termId, local.timeGrid)
-                CourseSandboxPageData(
+                page.copy(
                     local.copy(offerings = offerings, catalogAvailable = offerings.isNotEmpty()),
-                    LocalCandidatesUi(text = text, appliedText = text, teachingClassCount = offerings.sumOf { it.classes.size })
+                    LocalCandidatesUi(text = text, appliedText = text, teachingClassCount = offerings.sumOf { it.classes.size }),
+                    persistence.candidates.updatedAt(local.termId)
                 )
             } catch (error: LocalCandidateInputException) {
-                CourseSandboxPageData(local, LocalCandidatesUi(text = text, appliedText = text, error = error.message))
+                page.copy(local, LocalCandidatesUi(text = text, appliedText = text, error = error.message))
             }
         }
     }
@@ -94,7 +102,7 @@ internal class ScopedCourseSandboxRuntime(
         persistence.candidates.save(termId, text)
     }
 
-    private suspend fun readLocalContext(): CourseSandboxInput = inActiveSession { active ->
+    private suspend fun readLocalContext(): CourseSandboxPageData = inActiveSession { active ->
         val today = clock().atZone(active.timeZone).toLocalDate()
         val termId = active.termRepository.currentTermContext(today).viewingTermId
         val draft = persistence.drafts.load(termId)
@@ -106,18 +114,29 @@ internal class ScopedCourseSandboxRuntime(
                 draftEntryCount = draft.entries.size
             )
         val grades = active.gradesRepository.gradeAttemptsFlow.first()
-        val audit = if (grades.isEmpty()) null else degree.auditActivePlan(grades, today)
-        CourseSandboxInput(
+        val audit = degree.auditActivePlan(grades, today)
+        val travel = CampusTravel(
+            accountScope.schoolId, active.timetableRepository.buildingsFlow.first(),
+            active.timetableRepository.buildingAliasesFlow.first()
+        )
+        val input = CourseSandboxInput(
             scope = accountScope,
             termId = termId,
             offerings = emptyList(),
             draft = draft,
             auditReport = audit,
             timeGrid = schedule.grid,
-            travel = PrecomputedTravelTimeMatrix(emptyMap()),
+            travel = travel,
+            locationResolver = travel,
             fixedEvents = schedule.events,
             catalogAvailable = false
         )
+        val completed = AttemptAggregator.aggregate(grades, RetakeInclusionStrategy.HIGHEST_ATTEMPT).decisions
+            .filter { it.creditedCredits.signum() > 0 }
+            .flatMap { listOf(it.courseKey, it.courseName) }.map { it.trim().lowercase() }.toSet()
+        val scheduled = active.timetableRepository.rulesFlow.first().filter { it.termId == termId }.map { it.courseId }.toSet()
+        CourseSandboxPageData(input, completed = completed,
+            enrolled = active.timetableRepository.coursesFlow.first().filter { it.id in scheduled })
     }
 
     suspend fun export(scenario: CourseSandboxScenario): SelectionDraft = inActiveSession { active ->
