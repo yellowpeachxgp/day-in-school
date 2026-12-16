@@ -75,6 +75,33 @@ class AutomationEditorDraftTest {
     }
 
     @Test
+    fun commuteEditorRoundTripKeepsTravelTimeSeparateFromThresholdAndDerivesDestination() {
+        val draft = AutomationPreviewFixtures.commuteEditorState.draft
+        val rule = draft.toRule(AutomationPreviewFixtures.scope)
+        val spec = rule.conditions.single { it.type == BuiltinAutomationTypes.CONDITION_COMMUTE_TIME }
+        assertEquals(35, spec.config.obj("travelMinutes")?.intOrNull())
+        assertEquals(120, spec.config.obj("maxMinutes")?.intOrNull())
+        assertEquals(null, spec.config.str("toCampus"))
+        assertEquals("35", draftFromRule(rule).travelMinutesText)
+        assertFalse(draft.refreshHome)
+        val refresh = draft.copy(refreshHome = true).toRule(rule.scope)
+        assertTrue(draftFromRule(refresh).refreshHome)
+        assertTrue(draft.copy(travelMinutesText = "0").validate() != null)
+        assertTrue(draft.copy(dataFreshness = false).validate() != null)
+    }
+
+    @Test
+    fun quietHoursSurviveEditingAndRejectInvalidIntervals() {
+        val draft = AutomationPreviewFixtures.commuteEditorState.draft.copy(quietEnabled = true)
+        val rule = draft.toRule(AutomationPreviewFixtures.scope)
+        val saved = draftFromRule(rule).toRule(rule.scope)
+        assertTrue(saved.quietHours!!.window.crossesMidnight)
+        assertEquals(rule.quietHours, saved.quietHours)
+        assertTrue(draft.copy(quietEndText = draft.quietStartText).validate() != null)
+        assertTrue(draft.copy(quietStartText = "99:00").validate() != null)
+    }
+
+    @Test
     fun personalEventActionIsAvailableAlongsideTask() {
         val draft = AutomationEditorDraft(createEvent = true, eventDurationMinutesText = "45")
 
@@ -127,6 +154,14 @@ class AutomationEditorDraftTest {
         assertTrue(rebuilt.trigger is TriggerSpec.OnEvent)
         assertEquals("UPDATED", (rebuilt.trigger as TriggerSpec.OnEvent).filter?.str("change"))
         assertTrue(rebuilt.conditions.any { it.type == BuiltinAutomationTypes.CONDITION_COURSE_CANCELLATION })
+    }
+
+    @Test
+    fun editorPreviewsUseTheCampusZoneShownInScreenshotBaselines() {
+        val fixtures = AutomationPreviewFixtures
+        listOf(fixtures.editorState, fixtures.commuteEditorState, fixtures.quietEditorWithHistory).forEach { state ->
+            assertEquals("Asia/Shanghai", state.draft.quietZone.id)
+        }
     }
 
     @Test

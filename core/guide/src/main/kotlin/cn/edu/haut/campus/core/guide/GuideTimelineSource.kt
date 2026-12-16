@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.guide
 
+import cn.edu.haut.campus.core.campusgraph.CampusGraphEntityType
+import cn.edu.haut.campus.core.campusgraph.CampusGraphIds
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
@@ -35,7 +37,7 @@ const val GUIDE_PROCEDURE_TITLE_METADATA_KEY = "guide.procedureTitle"
 
 /**
  * guide → Timeline 投影。只投影用户显式追踪/计划的数据：
- * procedure 必须有用户登记的开始时间；opportunity deadline 只在已有进度记录时出现。
+ * 办事步骤须有用户登记的开始时间。机会截止和个人提醒各自保留时间来源与完成状态。
  * 没有正时长的步骤使用 UNCERTAIN 锚点，deadline 使用 DEADLINE 点事件，二者绝不互相伪装。
  */
 class GuideTimelineSource(
@@ -80,7 +82,12 @@ class GuideTimelineSource(
     ): List<TimelineEvent> {
         val events = mutableListOf<TimelineEvent>()
         runs.forEach { run -> projectSafely { procedureEvents(scope, run) }?.let(events::addAll) }
-        opportunities.forEach { progress -> projectSafely { opportunityEvent(scope, progress) }?.let(events::add) }
+        opportunities.forEach { progress ->
+            projectSafely { opportunityEvent(scope, progress) }?.let(events::add)
+            progress.personal?.tasks.orEmpty().filter { it.at != null }.forEach { task ->
+                projectSafely { opportunityEvent(scope, progress, task) }?.let(events::add)
+            }
+        }
         return events.filter { it.overlaps(window) }.sortedWith(
             compareBy<TimelineEvent> { it.start }.thenBy { it.id.value }
         )
@@ -130,7 +137,9 @@ class GuideTimelineSource(
             end = end,
             timeSemantics = if (timed) TimelineTimeSemantics.TIMED else TimelineTimeSemantics.UNCERTAIN,
             zone = zone,
-            place = step.placeRef?.let { GuidePlaceRefs.parse(it, scope.schoolId, "流程步骤 placeRef") },
+            // 校区中心不能用作到访窗口或计算行程的坐标，原始地点仍可在办事详情中查看。
+            place = step.placeRef?.let { GuidePlaceRefs.parse(it, scope.schoolId, "流程步骤 placeRef") }
+                ?.takeUnless { CampusGraphIds.typeOf(it) == CampusGraphEntityType.CAMPUS },
             source = SourceRef(entity, provenance),
             provenance = provenance,
             status = if (step.id in run.completedStepIds) EventStatus.DONE else EventStatus.SCHEDULED,
@@ -152,7 +161,11 @@ class GuideTimelineSource(
         )
     }
 
-    private fun opportunityEvent(scope: SchoolAccountScope, progress: OpportunityProgressSnapshot): TimelineEvent? {
+    private fun opportunityEvent(
+        scope: SchoolAccountScope,
+        progress: OpportunityProgressSnapshot,
+        task: OpportunityTask? = null
+    ): TimelineEvent? {
         if (progress.scope != scope) return null
         if (progress.applicationStatus == OpportunityApplicationStatus.REJECTED ||
             progress.applicationStatus == OpportunityApplicationStatus.WITHDRAWN ||
@@ -162,16 +175,18 @@ class GuideTimelineSource(
         }
         val pack = compatiblePack(scope, progress.packId, progress.packVersion, progress.artifactSha256) ?: return null
         val item = pack.opportunityOrNull(progress.itemId) ?: return null
-        val deadlineText = item.deadlineAt ?: return null
+        val deadlineText = if (task != null) task.at?.toString() ?: return null else item.deadlineAt ?: return null
         val deadline = OffsetDateTime.parse(deadlineText).toInstant()
         val provenance = provenance(scope, pack, item.id)
         val entity = EntityRef(EntityType.OPPORTUNITY, stableEntityId("opportunity", progress.packId, progress.itemId), scope)
-        val done = progress.applicationStatus == OpportunityApplicationStatus.SUBMITTED ||
-            progress.applicationStatus == OpportunityApplicationStatus.ACCEPTED
-        val rawTitle = item.title + " 截止"
+        val done = task?.completed ?: (progress.applicationStatus == OpportunityApplicationStatus.SUBMITTED ||
+            progress.applicationStatus == OpportunityApplicationStatus.ACCEPTED)
+        val suffix = if (task == null) "deadline" else "task/" + Digests.sha256Hex(task.id)
+        // 自定义标题可能含凭证或申请编号，时间流只显示公开项目名，详情留在机会中心。
+        val rawTitle = item.title + if (task == null) " 截止" else " · 个人提醒"
         val safeTitle = TimelineTextSafety.safeTimelineTitle(rawTitle, blankFallback = "机会截止")
         return TimelineEvent(
-            id = TimelineEventId("guide:opportunity/" + stableRunDigest(progress.packId, progress.itemId) + "/deadline"),
+            id = TimelineEventId("guide:opportunity/" + stableRunDigest(progress.packId, progress.itemId) + "/" + suffix),
             scope = scope,
             kind = TimelineKind.OPPORTUNITY_MILESTONE,
             title = safeTitle,
@@ -192,7 +207,7 @@ class GuideTimelineSource(
                     "itemId" to progress.itemId,
                     "artifactSha256" to progress.artifactSha256,
                     "applicationStatus" to progress.applicationStatus.name,
-                    "deadlineAt" to deadlineText
+                    (if (task == null) "deadlineAt" else "personalReminderAt") to deadlineText
                 ),
                 rawTitle = rawTitle,
                 safeTitle = safeTitle

@@ -35,6 +35,7 @@ import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** MASTER_PLAN §10.2 的 11 态矩阵 fixtures；编辑器与运行记录是额外骨架状态。 */
 object AutomationPreviewFixtures {
@@ -145,15 +146,24 @@ object AutomationPreviewFixtures {
         AutomationScreenStatus.UNSUPPORTED to unsupportedState
     )
 
+    // 免打扰说明会展示时区名称，预览统一使用基线中的校区时区。
+    private val previewCampusZone = ZoneId.of("Asia/Shanghai")
+
     val editorState = contentState.copy(
         mode = AutomationScreenMode.EDITOR,
         draft = AutomationEditorDraft(
             name = "早八带伞",
             enabled = false,
+            quietZone = previewCampusZone,
             templateId = BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA,
             weatherPrecipitation = true,
             weatherTermsAccepted = false
         )
+    )
+    val commuteEditorState = editorState.copy(
+        draft = cn.edu.haut.campus.feature.automation.draftFromRule(
+            BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE)!!.instantiate(scope)
+        ).copy(travelMinutesText = "35", quietZone = previewCampusZone)
     )
     val runsState = contentState.copy(mode = AutomationScreenMode.RUNS)
 
@@ -406,6 +416,15 @@ object AutomationPreviewFixtures {
             finishedAt = stageNFixedInstant.minusSeconds(10800).plusMillis(20),
             statusReason = "本地通知渠道不可用"
         )
+    )
+
+    val quietEditorWithHistory = editorState.copy(
+        selectedRuleId = sampleRule.id,
+        draft = cn.edu.haut.campus.feature.automation.draftFromRule(sampleRule).copy(
+            quietEnabled = true,
+            quietZone = previewCampusZone
+        ),
+        runs = richRuns
     )
 
     val richRunsState = runsState.copy(
