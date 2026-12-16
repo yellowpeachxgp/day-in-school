@@ -29,8 +29,11 @@ data class DormLedgerEntryInput(
     val splitRule: DormSplitRule,
     val entryKind: DormLedgerEntryKind = DormLedgerEntryKind.EXPENSE,
     val note: String? = null,
+    /** 等额分摊要求提交前重新核对全员，用户指定子集不受新成员加入影响。 */
+    val requireFullRoster: Boolean = false,
 ) {
     init {
+        require(!requireFullRoster || splitRule.type == DormSplitRuleType.SELECTED)
         require(entryKind != DormLedgerEntryKind.CORRECTION) { "更正必须走 amendLedgerEntry" }
     }
 }
@@ -65,6 +68,9 @@ data class DormRepairInput(
 /** feature 边界 Port。所有写操作幂等键由 ViewModel/调用方显式生成，adapter 不静默重用。 */
 interface DormCollaborationPort {
     suspend fun loadSnapshot(schoolId: String, preferredGroupId: String? = null): DormSnapshot
+
+    suspend fun retryPart(schoolId: String, previous: DormSnapshot, part: DormPart): DormSnapshot =
+        loadSnapshot(schoolId, previous.selectedGroupId)
 
     suspend fun createDormGroup(
         schoolId: String,
