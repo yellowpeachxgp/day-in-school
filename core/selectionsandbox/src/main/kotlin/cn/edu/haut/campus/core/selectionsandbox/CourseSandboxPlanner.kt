@@ -130,12 +130,7 @@ object CourseSandboxPlanner {
 
     private fun restoreOriginalClassIds(solution: ScheduleSolution): ScheduleSolution = solution.copy(
         selections = solution.selections.map { selected ->
-            val option = selected.option
-            val key = option.id
-            val classId = stripSolverClassKey(key)
-            if (classId == key) return@map selected
-            val offeringId = key.substring(key.indexOf(':') + 1, key.length - classId.length - 1)
-            selected.copy(option = option.copy(id = classId, offeringId = offeringId))
+            selected.copy(option = selected.option.copy(id = originalClassId(selected.option)))
         },
         uncertainties = solution.uncertainties.map { uncertainty ->
             uncertainty.copy(candidateIds = uncertainty.candidateIds.map(::stripSolverClassKey))
@@ -187,7 +182,7 @@ object CourseSandboxPlanner {
             }
         }
 
-        // 同课程的可替补班次共用一个求解变量。复合班次键始终保留真实开课编号，供保存和导出还原。
+        // 替补关系只影响必选范围和换班偏好，不改变开课编号及其互斥关系。
         val aliases = buildMap<String, String> {
             input.replacementGroups.forEach { (original, members) ->
                 if (members.size > 1) members.forEach { put(it, original) }
@@ -198,7 +193,10 @@ object CourseSandboxPlanner {
         val hard = ArrayList<HardConstraint>()
         val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds + inherited).toSortedSet()
         requiredOfferingIds.forEach { offeringId ->
-            hard += HardConstraint.RequireOffering(offeringId, offeringById[offeringId]?.name)
+            hard += HardConstraint.RequireOffering(
+                offeringId, offeringById[offeringId]?.name,
+                alternativeOfferingIds = input.replacementGroups[offeringId].orEmpty() - offeringId
+            )
         }
         if (input.constraints.excludeFullClasses || !input.constraints.allowUnknownCapacity) {
             hard += HardConstraint.CapacityPolicy(
@@ -227,8 +225,7 @@ object CourseSandboxPlanner {
         val sameCourse = input.offerings.groupBy { DegreeAuditor.normalizedCourseCode(it.courseCode) }
             .filterKeys { it != null }.values.filter { it.size > 1 }
             .map { group -> group.map { it.id }.toSet() }
-        val exclusions = (input.constraints.mutuallyExclusiveOfferingGroups + sameCourse)
-            .map { group -> group.map(::variable).toSet() }.filter { it.size > 1 }
+        val exclusions = input.constraints.mutuallyExclusiveOfferingGroups + sameCourse
         exclusions.distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
             // 简单分隔符拼接非单射（{a+b,c} 与 {a,b+c} 碰撞），逐元素长度前缀编码保证单射；
@@ -296,9 +293,7 @@ object CourseSandboxPlanner {
         }
 
         return SelectionProblem(
-            candidates = candidates.map { option ->
-                aliases[option.offeringId]?.let { option.copy(offeringId = it) } ?: option
-            },
+            candidates = candidates,
             hard = hard,
             soft = soft,
             travel = input.travel,
