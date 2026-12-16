@@ -226,7 +226,7 @@ class AiServiceViewModelTest {
         assertEquals(5, usage?.promptTokens)
         assertEquals(2, usage?.completionTokens)
         assertEquals(7, usage?.totalTokens)
-        assertTrue(viewModel.uiState.value.connectivity.resultSummary?.contains("tokens 7") == true)
+        assertEquals("连通性测试成功 · 共 7 个词元", viewModel.uiState.value.connectivity.resultSummary)
     }
 
     @Test
@@ -249,7 +249,7 @@ class AiServiceViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(gateway.endpoint.model, state.model)
-        assertEquals("连通性测试成功 · tokens 7", state.connectivity.resultSummary)
+        assertEquals("连通性测试成功 · 共 7 个词元", state.connectivity.resultSummary)
         assertTrue(state.toString().contains(echoedValue).not())
     }
 
@@ -267,7 +267,7 @@ class AiServiceViewModelTest {
         assertEquals(AiConnectivityStage.FAILED, connectivity.stage)
         assertEquals(true, connectivity.errorRetryable)
         // 呈现精确等于固定枚举文案+core 脱敏 detail；除此之外没有任何额外内容可携带秘密。
-        assertEquals("Provider 拒绝了 Key，请检查是否过期或填错（HTTP 401）", connectivity.errorMessage)
+        assertEquals("AI 服务拒绝了密钥，请检查是否已过期或输入有误（HTTP 401）", connectivity.errorMessage)
     }
 
     @Test

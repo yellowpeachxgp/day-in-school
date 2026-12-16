@@ -153,14 +153,19 @@ class VaultProcedureMaterialProgressTest {
         try {
             val firstRepo = sessions.switchProfile(first.id).repository
             val firstStore = VaultGuideProgressStore.forDatabase(firstRepo.currentAccountDatabase)
-            val firstRun = snapshot(firstRepo.currentAccountScope)
+            val record = cn.edu.haut.campus.core.guide.GuidePersonalRecord(
+                "示例清单", listOf("材料一", "材料二"), emptyMap(), emptyMap()
+            )
+            val firstRun = snapshot(firstRepo.currentAccountScope).copy(personal = record)
             firstStore.saveProcedureRun(firstRun)
-            assertEquals(2, firstRepo.currentAccountDatabase.vaultDao().countBlobStore())
+            assertEquals(3, firstRepo.currentAccountDatabase.vaultDao().countBlobStore())
 
             val secondRepo = sessions.switchProfile(second.id).repository
             val otherDb = secondRepo.currentAccountDatabase
             val secondStore = VaultGuideProgressStore.forDatabase(otherDb)
-            val secondRun = snapshot(secondRepo.currentAccountScope).copy(materialNotes = mapOf(1 to "另一合成身份"))
+            val secondRun = snapshot(secondRepo.currentAccountScope).copy(
+                materialNotes = mapOf(1 to "另一合成身份"), personal = record
+            )
             secondStore.saveProcedureRun(secondRun)
             assertNull(secondStore.loadProcedureRun(firstRun.scope, firstRun.packId, firstRun.itemId))
 
@@ -168,7 +173,7 @@ class VaultProcedureMaterialProgressTest {
             active.profileDataWiper.wipeAllPersonalData()
             assertEquals(0, active.currentAccountDatabase.vaultDao().countBlobStore())
             assertNull(firstStore.loadProcedureRun(firstRun.scope, firstRun.packId, firstRun.itemId))
-            assertEquals(2, otherDb.vaultDao().countBlobStore())
+            assertEquals(3, otherDb.vaultDao().countBlobStore())
             assertEquals(secondRun, secondStore.loadProcedureRun(secondRun.scope, secondRun.packId, secondRun.itemId))
         } finally {
             sessions.switchProfile(initial.profileId)

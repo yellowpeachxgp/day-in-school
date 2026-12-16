@@ -17,6 +17,8 @@ import cn.edu.haut.campus.core.database.ActiveSession
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 
 /** 周期补处理 Worker：只在用户显式启用 E2EE 同步后运行；不是通知或保活机制。 */
 class E2eeSyncWorker(
@@ -102,6 +104,18 @@ object E2eeSyncScheduler {
             )
         }
     }
+
+    /** 擦除需要等待取消回执，并核对本世代已无未结束的任务。 */
+    internal suspend fun cancelForWipe(context: Context, profileId: String, generation: Long) =
+        runInterruptible(Dispatchers.IO) {
+            val manager = WorkManager.getInstance(context.applicationContext)
+            for (name in listOf(periodicName(profileId, generation), immediateName(profileId, generation))) {
+                manager.cancelUniqueWork(name).result.get(10, TimeUnit.SECONDS)
+                if (manager.getWorkInfosForUniqueWork(name).get(10, TimeUnit.SECONDS).any { !it.state.isFinished }) {
+                    throw IOException("同步任务仍在运行，请重试清除")
+                }
+            }
+        }
 
     fun cancel(context: Context, profileId: String, generation: Long? = null) {
         val manager = runCatching { WorkManager.getInstance(context.applicationContext) }.getOrNull() ?: return

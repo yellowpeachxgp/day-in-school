@@ -76,7 +76,7 @@ object TrainingPlanImporter {
 
     private fun importJson(text: String): TrainingPlanImport {
         val root = Json.parse(text).asObjOrNull
-            ?: throw IllegalArgumentException("univ-training-plan/v1 顶层必须是 JSON object")
+            ?: throw IllegalArgumentException("培养方案格式不正确，请检查是否粘贴了完整的 JSON 对象。")
         val format = root.str("format")
         require(format == JSON_FORMAT) { "不支持的培养方案格式: " + (format ?: "缺失 format 字段") }
         val planId = requiredNonBlank(root, "planId")

@@ -172,14 +172,17 @@ data class ConstraintRef(
 sealed interface HardConstraint {
     val ref: ConstraintRef
 
-    /** 某 offering 必须选择一个教学班。 */
+    /** 默认只允许指定开课。满员重排可明确列出与原开课共同选一的替补编号。 */
     data class RequireOffering(
         val offeringId: String,
         val courseName: String? = null,
-        override val ref: ConstraintRef = ConstraintRef.requiredOffering(offeringId, courseName)
+        override val ref: ConstraintRef = ConstraintRef.requiredOffering(offeringId, courseName),
+        val alternativeOfferingIds: Set<String> = emptySet()
     ) : HardConstraint {
         init {
             requireStableText(offeringId, "课程 offering ID", 256)
+            require(offeringId !in alternativeOfferingIds) { "替补列表不能包含原开课编号" }
+            alternativeOfferingIds.forEach { requireStableText(it, "替补开课编号", 256) }
         }
     }
 

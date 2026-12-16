@@ -47,6 +47,7 @@ import androidx.test.core.app.ApplicationProvider
 import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.TimetableDemoProfile
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -481,7 +482,7 @@ class AppShellAndOnboardingSemanticsTest {
     fun onboarding_step4AcademicSetupAndStepNavigation_respectsReducedMotionAnd48dpTargets() {
         var step by mutableStateOf(OnboardingWizardStep.WELCOME_FEATURES)
         var completedCount = 0
-        var demoSeedClicks = 0
+        var demoPreviewClicks = 0
         var importerClicks = 0
 
         launchContent {
@@ -496,7 +497,7 @@ class AppShellAndOnboardingSemanticsTest {
                     onSelectStep = { step = it },
                     onCompleteOnboarding = { completedCount++ },
                     onOpenAdvancedImporter = { importerClicks++ },
-                    onLoadDemoSeedData = { demoSeedClicks++ }
+                    onPreviewDemo = { demoPreviewClicks++ }
                 )
             }
         }.use {
@@ -530,7 +531,7 @@ class AppShellAndOnboardingSemanticsTest {
                 .performScrollTo()
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
                 .performClick()
-            compose.onNodeWithText("加载演示课表")
+            compose.onNodeWithText("预览示例课表")
                 .performScrollTo()
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
                 .performClick()
@@ -540,7 +541,7 @@ class AppShellAndOnboardingSemanticsTest {
             compose.waitForIdle()
 
             assertEquals(1, importerClicks)
-            assertEquals(1, demoSeedClicks)
+            assertEquals(1, demoPreviewClicks)
             assertEquals(1, completedCount)
         }
     }
@@ -745,6 +746,145 @@ class AppShellAndOnboardingSemanticsTest {
             assertEquals(0, saveCredentialsCalls)
             assertEquals(0, autoSyncCalls)
             assertEquals(0, completeCalls)
+        }
+    }
+
+    /** A07 复用生产引导宿主与内置示例，只替换教务网络、持久化回调及页面跳转。 */
+    private class OnboardingDemoPreviewFixtures {
+        var school by mutableStateOf(SchoolDirectory.hautProfile())
+        var importerOpen by mutableStateOf(false)
+        var failPreview = false
+        var openCount = 0
+        var pending: Continuation<Result<HautLiveSyncResult>>? = null
+        var lateResultDelivered = false
+        val effects = mutableListOf<String>()
+        val gateway = OnboardingAcademicSyncGateway(
+            fetchLiveAcademicData = { _, _, _, _ ->
+                effects += "请求教务"
+                val result = suspendCoroutine<Result<HautLiveSyncResult>> { pending = it }
+                lateResultDelivered = true
+                result
+            },
+            applyLiveSyncData = { effects += "写入教务" },
+            saveAuthorizedSyncCredentials = { _, _, _, _ -> effects += "保存凭据" },
+            setAutoSyncEnabled = { effects += "修改自动同步" },
+            completeOnboarding = { effects += "完成引导" },
+            requestWidgetRefresh = { effects += "刷新小组件" }
+        )
+
+        fun openDemo(): TimetableDemoProfile {
+            openCount++
+            check(!failPreview) { "模拟内部错误" }
+            return TimetableDemoProfile()
+        }
+    }
+
+    private fun launchDemoStep(fixture: OnboardingDemoPreviewFixtures, fontScale: Float = 1f) = launchContent {
+        CampusPreviewHarness(fontScale = fontScale, reduceMotion = true) {
+            if (!fixture.importerOpen) {
+                OnboardingFlowScreenHost(
+                    prefs = AppPreferencesState(),
+                    activeSchool = fixture.school,
+                    syncGateway = fixture.gateway,
+                    onOpenAdvancedImporter = { fixture.importerOpen = true },
+                    initialStepIndex = OnboardingWizardStep.ACADEMIC_DATA_SETUP.ordinal,
+                    openDemoProfile = fixture::openDemo
+                )
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h1400dp-xhdpi")
+    fun onboarding_demoFailureKeepsGuideAndRetryExitsWithoutCompleting() {
+        val fixture = OnboardingDemoPreviewFixtures().apply { failPreview = true }
+        launchDemoStep(fixture).use {
+            compose.onNodeWithText("预览示例课表").performScrollTo().performClick()
+            compose.onNodeWithText("示例课表暂时无法打开", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("模拟内部错误", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("退出预览").assertDoesNotExist()
+            compose.onNodeWithTag("onboarding_step_headline")
+                .assert(hasText(OnboardingWizardStep.ACADEMIC_DATA_SETUP.headline))
+            assertTrue(fixture.effects.isEmpty())
+
+            fixture.failPreview = false
+            compose.onNodeWithText("预览示例课表").performScrollTo().performClick()
+            compose.onNodeWithText("示例课表 · 第 8 周").assertIsDisplayed()
+            compose.onNodeWithText("不会更改你的课表", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("大学体育(3)·羽毛球", substring = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("退出预览").assertHeightIsAtLeast(TouchTargetTokens.MinInteractive).performClick()
+            compose.onNodeWithText("示例课表暂时无法打开", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("退出预览").assertDoesNotExist()
+            compose.onNodeWithTag("onboarding_step_headline")
+                .assert(hasText(OnboardingWizardStep.ACADEMIC_DATA_SETUP.headline))
+            assertEquals(2, fixture.openCount)
+            assertTrue(fixture.effects.isEmpty())
+
+            // 仅在用户显式点完成后，才可以退出引导和刷新小组件。
+            compose.onNodeWithTag("onboarding_finish_button").performClick()
+            compose.waitForIdle()
+            assertEquals(listOf("完成引导", "刷新小组件"), fixture.effects)
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h1400dp-xhdpi")
+    fun onboarding_demoSchoolSwitchAndImporterReturnDiscardPreview() {
+        val fixture = OnboardingDemoPreviewFixtures()
+        launchDemoStep(fixture, fontScale = 2f).use {
+            compose.onNodeWithText("预览示例课表").performScrollTo().performClick()
+            compose.onNodeWithText("退出预览").assertIsDisplayed()
+
+            fixture.school = SchoolProfile(
+                id = SchoolId("demo_public_univ"), displayName = "示例公办大学", province = "河南", city = "郑州"
+            )
+            compose.waitForIdle()
+            compose.onNodeWithText("退出预览").assertDoesNotExist()
+            compose.onNodeWithText("预览示例课表").assertDoesNotExist()
+            fixture.school = SchoolDirectory.hautProfile()
+            compose.waitForIdle()
+            compose.onNodeWithText("退出预览").assertDoesNotExist()
+
+            compose.onNodeWithText("网页 / 文件导入").performScrollTo().performClick()
+            compose.waitForIdle()
+            assertTrue(fixture.importerOpen)
+            fixture.importerOpen = false
+            compose.waitForIdle()
+            compose.onNodeWithText("退出预览").assertDoesNotExist()
+            compose.onNodeWithText("预览示例课表").performScrollTo().performClick()
+            compose.onNodeWithText("退出预览").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            assertEquals(2, fixture.openCount)
+            assertTrue(fixture.effects.isEmpty())
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h1400dp-xhdpi")
+    fun onboarding_demoCancelsPendingSyncAndBlocksLateSuccess() {
+        val fixture = OnboardingDemoPreviewFixtures()
+        launchDemoStep(fixture).use {
+            compose.onNodeWithText("学号").performScrollTo().performTextReplacement("20250003")
+            compose.onNodeWithText("统一身份认证密码").performScrollTo().performTextReplacement("sample-entry")
+            compose.onNode(hasText("登录并同步", substring = true) and hasClickAction()).performScrollTo().performClick()
+            compose.onNodeWithText("正在同步…").performScrollTo().assertIsDisplayed()
+            val pending = checkNotNull(fixture.pending)
+
+            compose.onNodeWithText("预览示例课表").performScrollTo().performClick()
+            compose.onNodeWithText("退出预览").assertIsDisplayed()
+            pending.resume(
+                Result.success(
+                    HautLiveSyncResult(
+                        termId = "2025-2026-1", studentProfile = null,
+                        timetableCandidates = emptyList(), gradeAttempts = emptyList()
+                    )
+                )
+            )
+            compose.waitForIdle()
+            assertTrue(fixture.lateResultDelivered)
+            compose.onNodeWithText("退出预览").performClick()
+            compose.onNodeWithText("正在同步…").assertDoesNotExist()
+            assertEquals(listOf("请求教务"), fixture.effects)
         }
     }
 

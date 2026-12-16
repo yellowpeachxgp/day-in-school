@@ -432,20 +432,30 @@ class DefaultAutomationEngine(
     private suspend fun evaluateConditions(
         plan: RunPlan,
         context: RunContext
-    ): List<ConditionResult> = plan.conditionSteps.map { step ->
-        val evaluator = checkNotNull(step.evaluator)
-        val raw = try {
-            evaluator.evaluate(step.spec, context)
-        } catch (error: Throwable) {
-            if (error is CancellationException || error is Error) throw error
-            ConditionResult(
-                conditionType = step.spec.type,
-                passed = false,
-                certainty = Certainty.UNKNOWN,
-                reason = "条件求值异常（" + safeErrorName(error) + "），按不通过"
-            )
+    ): List<ConditionResult> {
+        val unconfirmed = plan.conditionSteps.firstOrNull {
+            it.spec.type == BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION &&
+                it.spec.config.obj("termsAccepted")?.boolOrNull() != true
         }
-        normalizeConditionResult(step.spec, raw)
+        if (unconfirmed != null) {
+            return listOf(ConditionResult(unconfirmed.spec.type, false, certainty = Certainty.UNKNOWN,
+                reason = "请先阅读并同意天气服务条款，尚未读取课表、位置或天气"))
+        }
+        return plan.conditionSteps.map { step ->
+            val evaluator = checkNotNull(step.evaluator)
+            val raw = try {
+                evaluator.evaluate(step.spec, context)
+            } catch (error: Throwable) {
+                if (error is CancellationException || error is Error) throw error
+                ConditionResult(
+                    conditionType = step.spec.type,
+                    passed = false,
+                    certainty = Certainty.UNKNOWN,
+                    reason = "条件求值异常（" + safeErrorName(error) + "），按不通过"
+                )
+            }
+            normalizeConditionResult(step.spec, raw)
+        }
     }
 
     private fun normalizeConditionResult(spec: ConditionSpec, raw: ConditionResult): ConditionResult {
@@ -469,7 +479,7 @@ class DefaultAutomationEngine(
     }
 
     private fun previewActions(rule: AutomationRule, plan: RunPlan, context: RunContext): List<ActionOutcome> {
-        val quietActive = isQuietHoursActive(rule, context.firedAt)
+        val quietActive = isQuietHoursActive(rule, context.firedAt) || isQuietHoursActive(rule, context.now)
         return plan.actionSteps.map { step ->
             val executor = checkNotNull(step.executor)
             val suffix = when {
@@ -492,7 +502,7 @@ class DefaultAutomationEngine(
         context: RunContext,
         executionFence: ExecutionFence
     ): List<ActionOutcome> {
-        val quietActive = isQuietHoursActive(rule, context.firedAt)
+        val quietActive = isQuietHoursActive(rule, context.firedAt) || isQuietHoursActive(rule, context.now)
         val outcomes = ArrayList<ActionOutcome>(plan.actionSteps.size)
         for (step in plan.actionSteps) {
             executionFence.requireOwned()

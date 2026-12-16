@@ -47,8 +47,8 @@ object BuiltinAutomationTemplates {
         AutomationRuleTemplate(
             id = TEMPLATE_EARLY_RAIN_UMBRELLA,
             title = "早八带伞",
-            description = "工作日早晨检查今天是否有课，并结合校区粗坐标天气预报判断未来 3 小时是否可能降水。天气条款未确认、位置缺失、网络失败、数据过期或降水字段缺失时一律不触发。",
-            requiredEvidence = listOf("课表 Timeline", "校区参考坐标", "MET Norway 天气快照与署名"),
+            description = "工作日早晨检查今天八点到九点前是否还有未开始的课，并结合校区粗坐标天气预报判断未来 3 小时是否可能降水。天气条款未确认、位置缺失、网络失败、数据过期或降水字段缺失时一律不触发。",
+            requiredEvidence = listOf("本学期一周内刷新过的课表", "校区参考坐标", "MET Norway 天气快照与署名"),
             factory = ::earlyRainUmbrella
         ),
         AutomationRuleTemplate(
@@ -140,6 +140,7 @@ object BuiltinAutomationTemplates {
             days = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
         ),
         conditions = listOf(
+            freshTimetable(),
             ConditionSpec(BuiltinAutomationTypes.CONDITION_HAS_CLASS_TODAY),
             ConditionSpec(
                 BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION,
@@ -155,8 +156,7 @@ object BuiltinAutomationTemplates {
             notificationAction(
                 title = "早八天气提醒",
                 body = "未来 3 小时可能有降水，出门前记得带伞。天气来源与署名可在运行记录中查看。"
-            ),
-            ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+            )
         ),
         templateId = TEMPLATE_EARLY_RAIN_UMBRELLA
     )
@@ -221,8 +221,7 @@ object BuiltinAutomationTemplates {
             notificationAction(
                 title = "水电余额提醒",
                 body = "电表余额低于 20 度。今天是周五，记得及时检查水电余额。"
-            ),
-            ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+            )
         ),
         templateId = TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE
     )

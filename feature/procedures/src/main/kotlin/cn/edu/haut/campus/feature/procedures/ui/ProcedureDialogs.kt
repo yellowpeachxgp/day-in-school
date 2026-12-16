@@ -335,10 +335,18 @@ internal fun ProcedureLinkFailureDialog(
             )
         },
         text = {
-            Text(
-                text = stringResource(R.string.cis_procedures_dialog_link_body, failure.url),
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(R.string.cis_procedures_dialog_link_body, failure.url),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                failure.sourceItemId?.let { id ->
+                    CampusTextButton(
+                        label = stringResource(R.string.cis_procedures_copy_url),
+                        onClick = { onAction(ProceduresUiAction.CopySource(id, failure.url)) }
+                    )
+                }
+            }
         },
         confirmButton = {
             if (failure.sourceItemId != null) {

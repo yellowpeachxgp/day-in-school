@@ -14,6 +14,7 @@ import cn.edu.haut.campus.core.timeline.PersonalEventStore
 import cn.edu.haut.campus.core.timeline.TimelineEventId
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
+import java.time.Instant
 import java.time.ZoneId
 
 /** 本地通知端口。implementation 必须用 actionExecutionKey 派生稳定通知 ID，重试只做同 ID 更新。 */
@@ -26,6 +27,26 @@ interface LocalNotificationActionPort {
         channel: String?,
         deeplink: String?
     ): Boolean
+}
+
+/** 通知只允许指向本次本地运行记录，不执行规则配置中的外部地址。 */
+data class AutomationRunLink(val ruleDigest: String, val runId: String, val expiresAt: Instant) {
+    fun encode(): String = "automation/run/$ruleDigest/$runId/${expiresAt.toEpochMilli()}"
+
+    companion object {
+        private val path = Regex("automation/run/([a-f0-9]{64})/(run-[a-f0-9]{40})/([0-9]{1,18})")
+
+        fun forContext(ctx: RunContext) = AutomationRunLink(
+            AutomationKeys.sha256Hex(ctx.rule.id), ctx.runId, ctx.validUntil ?: ctx.now.plusSeconds(3600)
+        )
+
+        fun parse(raw: String?, now: Instant): AutomationRunLink? {
+            val match = path.matchEntire(raw ?: return null) ?: return null
+            val (digest, runId, expiry) = match.destructured
+            val expiresAt = Instant.ofEpochMilli(expiry.toLong())
+            return AutomationRunLink(digest, runId, expiresAt).takeIf { now.isBefore(expiresAt) }
+        }
+    }
 }
 
 /** 首页卡片/小组件刷新端口；刷新本身必须无并发副作用，重复调用只产生等价刷新。 */
@@ -63,7 +84,7 @@ class LocalNotificationActionExecutor(
             title = title,
             body = body,
             channel = spec.config.str("channel"),
-            deeplink = spec.config.str("deeplink")
+            deeplink = AutomationRunLink.forContext(ctx).encode()
         ) == true
         return ActionOutcome(
             actionType = type,

@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.automation.android.AutomationRuntime
 import cn.edu.haut.campus.core.automation.android.AutomationRuntimeCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ExtensionPluginWipeRegistration
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.designsystem.LauncherIconAliasReconciler
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
@@ -14,12 +15,14 @@ import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncRuntimeRegistration
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncScheduler
+import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import cn.edu.haut.campus.widget.nextclass.NextClassAppWidgetProvider
 import cn.edu.haut.campus.widget.timeline.TimelineAppWidgetProvider
 import cn.edu.haut.campus.widget.today.ParcelAppWidgetProvider
 import cn.edu.haut.campus.widget.today.TodayAppWidgetProvider
 import cn.edu.haut.campus.widget.week.WeekAppWidgetProvider
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,7 +67,9 @@ class HautCampusApplication : Application() {
             },
             afterSwitch = { active ->
                 E2eeSyncRuntimeRegistration.register(this, active.repository)
-                E2eeSyncScheduler.rescheduleForActiveSession(this, active)
+                if (active.repository.profileDataWiper.wipeState.value.allowsAccess) {
+                    E2eeSyncScheduler.rescheduleForActiveSession(this, active)
+                }
             }
         )
         sessions.registerLifecycleHook(
@@ -78,6 +83,7 @@ class HautCampusApplication : Application() {
                 old?.let { UtilitySamplingWorker.cancelPeriodicWork(this, it) }
             },
             afterSwitch = { active ->
+                CloudBrowserLogin.registerWipe(active)
                 UtilitySamplingWorker.schedulePeriodicWork(this, active)
                 ReminderCoordinator.bind(this, active).initialize()
                 FocusCoordinator.bind(this, active)
@@ -86,6 +92,7 @@ class HautCampusApplication : Application() {
                         scope: cn.edu.haut.campus.core.model.SchoolAccountScope,
                         reason: String
                     ): Boolean {
+                        if (!active.repository.profileDataWiper.wipeState.value.allowsAccess) return false
                         // 首页卡片由 Room Flow 驱动；这里执行既有自节流的教务/水电刷新，成功后广播小组件。
                         val academicHealthy = if (!active.repository.supportsHautServices) {
                             true // 离线学校没有远程学业刷新；本地 Room Flow + 小组件刷新本身就是有效路径
@@ -108,12 +115,28 @@ class HautCampusApplication : Application() {
                 }
                 AutomationRuntime.bind(this@HautCampusApplication, active, automationRefreshPort)
                 cn.edu.haut.campus.core.inbox.android.InboxRuntime.bind(this@HautCampusApplication, active)
+                if (!active.repository.profileDataWiper.wipeState.value.allowsAccess) return@registerLifecycleHook
                 AutomationRuntimeCoordinator.enqueueImmediate(
                     this@HautCampusApplication,
                     AccountBackgroundScope.from(active),
                     "account-active"
                 )
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(this)
+            }
+        )
+        // 会话钩子按名称排序。所有清理钩子装配后、首次发布就绪前续清，失败时保留封闭状态供手动重试。
+        sessions.registerLifecycleHook(
+            key = "profile_data_wipe_recovery",
+            beforeSwitch = {},
+            afterSwitch = { active ->
+                val wiper = active.repository.profileDataWiper
+                try {
+                    wiper.resumePendingWipe()
+                } catch (failure: IOException) {
+                    if (wiper.wipeState.value.phase != ProfileDataWipePhase.FAILED) {
+                        throw failure
+                    }
+                }
             }
         )
         applicationScope.launch {

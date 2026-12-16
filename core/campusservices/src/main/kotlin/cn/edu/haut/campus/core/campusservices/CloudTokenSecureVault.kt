@@ -135,6 +135,6 @@ class CloudTokenSecureVault(
     }
 
     fun wipe() {
-        healCorruptedKeyAndStorage()
+        wipeAccountStorage(prefs, keyAlias)
     }
 }

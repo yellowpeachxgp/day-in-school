@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachCard
@@ -55,6 +56,7 @@ import cn.edu.haut.campus.feature.automation.state.AutomationUiAction
 internal fun AutomationRuleEditorSection(
     draft: AutomationEditorDraft,
     onAction: (AutomationUiAction) -> Unit,
+    recentRuns: List<AutomationRun> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     fun update(transform: (AutomationEditorDraft) -> AutomationEditorDraft) {
@@ -91,6 +93,27 @@ internal fun AutomationRuleEditorSection(
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
         AutomationSafetyGuardrailCard()
+
+        if (draft.commuteTime && draft.travelMinutesText.isBlank()) {
+            Text(stringResource(R.string.cis_automation_need_travel_time), color = MaterialTheme.colorScheme.error)
+        }
+        if (draft.weatherPrecipitation && !draft.weatherTermsAccepted) {
+            Text(stringResource(R.string.cis_automation_need_weather_consent), color = MaterialTheme.colorScheme.error)
+        }
+        if (recentRuns.isNotEmpty()) {
+            XPeachWell(modifier = Modifier.fillMaxWidth().testTag("automation_editor_recent_runs")) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    Text(stringResource(R.string.cis_automation_editor_recent_runs), style = MaterialTheme.typography.titleSmall)
+                    recentRuns.forEach { run ->
+                        val status = resolveRunStatusVisual(run)
+                        Text(stringResource(R.string.cis_automation_recent_run, formatAutomationInstant(run.firedAt), status.label))
+                        run.evaluations.firstOrNull { !it.effectivePassed }?.reason?.let {
+                            Text(text = it, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
 
         draft.error?.let { validationError ->
             XPeachWell(
@@ -175,6 +198,30 @@ internal fun AutomationRuleEditorSection(
                     testTag = "automation_switch_rule_enabled"
                 ) { value ->
                     update { it.copy(enabled = value) }
+                }
+                EditorSwitchRow(
+                    title = stringResource(R.string.cis_automation_quiet_title),
+                    subtitle = stringResource(R.string.cis_automation_quiet_hint, draft.quietZone.id),
+                    checked = draft.quietEnabled,
+                    testTag = "automation_switch_quiet_hours"
+                ) { value -> update { it.copy(quietEnabled = value) } }
+                if (draft.quietEnabled) {
+                    EditorAdaptivePair(
+                        first = { field ->
+                            AutomationEditorTextField(
+                                value = draft.quietStartText,
+                                label = stringResource(R.string.cis_automation_quiet_start),
+                                modifier = field
+                            ) { value -> update { it.copy(quietStartText = value.take(5)) } }
+                        },
+                        second = { field ->
+                            AutomationEditorTextField(
+                                value = draft.quietEndText,
+                                label = stringResource(R.string.cis_automation_quiet_end),
+                                modifier = field
+                            ) { value -> update { it.copy(quietEndText = value.take(5)) } }
+                        }
+                    )
                 }
             }
         }

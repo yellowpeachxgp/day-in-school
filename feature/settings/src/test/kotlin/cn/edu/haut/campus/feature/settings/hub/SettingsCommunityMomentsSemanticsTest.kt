@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.model.CampusCommunityBulletin
+import cn.edu.haut.campus.core.model.CampusContentAvailability
 import cn.edu.haut.campus.core.model.CampusMomentsSnapshot
 import cn.edu.haut.campus.feature.settings.hub.preview.CampusCommunityPreviewFixtures
 import cn.edu.haut.campus.feature.settings.hub.ui.CampusCommunityScreenContent
@@ -37,6 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 
 /**
  * N-02d 无障碍语义、48dp 触控区、10 态 CampusStateContainer 与 D2 边界测试。
@@ -47,6 +50,46 @@ class SettingsCommunityMomentsSemanticsTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun campusCatalogShowsVersionAndLocalExpiryEvenWhenAllListsAreEmpty() {
+        val base = CampusCommunityPreviewFixtures.richContent
+        val period = CampusContentAvailability(
+            campusName = "莲花街校区",
+            validUntilEpochMillis = Instant.parse("2099-01-01T00:00:00Z").toEpochMilli()
+        )
+        val published = base.prefs.campusCommunityCatalog.copy(
+            version = 41L,
+            isFromCloud = true,
+            bulletin = CampusCommunityBulletin(title = "限时活动公告", availability = period),
+            clubs = emptyList(),
+            competitions = emptyList(),
+            channels = emptyList()
+        )
+        var catalog by mutableStateOf(published)
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, fontScale = 1f, reduceMotion = true) {
+                CampusCommunityScreenContent(
+                    state = base.copy(prefs = base.prefs.copy(campusCommunityCatalog = catalog)),
+                    actions = CampusCommunityPreviewFixtures.previewActions,
+                    initialTab = 1,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("云端目录 · 版本 41").assertExists()
+        composeRule.onNodeWithText("限时活动公告").assertExists()
+        composeRule.onNodeWithText("莲花街校区 · 截止 2099-01-01 08:00:00 · 北京时间").assertExists()
+        composeRule.runOnIdle {
+            catalog = published.copy(
+                version = 42L,
+                bulletin = published.bulletin.copy(availability = period.copy(validUntilEpochMillis = 1L))
+            )
+        }
+        composeRule.onNodeWithText("云端目录 · 版本 42").assertExists()
+        composeRule.onNodeWithText("限时活动公告").assertDoesNotExist()
+        composeRule.onNodeWithText("当前校区暂无有效竞赛，可稍后刷新。").assertExists()
+    }
 
     @Test
     fun momentsPostCard_likeAndFavoriteButtonsExposeA11ySemanticsAnd48dpTouchTargets() {
