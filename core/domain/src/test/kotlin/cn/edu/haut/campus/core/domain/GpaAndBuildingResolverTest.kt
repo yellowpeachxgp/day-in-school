@@ -136,6 +136,60 @@ class GpaAndBuildingResolverTest {
     }
 
     @Test
+    fun partialPointsOnlySuppressAffectedPeriodsAndKeepOfficialSummaries() {
+        val known = GradeAttempt(
+            id = "a", termId = "2025-1", academicYear = "2025", termNumber = 1,
+            courseKey = "a", name = "数学", credits = BigDecimal.ONE, rawGrade = "90",
+            gradePoint = BigDecimal("4"), syncedAt = Instant.EPOCH
+        )
+        val missing = known.copy(id = "b", courseKey = "b", name = "物理", gradePoint = null)
+        val next = known.copy(id = "c", courseKey = "c", termId = "2025-2", termNumber = 2)
+        val previous = known.copy(id = "d", courseKey = "d", termId = "2024-1", academicYear = "2024")
+        val attempts = listOf(known, missing, next, previous)
+
+        val local = GpaCalculator.calculateReport(attempts, known.termId, known.academicYear)
+        assertNull(local.cumulativeGpa)
+        assertNull(local.currentTermGpa)
+        assertNull(local.currentAcademicYearGpa)
+        val trend = local.termTrends.associateBy { it.termId }
+        assertNull(trend.getValue(known.termId).gpa)
+        assertEquals(GpaSourceType.INSUFFICIENT_RULE, trend.getValue(known.termId).sourceType)
+        assertEquals(BigDecimal("4.00"), trend.getValue(next.termId).gpa)
+        val complete = GpaCalculator.calculateReport(attempts, previous.termId, previous.academicYear)
+        assertEquals(BigDecimal("4.00"), complete.currentTermGpa)
+        assertEquals(BigDecimal("4.00"), complete.currentAcademicYearGpa)
+
+        val official = OfficialGpaSnapshot(
+            cumulativeGpa = null,
+            termGpas = mapOf(known.termId to BigDecimal("3.75")),
+            academicYearGpas = mapOf(known.academicYear to BigDecimal("3.80")),
+            fetchedAt = Instant.EPOCH, fieldDefinitionNote = "教务汇总"
+        )
+        val report = GpaCalculator.calculateReport(attempts, known.termId, known.academicYear, officialSnapshot = official)
+        assertNull(report.cumulativeGpa)
+        assertEquals(BigDecimal("3.75"), report.currentTermGpa)
+        assertEquals(BigDecimal("3.80"), report.currentAcademicYearGpa)
+        val officialPoint = report.termTrends.single { it.termId == known.termId }
+        assertEquals(GpaSourceType.OFFICIAL_JW, officialPoint.sourceType)
+        assertEquals(report.currentTermGpa, officialPoint.gpa)
+    }
+
+    @Test
+    fun excludedAttemptsDoNotMakeAPeriodIncomplete() {
+        val known = GradeAttempt(
+            id = "a", termId = "t", academicYear = "2025", termNumber = 1, courseKey = "a",
+            name = "数学", credits = BigDecimal.ONE, rawGrade = "90", gradePoint = BigDecimal("4"),
+            syncedAt = Instant.EPOCH
+        )
+        val pass = known.copy(id = "b", courseKey = "b", gradePoint = null, attemptType = AttemptType.PASS_FAIL)
+        val retaken = known.copy(id = "a0", gradePoint = null, passed = false)
+        val report = GpaCalculator.calculateReport(listOf(pass, retaken, known), known.termId, known.academicYear)
+        assertEquals(BigDecimal("4.00"), report.currentTermGpa)
+        assertEquals(report.currentTermGpa, report.currentAcademicYearGpa)
+        assertEquals(report.currentTermGpa, report.termTrends.single().gpa)
+    }
+
+    @Test
     fun `GPA calculator prioritizes official JW snapshot when available`() {
         val attempts = listOf(
             GradeAttempt(

@@ -154,6 +154,65 @@ class CampusDiningRecommenderTest {
     }
 
     @Test
+    fun allAvoidedDishesStayOutOfRecommendationsAndNotifications() {
+        val reviews = CampusDiningRecommender.OPERATING_CANTEENS.flatMap { canteen ->
+            canteen.lunchDinnerDishes.map { name ->
+                CanteenDishReview(canteen.buildingId + name, canteen.buildingId, name, stars = 1)
+            }
+        }
+        val date = LocalDate.of(2026, 11, 7)
+        val dinner = CampusDiningRecommender.buildRecommendation(
+            date, date.atTime(18, 0).atZone(HAUT_ZONE_ID).toInstant(),
+            emptyList(), testBuildings, shuffleOffset = 2, userReviews = reviews
+        )
+        assertTrue(dinner.allCandidates.isNotEmpty())
+        assertTrue(dinner.allCandidates.all { it.recommendedDishes.isEmpty() })
+        assertTrue(dinner.notificationBody.contains("当前无符合偏好的菜品"))
+        assertTrue(dinner.notificationTitle.contains("参考★"))
+    }
+
+    @Test
+    fun favoritesRespectCatalogAndMenuSlotsWithoutDroppingPersonalDishes() {
+        val canteen = CampusDiningRecommender.OPERATING_CANTEENS.first { it.buildingId == "b_canteen1" }
+        val breakfast = canteen.brunchDishes.take(2)
+        val custom = "自建菜品"
+        val reviews = (breakfast + custom).map { name ->
+            CanteenDishReview(name, canteen.buildingId, name, stars = 5)
+        }
+        val date = LocalDate.of(2026, 11, 7)
+        fun dishesAt(hour: Int) = CampusDiningRecommender.buildRecommendation(
+            date, date.atTime(hour, 0).atZone(HAUT_ZONE_ID).toInstant(),
+            emptyList(), testBuildings, userReviews = reviews
+        ).allCandidates.first { it.profile.buildingId == canteen.buildingId }.recommendedDishes
+
+        val dinner = dishesAt(18)
+        val brunch = dishesAt(9)
+        for (name in breakfast) {
+            assertTrue(dinner.none { it.contains(name) })
+            assertTrue(brunch.any { it.contains(name) })
+        }
+        assertTrue(dinner.any { it.contains(custom) })
+        assertTrue(brunch.any { it.contains(custom) })
+    }
+
+    @Test
+    fun presetWeightsAreNotPersonalReviews() {
+        val item = CampusDiningRecommender.DEFAULT_DISH_CATALOG.first()
+        fun rating(vararg reviews: CanteenDishReview) =
+            CampusDiningRecommender.aggregateDishRatings(reviews.toList(), item.canteenBuildingId)
+                .single { it.dishName == item.dishName }
+
+        val sample = rating()
+        assertTrue(sample.hasPresetRating)
+        assertEquals(0, sample.totalReviewCount)
+        assertEquals("预设示例：" + item.sampleComment, sample.displayComment)
+        val review = CanteenDishReview("a", item.canteenBuildingId, item.dishName, stars = 4)
+        assertEquals(1, rating(review).totalReviewCount)
+        assertEquals(sample.displayComment, rating(review).displayComment)
+        assertEquals("我的评价", rating(review.copy(comment = "我的评价")).displayComment)
+    }
+
+    @Test
     fun canteenDishReviews_codecAndRecommendationRespectStarRatings() {
         val reviews = listOf(
             CanteenDishReview(
@@ -191,6 +250,9 @@ class CampusDiningRecommenderTest {
         val favorited = aggregated.first { it.dishName == "自选秘制叉烧饭" }
         assertTrue(avoided.isAvoidedByUser)
         assertTrue(favorited.isFavoritedByUser)
+        assertTrue(!favorited.hasPresetRating)
+        assertEquals(1, favorited.totalReviewCount)
+        assertEquals("叉烧入味", favorited.displayComment)
 
         val date = LocalDate.of(2026, 11, 7)
         val nowAt1200 = date.atTime(12, 0).atZone(HAUT_ZONE_ID).toInstant()

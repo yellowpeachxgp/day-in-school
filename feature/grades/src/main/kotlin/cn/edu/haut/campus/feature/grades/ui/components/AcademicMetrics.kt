@@ -186,13 +186,14 @@ internal fun TermTrendChart(
     val lineColor = XPeachTheme.readablePrimary
     val values = points.map { pt ->
         when (metricIndex) {
-            0 -> pt.gpa?.toFloat() ?: 0f
-            1 -> pt.weightedAverageScore?.toFloat() ?: 0f
+            0 -> pt.gpa?.toFloat()
+            1 -> pt.weightedAverageScore?.toFloat()
             else -> pt.earnedCredits.toFloat()
         }
     }
-    val maxVal = (values.maxOrNull() ?: 4.0f).coerceAtLeast(1f)
-    val minVal = (values.minOrNull() ?: 0f).coerceAtLeast(0f)
+    val available = values.filterNotNull()
+    val maxVal = (available.maxOrNull() ?: 4.0f).coerceAtLeast(1f)
+    val minVal = (available.minOrNull() ?: 0f).coerceAtLeast(0f)
     val span = (maxVal - minVal).coerceAtLeast(0.5f)
     val metricLabel = when (metricIndex) {
         0 -> stringResource(R.string.cis_grades_metric_gpa)
@@ -209,15 +210,17 @@ internal fun TermTrendChart(
                 .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
                 .semantics { contentDescription = chartA11y }
         ) {
-            if (values.isEmpty()) return@Canvas
+            if (privacyMasked || available.isEmpty()) return@Canvas
             val stepX = if (values.size > 1) size.width / (values.size - 1) else size.width / 2f
             val path = Path()
 
+            // 缺失学期保留空位，不能画成零分或连到上一个有数据的学期。
             values.forEachIndexed { idx, v ->
+                if (v == null) return@forEachIndexed
                 val x = if (values.size > 1) idx * stepX else size.width / 2f
                 val normalized = ((v - minVal) / span).coerceIn(0f, 1f)
                 val y = size.height * (1f - normalized)
-                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (idx == 0 || values[idx - 1] == null) path.moveTo(x, y) else path.lineTo(x, y)
                 drawCircle(
                     color = lineColor,
                     radius = TouchTargetTokens.MetricChartPointRadius.toPx(),

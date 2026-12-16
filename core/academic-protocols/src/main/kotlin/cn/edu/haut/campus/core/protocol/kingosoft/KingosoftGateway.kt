@@ -283,16 +283,20 @@ class KingosoftGateway(
         val grouped = LinkedHashMap<String, MutableList<RemoteMeeting>>()
         val teachers = HashMap<String, String>()
         for (row in table.rows) {
-            val sections = KingosoftParsers.sections(row.getOrNull(0)) ?: continue
+            val sections = KingosoftParsers.sections(row.getOrNull(0))
             for (entry in weekdayByColumn.entries) {
                 val cell = row.getOrNull(entry.key)?.takeIf { it.isNotBlank() } ?: continue
                 val lines = cell.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 val name = lines.firstOrNull() ?: continue
+                val weeks = KingosoftParsers.weeks(lines.getOrNull(3))
+                if (sections == null || weeks.isEmpty()) {
+                    throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "青果课表的节次或周次无效")
+                }
                 grouped.getOrPut(name) { ArrayList() } += RemoteMeeting(
                     weekday = entry.value,
                     startSection = sections.first,
                     endSection = sections.last,
-                    weeks = KingosoftParsers.weeks(lines.getOrNull(3)),
+                    weeks = weeks,
                     location = lines.getOrNull(2),
                     teacher = lines.getOrNull(1)
                 )

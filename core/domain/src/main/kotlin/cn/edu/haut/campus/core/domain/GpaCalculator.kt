@@ -50,6 +50,8 @@ object GpaCalculator {
 
         var totalEarnedCredits = BigDecimal.ZERO
         var missingGradePointCourses = 0
+        val incompleteTerms = mutableSetOf<String>()
+        val incompleteYears = mutableSetOf<String>()
 
         for ((courseKey, courseAttempts) in groupedByCourse) {
             val sortedAttempts = courseAttempts.sortedWith(
@@ -106,6 +108,8 @@ object GpaCalculator {
             val resolvedPoint = resolveCourseGradePoint(chosen, policy)
             if (resolvedPoint == null) {
                 missingGradePointCourses++
+                incompleteTerms += chosen.termId
+                incompleteYears += chosen.academicYear
                 auditItems.add(
                     CourseGradeAuditItem(
                         courseKey = courseKey,
@@ -157,15 +161,22 @@ object GpaCalculator {
         val cumulativeGpa = officialSnapshot?.cumulativeGpa?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
             ?: weightedAllGpa
 
-        val currentTermGpa = if (currentTermId != null) {
-            officialSnapshot?.termGpas?.get(currentTermId)?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
-                ?: computeWeightedGpa(selectedForGpa.filter { it.first.termId == currentTermId })
-        } else null
+        // 官方汇总按各自口径优先。缺失的课程绩点只阻止计算它所属的学期和学年。
+        fun localTermGpa(termId: String): BigDecimal? {
+            if (termId in incompleteTerms) return null
+            return computeWeightedGpa(selectedForGpa.filter { it.first.termId == termId })
+        }
 
-        val currentAcademicYearGpa = if (currentAcademicYear != null) {
-            officialSnapshot?.academicYearGpas?.get(currentAcademicYear)?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
-                ?: computeWeightedGpa(selectedForGpa.filter { it.first.academicYear == currentAcademicYear })
-        } else null
+        val currentTermGpa = currentTermId?.let { termId ->
+            officialSnapshot?.termGpas?.get(termId)?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
+                ?: localTermGpa(termId)
+        }
+        val currentAcademicYearGpa = currentAcademicYear?.let { year ->
+            officialSnapshot?.academicYearGpas?.get(year)?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
+                ?: if (year in incompleteYears) null else {
+                    computeWeightedGpa(selectedForGpa.filter { it.first.academicYear == year })
+                }
+        }
 
         // 生成学期趋势点
         val termGroups = attempts.groupBy { it.termId }
@@ -175,9 +186,8 @@ object GpaCalculator {
         ).map { (termId, termAttempts) ->
             val first = termAttempts.first()
             val label = "${first.academicYear} (${first.termNumber})"
-            val termSelected = selectedForGpa.filter { it.first.termId == termId }
             val officialTermGpa = officialSnapshot?.termGpas?.get(termId)?.setScale(DISPLAY_SCALE, RoundingMode.HALF_UP)
-            val termGpa = officialTermGpa ?: computeWeightedGpa(termSelected)
+            val termGpa = officialTermGpa ?: localTermGpa(termId)
             val termSource = when {
                 officialTermGpa != null -> GpaSourceType.OFFICIAL_JW
                 termGpa != null -> GpaSourceType.LOCAL_WEIGHTED_FROM_JW_POINTS
@@ -219,7 +229,7 @@ object GpaCalculator {
         }
 
         if (hasUnresolvedScoredCourses) {
-            diagnosticNotes.add("有 $missingGradePointCourses 门课程仅有原始分数而缺少教务课程绩点；依据规范未套用未经核实的公式（国际学生 5.0 规定不适用于普通本科），故总 GPA 标为「不足以可靠计算」。")
+            diagnosticNotes.add("有 $missingGradePointCourses 门课程缺少教务绩点，相关学期、学年和总 GPA 仅在有相应教务汇总时展示。未套用其他换算公式（国际学生 5.0 规定不适用于普通本科）。")
         }
 
         val sourceExplanation = when (primarySource) {

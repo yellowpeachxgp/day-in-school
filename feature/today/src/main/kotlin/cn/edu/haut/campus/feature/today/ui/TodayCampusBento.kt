@@ -358,7 +358,8 @@ internal fun TodayCampusBentoSection(
             id = HomeCardModule.CAMPUS_DINING.id,
             title = HomeCardModule.CAMPUS_DINING.title,
             badgeText = mealRecommendation.primaryCandidate.profile.shortName,
-            subtitle = mealRecommendation.primaryCandidate.recommendedDishes.take(2).joinToString(" / "),
+            subtitle = mealRecommendation.primaryCandidate.recommendedDishes.take(2).joinToString(" / ")
+                .ifBlank { "当前无符合偏好的菜品" },
             highlighted = mealRecommendation.isWithinOneHourBeforeEnd,
             provenanceKind = ProvenanceBadgeKind.ESTIMATED,
             actionPillText = "去导航",

@@ -54,54 +54,28 @@ object TeachingWeekCalculator {
 }
 
 object WeeksSetParser {
+    // 选课协议可表达 80 周，课表编辑和本校导入另按各自的上限校验。
+    private const val MAX_WEEK = 80
+    private val segmentPattern = Regex(
+        """第?\s*(\d{1,2})(?:\s*[-~～至—]\s*(\d{1,2}))?\s*周?\s*(?:[单双]周?|\([单双]周?\)|（[单双]周?）)?"""
+    )
 
     /**
      * 解析正方教务常见周次字符串（如 "1-16周", "1-15周(单)", "2-16周(双)", "1-4周,7-14周(双),16周"）为精确周集合。
      */
     fun parse(raw: String): Set<Int> {
         if (raw.isBlank()) return emptySet()
-        val normalized = raw
-            .replace("，", ",")
-            .replace("；", ",")
-            .replace(";", ",")
-            .replace(" ", "")
-
         val result = sortedSetOf<Int>()
-        for (segment in normalized.split(",").filter { it.isNotBlank() }) {
-            val isOddOnly = segment.contains("单")
-            val isEvenOnly = segment.contains("双")
-            val cleaned = segment
-                .replace(Regex("\\(.*?\\)|（.*?）"), "")
-                .replace("单周", "")
-                .replace("双周", "")
-                .replace("单", "")
-                .replace("双", "")
-                .replace("第", "")
-                .replace("周", "")
-                .trim()
-
-            if (cleaned.isEmpty()) continue
-            val rangeParts = cleaned.split("-")
-            val candidates = when (rangeParts.size) {
-                1 -> listOfNotNull(rangeParts[0].toIntOrNull())
-                2 -> {
-                    val start = rangeParts[0].toIntOrNull()
-                    val end = rangeParts[1].toIntOrNull()
-                    if (start != null && end != null && start <= end) {
-                        (start..end).toList()
-                    } else {
-                        emptyList()
-                    }
-                }
-                else -> emptyList()
-            }
-
-            for (week in candidates) {
-                when {
-                    isOddOnly && week % 2 != 0 -> result.add(week)
-                    isEvenOnly && week % 2 == 0 -> result.add(week)
-                    !isOddOnly && !isEvenOnly -> result.add(week)
-                }
+        for (segment in raw.split(',', '，', ';', '；', '、')) {
+            val match = segmentPattern.matchEntire(segment.trim()) ?: return emptySet()
+            val first = match.groupValues[1].toInt()
+            val last = match.groupValues[2].toIntOrNull() ?: first
+            if (first !in 1..MAX_WEEK || last !in first..MAX_WEEK) return emptySet()
+            val odd = '单' in segment
+            val even = '双' in segment
+            for (week in first..last) {
+                if (odd && week % 2 == 0 || even && week % 2 == 1) continue
+                result.add(week)
             }
         }
         return result
@@ -117,17 +91,10 @@ object WeeksSetParser {
 
         val min = sorted.first()
         val max = sorted.last()
-        val fullRange = (min..max).toSet()
-        if (weeks == fullRange) {
-            return "${min}-${max}周"
-        }
-        val oddRange = (min..max).filter { it % 2 == 1 }.toSet()
-        if (sorted.size >= 3 && weeks == oddRange) {
-            return "${min}-${max}单周"
-        }
-        val evenRange = (min..max).filter { it % 2 == 0 }.toSet()
-        if (sorted.size >= 3 && weeks == evenRange) {
-            return "${min}-${max}双周"
+        val gaps = sorted.zipWithNext { a, b -> b.toLong() - a }
+        if (gaps.all { it == 1L }) return "${min}-${max}周"
+        if (sorted.size >= 3 && gaps.all { it == 2L }) {
+            return if (min % 2 == 1) "${min}-${max}单周" else "${min}-${max}双周"
         }
 
         val ranges = mutableListOf<String>()

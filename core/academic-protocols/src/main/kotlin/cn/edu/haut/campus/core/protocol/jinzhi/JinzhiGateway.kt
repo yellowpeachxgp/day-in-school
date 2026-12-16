@@ -154,6 +154,7 @@ class JinzhiGateway(
             )
         val nameColumn = table.column(*COURSE_ALIASES)
         val timeColumn = table.column("上课时间", "时间", "节次", "上课节次")
+            ?: throw TransportFailure(AcademicError.PAGE_CHANGED, "金智课表缺少上课时间列")
         val placeColumn = table.column("上课地点", "地点", "教室", "场地")
         val teacherColumn = table.column("任课教师", "教师", "老师", "主讲教师")
         val codeColumn = table.column("课程代码", "课程号", "课程编号")
@@ -167,7 +168,8 @@ class JinzhiGateway(
             val draft = drafts.getOrPut(key) {
                 CourseDraft(key, name, teacher, code, credit(creditColumn?.let { table.value(row, it) }))
             }
-            val meeting = JinzhiSchedule.parse(table.value(row, timeColumn)) ?: continue
+            val meeting = JinzhiSchedule.parse(table.value(row, timeColumn))
+                ?: throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "金智课表的星期、节次或周次无效")
             draft.meetings += RemoteMeeting(
                 weekday = meeting.weekday,
                 startSection = meeting.startSection,

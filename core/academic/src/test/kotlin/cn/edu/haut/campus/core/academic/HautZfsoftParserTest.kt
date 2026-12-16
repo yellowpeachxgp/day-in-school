@@ -136,6 +136,21 @@ class HautZfsoftParserTest {
     }
 
     @Test
+    fun csvScheduleHonorsEditorLimitsAndRejectsPartialRows() {
+        val valid = "数学,王老师,7,25,30,29-30周,教学楼"
+        val lesson = HautZfsoftParser.parseCsvSchedule(valid).single()
+        assertEquals(30, lesson.endPeriod)
+        assertEquals(setOf(29, 30), lesson.weeks)
+        for (fields in listOf("3,0,1,2周", "3,4,3,1周", "3,1,31,1周", "3,1,2,31周",
+            "3,1,2,1-2147483647", "3,1,2,1-3；错误", "3,1,2,", "3,1,2", "8,1,2,1周")) {
+            val failure = runCatching {
+                HautZfsoftParser.parseCsvSchedule(valid + "\n物理,李老师," + fields + ",教学楼")
+            }.exceptionOrNull()
+            assertEquals(fields, "SOURCE_DATA_INVALID", (failure as? AcademicReadException)?.code)
+        }
+    }
+
+    @Test
     fun `parseCsvSchedule parses custom local CSV courses`() {
         val csv = """
             # 课程名,教师,星期(1-7),开始节,结束节,周次,教室,学分

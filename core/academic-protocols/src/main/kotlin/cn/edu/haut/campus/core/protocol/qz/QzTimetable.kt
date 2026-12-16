@@ -1,8 +1,10 @@
 package cn.edu.haut.campus.core.protocol.qz
 
+import cn.edu.haut.campus.core.model.AcademicError
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.protocol.RemoteCourse
 import cn.edu.haut.campus.core.protocol.RemoteMeeting
+import cn.edu.haut.campus.core.protocol.TransportFailure
 import java.math.BigDecimal
 
 /**
@@ -79,10 +81,16 @@ internal object QzTimetableGrid {
         if (lines.isEmpty()) return null
         val name = lines[0]
         if (name.isEmpty()) return null
+        // 允许省略周次行。显式周次损坏时不能把该行当成教室并发布空周次。
         val weeksIndex = lines.indices.firstOrNull { index ->
-            index > 0 && '周' in lines[index] && QzScheduleText.parseWeeks(lines[index]).isNotEmpty()
+            val line = lines[index]
+            index > 0 && '周' in line && (line.first().isDigit() || line.startsWith("第"))
         } ?: -1
-        val weeks = if (weeksIndex > 0) QzScheduleText.parseWeeks(lines[weeksIndex]) else emptySet()
+        val weeks = if (weeksIndex > 0) {
+            QzScheduleText.parseWeeks(lines[weeksIndex]).ifEmpty {
+                throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "强智课表的周次无效")
+            }
+        } else emptySet()
         val location = when {
             weeksIndex > 0 -> lines.getOrNull(weeksIndex + 1)
             weeksIndex < 0 -> lines.getOrNull(2)
@@ -112,21 +120,26 @@ internal object QzTimetableGrid {
 internal object QzTimetableJson {
 
     fun parse(root: JsonValue): List<RemoteCourse> {
-        val items = root.asArrOrNull?.items ?: root.arr("kbList") ?: root.arr("items").orEmpty()
+        val items = root.asArrOrNull?.items ?: root.arr("kbList") ?: root.arr("items")
+            ?: throw TransportFailure(AcademicError.PAGE_CHANGED, "强智课表缺少课程列表")
         val accumulator = CourseAccumulator()
         for (item in items) {
-            if (item.asObjOrNull == null) continue
+            if (item.asObjOrNull == null) throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "强智课表行无效")
             val name = QzJson.text(item, "kcmc", "courseName", "name")?.trim().orEmpty()
-            if (name.isEmpty()) continue
+            if (name.isEmpty()) throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "强智课表缺少课程名称")
             val teacher = QzJson.text(item, "xm", "teacher", "jsxm")?.trim()?.ifEmpty { null }
             val code = QzJson.text(item, "kch", "courseCode", "kcdm")?.trim()?.ifEmpty { null }
             val weekday = QzScheduleText.parseWeekday(QzJson.text(item, "xqj", "weekday", "xingqi"))
                 ?: QzJson.int(item, "xqj", "weekday")
-            if (weekday == null || weekday !in 1..7) continue
+            if (weekday == null || weekday !in 1..7) {
+                throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "强智课表的星期无效")
+            }
             val sections = QzScheduleText.parseSections(QzJson.text(item, "jcs", "jc", "sections"))
                 ?: QzScheduleText.parseSections(QzJson.text(item, "jcor", "jcstr"))
-                ?: continue
             val weeks = QzScheduleText.parseWeeks(QzJson.text(item, "zcd", "weeks", "zhouci"))
+            if (sections == null || weeks.isEmpty()) {
+                throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "强智课表的节次或周次无效")
+            }
             val location = QzJson.text(item, "cdmc", "room", "place")?.trim()?.ifEmpty { null }
             val sourceId = code?.let { "qz:" + it } ?: QzTimetableGrid.courseKey(name, teacher)
             accumulator.add(

@@ -39,7 +39,7 @@ data class CampusCanteenProfile(
 )
 
 /**
- * 食堂预设档口菜品条目（含档口楼层位置、参考价格、基准评分与评价人数）。
+ * 食堂预设档口菜品条目。baseReviewCount 仅是基准评分的权重。
  */
 data class CampusDishCatalogItem(
     val id: String,
@@ -86,6 +86,13 @@ data class AggregatedDishRating(
     val tags: List<String>,
     val displayComment: String
 ) {
+    internal val preset: CampusDishCatalogItem?
+        get() = CampusDiningRecommender.DEFAULT_DISH_CATALOG.firstOrNull {
+            it.canteenBuildingId == canteenBuildingId && it.dishName == dishName
+        }
+
+    val hasPresetRating: Boolean get() = preset != null
+
     val isAvoidedByUser: Boolean
         get() = (myReview?.stars ?: 5) <= 2
 
@@ -455,7 +462,7 @@ object CampusDiningRecommender {
             val weightedSum = item.baseStars * item.baseReviewCount + matchingReviews.sumOf { it.stars * 5 }
             val avg = (weightedSum / (item.baseReviewCount + userWeight)).coerceIn(1f, 5f)
             val mergedTags = ((latestMine?.tags.orEmpty()) + item.defaultTags).distinct().take(4)
-            val comment = latestMine?.comment?.takeIf { it.isNotBlank() } ?: item.sampleComment
+            val comment = latestMine?.comment?.takeIf { it.isNotBlank() } ?: "预设示例：${item.sampleComment}"
             val price = latestMine?.priceYuan ?: item.priceYuan
 
             results += AggregatedDishRating(
@@ -466,7 +473,7 @@ object CampusDiningRecommender {
                 dishName = item.dishName,
                 priceYuan = price,
                 averageStars = (avg * 10f).roundToInt() / 10f,
-                totalReviewCount = item.baseReviewCount + matchingReviews.size,
+                totalReviewCount = matchingReviews.size,
                 myReview = latestMine,
                 tags = mergedTags,
                 displayComment = comment
@@ -489,7 +496,7 @@ object CampusDiningRecommender {
                 canteenBuildingId = latest.canteenBuildingId,
                 canteenShortName = shortName,
                 stallLocation = latest.stallLocation.ifBlank { "自建档口" },
-                dishName = latest.dishName,
+                dishName = latest.dishName.trim(),
                 priceYuan = latest.priceYuan,
                 averageStars = (avg * 10f).roundToInt() / 10f,
                 totalReviewCount = list.size,
@@ -678,7 +685,7 @@ object CampusDiningRecommender {
                 userReviews = userReviews
             )
             val primary = candidates.first()
-            val dishesText = primary.recommendedDishes.take(2).joinToString(" / ")
+            val dishesText = primary.recommendedDishes.take(2).joinToString(" / ").ifBlank { "当前无符合偏好的菜品" }
             ClassEndMealRecommendation(
                 block = null,
                 mealSlot = slot,
@@ -686,7 +693,7 @@ object CampusDiningRecommender {
                 isWithinOneHourBeforeEnd = false,
                 primaryCandidate = primary,
                 allCandidates = candidates,
-                notificationTitle = "${slot.label}推荐 · ${primary.profile.name} ★${primary.averageStars}",
+                notificationTitle = "${slot.label}推荐 · ${primary.profile.name} 参考★${primary.averageStars}",
                 notificationBody = "${primary.profile.areaLabel} · 推荐：$dishesText"
             )
         }
@@ -719,13 +726,13 @@ object CampusDiningRecommender {
         val primary = candidates.first()
         val secondary = candidates.getOrNull(1)
         val walkText = primary.walkMinutes?.let { "步行约 ${it} 分钟" } ?: primary.profile.areaLabel
-        val dishesText = primary.recommendedDishes.take(2).joinToString(" / ")
+        val dishesText = primary.recommendedDishes.take(2).joinToString(" / ").ifBlank { "当前无符合偏好的菜品" }
         val backupText = secondary?.let { "（备选：${it.profile.shortName}）" }.orEmpty()
 
         val title = if (minsLeft in 1..75) {
-            "距下课还有 ${minsLeft} 分钟 · 推荐去${primary.profile.shortName} ★${primary.averageStars}"
+            "距下课还有 ${minsLeft} 分钟 · 推荐去${primary.profile.shortName} 参考★${primary.averageStars}"
         } else {
-            "下课就餐推荐 · ${primary.profile.shortName} ★${primary.averageStars}"
+            "下课就餐推荐 · ${primary.profile.shortName} 参考★${primary.averageStars}"
         }
         val roomLabel = building?.shortName ?: block.classroomText.ifBlank { "当前教室" }
         val body = "当前在 $roomLabel，$walkText · 推荐：$dishesText$backupText"
@@ -790,9 +797,23 @@ object CampusDiningRecommender {
                 4.6f
             }
 
-            // 统计用户对该食堂的打星偏好：4-5 星加分，1-2 星踩雷扣分
-            val userCanteenReviews = userReviews.filter { it.canteenBuildingId == profile.buildingId }
-            val userRatingBonus = userCanteenReviews.fold(0) { acc, rev ->
+            val rawDishes = when (mealSlot) {
+                DiningMealSlot.BRUNCH -> profile.brunchDishes
+                DiningMealSlot.LUNCH, DiningMealSlot.DINNER -> profile.lunchDinnerDishes
+                DiningMealSlot.LATE_DINNER -> profile.lateDishes
+            }
+            // 目录菜品按标注餐段供应，只有分时菜单的菜品按菜单判断。自建菜品没有预设餐段。
+            val mealDishes = canteenDishes.filter { dish ->
+                val preset = dish.preset
+                when {
+                    preset != null -> mealSlot in preset.mealSlots
+                    dish.dishName in profile.brunchDishes || dish.dishName in profile.lunchDinnerDishes ||
+                        dish.dishName in profile.lateDishes -> dish.dishName in rawDishes
+                    else -> true
+                }
+            }
+            // 只有当前餐段的个人评价参与推荐加分和推荐理由。
+            val userRatingBonus = mealDishes.mapNotNull { it.myReview }.fold(0) { acc, rev ->
                 acc + when (rev.stars) {
                     5 -> 28
                     4 -> 14
@@ -814,7 +835,7 @@ object CampusDiningRecommender {
             val fastTurnaroundBonus = if (hasNextClassSoon && profile.buildingId == "b_canteen_small") 25 else 0
             val rotationBonus = abs((daySeed + idx * 17) % 18)
 
-            val hasUserFavorite = canteenDishes.any { it.isFavoritedByUser }
+            val hasUserFavorite = mealDishes.any { it.isFavoritedByUser }
             val reasonTag = when {
                 hasUserFavorite && walkMinutes != null -> "含你打高分的常吃菜 · 步行约 ${walkMinutes} 分钟"
                 isNearbyTeaching && walkMinutes != null -> "距上课教学楼最近 · 步行约 ${walkMinutes} 分钟"
@@ -824,25 +845,23 @@ object CampusDiningRecommender {
                 else -> profile.areaLabel
             }
 
-            val rawDishes = when (mealSlot) {
-                DiningMealSlot.BRUNCH -> profile.brunchDishes
-                DiningMealSlot.LUNCH, DiningMealSlot.DINNER -> profile.lunchDinnerDishes
-                DiningMealSlot.LATE_DINNER -> profile.lateDishes
-            }
             val avoidedNames = canteenDishes.filter { it.isAvoidedByUser }.map { it.dishName }.toSet()
-            val favoriteDishes = canteenDishes
-                .filter { it.isFavoritedByUser && it.dishName !in avoidedNames }
+            val favoriteDishes = mealDishes
+                .filter { it.isFavoritedByUser }
                 .sortedByDescending { it.myReview?.stars ?: 0 }
-                .map { "${it.dishName} ★${it.averageStars}" }
+                .map { it.dishName }
 
-            val filteredRaw = rawDishes.filter { it !in avoidedNames }.ifEmpty { rawDishes }
+            val filteredRaw = rawDishes.filterNot { it in avoidedNames }
             val dishShift = abs(daySeed + shuffleOffset + idx) % filteredRaw.size.coerceAtLeast(1)
-            val rotatedRaw = (filteredRaw.drop(dishShift) + filteredRaw.take(dishShift))
-                .map { dName ->
-                    val matched = canteenDishes.firstOrNull { it.dishName == dName }
-                    if (matched != null) "$dName ★${matched.averageStars}" else dName
+            val rotatedRaw = filteredRaw.drop(dishShift) + filteredRaw.take(dishShift)
+            val finalDishes = (favoriteDishes + rotatedRaw).distinct().take(3).map { name ->
+                val rating = mealDishes.firstOrNull { it.dishName == name }
+                when {
+                    rating == null -> name
+                    rating.hasPresetRating -> "$name 参考★${rating.averageStars}"
+                    else -> "$name ★${rating.averageStars}"
                 }
-            val finalDishes = (favoriteDishes + rotatedRaw).distinct().take(3)
+            }
 
             ScoredCanteen(
                 candidate = DiningCanteenCandidate(

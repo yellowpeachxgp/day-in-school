@@ -275,8 +275,12 @@ class EamsGateway(
         for (row in table.rows) {
             val name = table.cell(row, "课程名") ?: continue
             val code = table.cell(row, "课程号") ?: name
-            val weekday = EamsParsers.weekday(table.cell(row, "星期")) ?: continue
-            val sections = EamsParsers.sections(table.cell(row, "节次")) ?: continue
+            val weekday = EamsParsers.weekday(table.cell(row, "星期"))
+            val sections = EamsParsers.sections(table.cell(row, "节次"))
+            val weeks = EamsParsers.weeks(table.cell(row, "周次"))
+            if (weekday == null || sections == null || weeks.isEmpty()) {
+                throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "EAMS 课表的星期、节次或周次无效")
+            }
             names[code] = name
             EamsParsers.decimal(table.cell(row, "学分"))?.let { credits[code] = it }
             table.cell(row, "教师")?.let { teachers[code] = it }
@@ -284,7 +288,7 @@ class EamsGateway(
                 weekday = weekday,
                 startSection = sections.first,
                 endSection = sections.last,
-                weeks = EamsParsers.weeks(table.cell(row, "周次")),
+                weeks = weeks,
                 location = table.cell(row, "地点"),
                 teacher = table.cell(row, "教师")
             )

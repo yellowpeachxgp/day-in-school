@@ -249,8 +249,12 @@ class ChengfangGateway(
         table.rows.forEach { row ->
             val name = table.cell(row, "课程名称") ?: return@forEach
             val code = table.cell(row, "课程代码") ?: name
-            val weekday = ChengfangParsers.weekday(table.cell(row, "星期")) ?: return@forEach
-            val sections = ChengfangParsers.sections(table.cell(row, "节次")) ?: return@forEach
+            val weekday = ChengfangParsers.weekday(table.cell(row, "星期"))
+            val sections = ChengfangParsers.sections(table.cell(row, "节次"))
+            val weeks = ChengfangParsers.weeks(table.cell(row, "周次"))
+            if (weekday == null || sections == null || weeks.isEmpty()) {
+                throw TransportFailure(AcademicError.SOURCE_DATA_INVALID, "乘方课表的星期、节次或周次无效")
+            }
             names[code] = name
             ChengfangParsers.decimal(table.cell(row, "学分"))?.let { credits[code] = it }
             table.cell(row, "任课教师")?.let { teachers[code] = it }
@@ -258,7 +262,7 @@ class ChengfangGateway(
                 weekday = weekday,
                 startSection = sections.first,
                 endSection = sections.last,
-                weeks = ChengfangParsers.weeks(table.cell(row, "周次")),
+                weeks = weeks,
                 location = table.cell(row, "上课地点"),
                 teacher = table.cell(row, "任课教师")
             )
