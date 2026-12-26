@@ -1,5 +1,14 @@
 # 阶段 S 签收与阶段 N 任务板（TASKBOARD）
 
+## 2026-12-26 v0.22.1 进度复核
+
+- Android 准备提交为 `98a78e1007c5b0fd8495a7b552e343e40e513baf`，Cloud 配对提交为 `19a67e491b915f89aa5b106a176d423a09937088`。两边本次都只补版本相关的来源、许可和组件说明，Android 另外更新 `version.properties` 与 `RELEASE_NOTES.md` 到 `0.22.1 / 2201`，没有新增产品代码。
+- Android 分支 `codex/cis-v0221` 已推送到远端并创建草稿 [PR #321](https://github.com/yellowpeachxgp/day-in-school/pull/321)。Cloud 分支已存在并对应草稿 [PR #71](https://github.com/yellowpeachxgp/cloud-in-school/pull/71)。Cloud 托管 CI 运行 `49800333496` 成功；两边当前都未合并，尚未完成独立交叉审阅。
+- Android 与 Cloud 的 `git diff --check` 均通过。Android 的直接 secret-scan 受本机 Node `spawnSync git EPERM` 限制，使用同一扫描器和同一 `git ls-files` 清单完成等价只读复核，Android 为 `files=2397 / tracked=3044 / findings=0 / warnings=0`，Cloud 为 `files=365 / tracked=366 / findings=0 / warnings=0`。
+- 按 D5 未在本机运行 Gradle、模拟器或测试门禁。当前只存在 `v0.22.0` 标签，未创建 `v0.22.1` 标签或 Release，也未部署生产。
+- 发行前阻塞保持不变：双仓需冻结成对提交并完成开发机门禁、独立审阅、同包 F/F2、真机升级、真实学校账号、生产加密备份恢复和最终签收。此前任务板记录的真实学校、真机和生产恢复缺口仍然有效。
+- 本次只提交任务板复核记录。工作树中的 `AGENTS.md` 交接规则是用户加入的未提交改动，保持不变。
+
 ## 2026-12-16 正式发布与历史分支整理
 
 - [v0.22.0](https://github.com/yellowpeachxgp/day-in-school/releases/tag/v0.22.0) 已按项目负责人决定由社区试用转为正式发布，标签对应 `d78297765`，签名安装包与试用版一致。云端生产为 `0c64eca0`。同包 F/F2、真实学校与真机升级仍未签收。下文是历史检查快照。
