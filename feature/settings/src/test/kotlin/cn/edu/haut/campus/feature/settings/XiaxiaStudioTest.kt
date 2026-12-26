@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.*
 import cn.edu.haut.campus.feature.settings.root.theme.preview.SettingsThemePreviewFixtures
+import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEntry
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -153,6 +154,30 @@ class XiaxiaStudioTest {
         seek.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.25f) }
         compose.mainClock.advanceTimeBy(2000)
         seek.assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.25f, 0f..1f))
+    }
+
+    @Test fun everySavedChoiceMountsItsActualSample() {
+        var item by mutableStateOf(XiaxiaCatalog.all.first())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = false) {
+                val mix = XiaxiaMix(overrides = mapOf(item.slot to item.id))
+                StudioSample(XiaxiaMix.decode(mix.encode()), item.slot)
+            }
+        }
+        for (effect in XiaxiaCatalog.all) {
+            compose.runOnIdle { item = effect }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithText("${effect.slot.title} · ${effect.title}", substring = true).assertIsDisplayed()
+            if (!effect.upstreamInteractive) compose.onNodeWithTag("xiaxia_seek").assertExists()
+            when (effect.slot) {
+                MotionSlot.SLIDER -> compose.onNodeWithTag("xiaxia_slider").assertExists()
+                MotionSlot.REFRESH -> compose.onNodeWithTag("xiaxia_refresh").assertHasClickAction()
+                MotionSlot.INPUT -> compose.onNode(hasSetTextAction()).assertExists()
+                MotionSlot.BUTTON -> compose.onNodeWithTag("xiaxia_try").assertHasClickAction()
+                else -> Unit
+            }
+        }
     }
 
     @Test fun lightStudio() = capture(false, 1f)

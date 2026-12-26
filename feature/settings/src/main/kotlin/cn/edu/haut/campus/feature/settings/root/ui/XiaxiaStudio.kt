@@ -91,7 +91,10 @@ internal fun XiaxiaStudio(
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val compact = LocalDensity.current.fontScale > 1.35f || LocalConfiguration.current.screenHeightDp < 640
+    val screenHeight = LocalConfiguration.current.screenHeightDp
+    val active = if (page == 2) draft.effect(slot) else null
+    val tall = active?.upstreamInteractive == false || (page == 2 && slot == MotionSlot.REFRESH)
+    val compact = LocalDensity.current.fontScale > 1.35f || screenHeight < 640 || (tall && screenHeight < 780)
     val choices = remember(slot, search) {
         val query = search.trim()
         if (query.isBlank()) XiaxiaCatalog.bySlot.getValue(slot)
@@ -110,7 +113,8 @@ internal fun XiaxiaStudio(
     fun choose(item: XiaxiaEffect) {
         slot = item.slot
         change(draft.copy(overrides = draft.overrides + (slot to item.id)))
-        if (compact) top() else focus.clearFocus()
+        if (compact || (screenHeight < 780 && (!item.upstreamInteractive || slot == MotionSlot.REFRESH))) top()
+        else focus.clearFocus()
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = Space.Xl)) {
@@ -267,7 +271,7 @@ private fun Option(
 }
 
 @Composable
-private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
+internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
     var count by rememberSaveable { mutableIntStateOf(0) }
     var position by rememberSaveable { mutableFloatStateOf(.58f) }
     var query by remember { mutableStateOf("") }
