@@ -82,16 +82,28 @@ internal fun XiaxiaMix.scheme(base: ColorScheme, dark: Boolean): ColorScheme {
     val surface = if (skin == SOFT) paper else lerp(if (dark) Color(0xFF1A1A1A) else Color.White, primary, 0.018f)
     val container = lerp(surface, primary, if (dark) 0.22f else 0.17f)
     val ink = pickHighestContrastOnColor(container)
+    // 主题色也用于纯文字按钮。保留卡片色调，按实际背景修正文字色。
+    fun readable(color: Color, first: Color, second: Color): Color {
+        val target = if (dark) Color.White else Color.Black
+        for (step in 0..20) {
+            val candidate = if (step == 0) color else lerp(color, target, step / 20f)
+            if (wcagContrastRatio(candidate, first) >= 4.5f && wcagContrastRatio(candidate, second) >= 4.5f) return candidate
+        }
+        return target
+    }
+    val foreground = readable(primary, paper, surface)
+    val secondaryInk = if (skin == MONO) foreground else readable(scheme.secondary, paper, surface)
+    val variant = lerp(paper, primary, 0.08f)
     return scheme.copy(
-        primary = primary, onPrimary = pickHighestContrastOnColor(primary),
+        primary = foreground, onPrimary = pickHighestContrastOnColor(foreground),
         primaryContainer = container, onPrimaryContainer = ink,
-        secondary = if (skin == MONO) primary else scheme.secondary,
-        onSecondary = pickHighestContrastOnColor(if (skin == MONO) primary else scheme.secondary),
+        secondary = secondaryInk,
+        onSecondary = pickHighestContrastOnColor(secondaryInk),
         secondaryContainer = if (skin == MONO) container else scheme.secondaryContainer,
         onSecondaryContainer = if (skin == MONO) ink else scheme.onSecondaryContainer,
         background = paper, surface = surface, surfaceContainer = surface,
-        surfaceVariant = lerp(paper, primary, 0.08f),
-        onSurfaceVariant = lerp(scheme.onSurfaceVariant, scheme.onSurface, .38f),
+        surfaceVariant = variant,
+        onSurfaceVariant = readable(lerp(scheme.onSurfaceVariant, scheme.onSurface, .38f), variant, container),
         outlineVariant = lerp(surface, scheme.onSurface, if (skin == BRUTAL) 0.88f else 0.22f)
     )
 }

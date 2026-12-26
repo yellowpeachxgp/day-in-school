@@ -445,7 +445,7 @@ fun XPeachSearchField(
             focusedContainerColor = containerBg,
             unfocusedContainerColor = containerBg,
         ),
-        modifier = modifier.fillMaxWidth().xiaxiaChange(MotionSlot.INPUT, value),
+        modifier = modifier.fillMaxWidth().xiaxiaSearchInput(value),
     )
 }
 

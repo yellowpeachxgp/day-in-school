@@ -38,7 +38,7 @@ fun XiaxiaRefreshColumn(
     val reduced = LocalReducedMotion.current
     val surface = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.primary
-    Box(Modifier.fillMaxSize().pullToRefresh(refreshing, state, onRefresh = onRefresh)) {
+    Box(Modifier.fillMaxSize().pullToRefresh(refreshing, state, onRefresh = { if (!refreshing) onRefresh() })) {
         Column(modifier, verticalArrangement, content = content)
         if (state.distanceFraction > 0f || refreshing) {
             Canvas(Modifier.align(Alignment.TopCenter).size(56.dp)

@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.settings.root.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -176,7 +177,7 @@ internal fun XiaxiaStudio(
                             OutlinedTextField(
                                 value = search, onValueChange = { search = it }, singleLine = true,
                                 label = { Text("搜索全部动效、控件或期数") },
-                                modifier = Modifier.fillMaxWidth().testTag("xiaxia_search"),
+                                modifier = Modifier.fillMaxWidth().testTag("xiaxia_search").xiaxiaSearchInput(search),
                                 trailingIcon = if (search.isBlank()) null else {
                                     { TextButton({ search = "" }) { Text("清空") } }
                                 }
@@ -269,7 +270,7 @@ private fun Option(
 private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
     var count by rememberSaveable { mutableIntStateOf(0) }
     var position by rememberSaveable { mutableFloatStateOf(.58f) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     var card by rememberSaveable { mutableStateOf<String?>(null) }
     val checked = count % 2 == 1
     val current = slot?.let { mix.effect(it) }
@@ -280,9 +281,11 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
             Text(if (XPeachTheme.reducedMotion) "$summary · 已减少动态效果" else summary,
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Spacer(Modifier.height(Space.Md))
-            XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = { count++ }) {
+            val tapCard = slot == MotionSlot.CARD || slot == MotionSlot.COUNT || slot == MotionSlot.CLOCK ||
+                slot == MotionSlot.LIKE || slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
+            XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = if (tapCard) ({ count++ }) else null) {
                 when (slot) {
-                    MotionSlot.CARD -> if (current?.issue == 23 || mix.kit == MotionKit.INK || mix.skin == XiaxiaSkin.INK) {
+                    MotionSlot.CARD -> if (current?.issue == 23 || (mix.kit == MotionKit.INK && slot !in mix.overrides) || mix.skin == XiaxiaSkin.INK) {
                         XiaxiaDeck(listOf("课表", "待办", "天气", "快递"), { it }, card) { card = it }
                     } else {
                         Text(if (checked) "下午 · 图书馆复习" else "上午 · 高等数学", style = MaterialTheme.typography.titleMedium)
@@ -293,7 +296,9 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                     MotionSlot.SLIDER, MotionSlot.PROGRESS -> {
                         LinearProgressIndicator(progress = { position }, modifier = Modifier.fillMaxWidth()
                             .height(SizeTokens.ProgressTrackDefault).xiaxiaProgress(position))
-                        XiaxiaSlider(position, { position = it }, Modifier.semantics { contentDescription = "调整预览进度" })
+                        XiaxiaSlider(position, { position = it },
+                            Modifier.semantics { contentDescription = "调整预览进度" }.testTag("xiaxia_slider"))
+                        Hint("试调 ${(position * 100).toInt()}% · 只改变示例数值")
                     }
                     MotionSlot.LOADING -> {
                         val icon = Modifier.size(SizeTokens.Size32).align(Alignment.CenterHorizontally)
@@ -303,11 +308,11 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                         }
                     }
                     MotionSlot.BANNER -> XPeachFeedbackBanner(if (checked) "已加入日程" else "点按试用通知")
-                    MotionSlot.CLOCK, MotionSlot.COUNT, MotionSlot.LIKE, MotionSlot.REFRESH -> {
+                    MotionSlot.REFRESH -> RefreshSample(current)
+                    MotionSlot.CLOCK, MotionSlot.COUNT, MotionSlot.LIKE -> {
                         val label = when (slot) {
                             MotionSlot.CLOCK -> "24:%02d".format(59-count%60)
                             MotionSlot.LIKE -> "喜欢 · $count"
-                            MotionSlot.REFRESH -> "刷新 · $count"
                             else -> "已完成 $count 项"
                         }
                         Text(label, style = MaterialTheme.typography.titleLarge,
@@ -324,6 +329,30 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                             Modifier.fillMaxWidth().testTag("xiaxia_try"))
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun RefreshSample(effect: XiaxiaEffect?) {
+    var refreshes by remember(effect) { mutableIntStateOf(0) }
+    var busy by remember(effect) { mutableStateOf(false) }
+    val refresh = { if (!busy) { refreshes++; busy = true } }
+    LaunchedEffect(busy) {
+        if (busy) {
+            kotlinx.coroutines.delay(700)
+            busy = false
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(SizeTokens.RefreshPreviewHeight).testTag("xiaxia_pull")) {
+        XiaxiaRefreshColumn(busy, refresh, Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            Arrangement.Center) {
+            Text(if (effect == null) "点按试用刷新" else "下拉后松手试用刷新",
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(refresh, enabled = !busy, modifier = Modifier.testTag("xiaxia_refresh")) {
+                Text(if (busy) "正在刷新示例" else "试用刷新 · $refreshes")
             }
         }
     }

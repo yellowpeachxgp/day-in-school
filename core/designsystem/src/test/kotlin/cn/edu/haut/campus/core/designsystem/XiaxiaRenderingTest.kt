@@ -56,6 +56,11 @@ class XiaxiaRenderingTest {
                     continue
                 }
                 listOf(
+                    palette.primary to palette.surface,
+                    palette.primary to palette.background,
+                    palette.secondary to palette.surface,
+                    palette.secondary to palette.background,
+                    palette.onSurfaceVariant to palette.primaryContainer,
                     palette.onSurface to palette.surface,
                     palette.onBackground to palette.background,
                     palette.onSurfaceVariant to palette.surfaceVariant,
@@ -217,6 +222,27 @@ class XiaxiaRenderingTest {
         compose.runOnIdle { assertEquals(-1f, value, .001f) }
         assertTrue(dialDelta(3.1f, -3.1f) in 0f..0.03f)
         assertTrue(dialDelta(-3.1f, 3.1f) in -.03f..0f)
+    }
+
+    @Test fun typingPreservesTheSearchActionAndNeverReplaysInput() {
+        var id by mutableStateOf("22-keyboard-cat")
+        var text by mutableStateOf("")
+        var submitted = 0
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = false, xiaxia = XiaxiaMix(overrides = mapOf(MotionSlot.INPUT to id))) {
+                XPeachSearchField(text, { text = it }, "查找课程", onSearch = { submitted++ }, modifier = Modifier.testTag("query"))
+            }
+        }
+        val field = compose.onNodeWithTag("query")
+        val keys = XiaxiaCatalog.all.filter { it.issue == 22 }
+        for ((i, fx) in keys.withIndex()) {
+            compose.runOnIdle { id = fx.id }
+            field.performTextInput("高数")
+            field.assertTextContains("高数").performImeAction()
+            field.performTextReplacement("数")
+            field.performTextClearance()
+            compose.runOnIdle { assertEquals("", text); assertEquals(i + 1, submitted) }
+        }
     }
 
     @Test fun inkDeckSelectsTheActualItemAndCollapsesWithoutReordering() {

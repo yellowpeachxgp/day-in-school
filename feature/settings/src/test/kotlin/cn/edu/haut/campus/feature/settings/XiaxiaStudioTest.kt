@@ -99,6 +99,26 @@ class XiaxiaStudioTest {
         compose.runOnIdle { assertEquals(XiaxiaSkin.Y2K, applied.skin) }
     }
 
+    @Test fun pullPreviewRunsLocalRefreshAndSupportsAnAccessibleButton() {
+        var writes = 0
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudio(XiaxiaMix(kit = MotionKit.SPRING), false, false, {}) { writes++ }
+            }
+        }
+        tap("page_2")
+        compose.onNodeWithTag("slot_REFRESH").performScrollTo().performClick()
+        compose.onNodeWithTag("xiaxia_pull").performTouchInput {
+            swipe(percentOffset(.8f, .01f), percentOffset(.8f, .99f), 500)
+        }
+        compose.mainClock.advanceTimeBy(1300)
+        compose.onNodeWithText("试用刷新 · 1").assertExists()
+        tap("refresh")
+        compose.mainClock.advanceTimeBy(1300)
+        compose.onNodeWithText("试用刷新 · 2").assertExists()
+        compose.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun lightStudio() = capture(false, 1f)
     @Test fun darkMixedStudio() = capture(true, 1f)
     @Test fun largeQuietStudio() = capture(false, 2f)
