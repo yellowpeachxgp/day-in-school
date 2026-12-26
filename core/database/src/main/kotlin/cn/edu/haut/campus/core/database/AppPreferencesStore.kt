@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -118,6 +119,7 @@ internal class AppPreferencesStore(
         AppPreferencesState(
             gpaPrivacyShieldEnabled = prefs[CampusRepositoryPrefKeys.GPA_PRIVACY] ?: false,
             useDynamicColor = prefs[CampusRepositoryPrefKeys.DYNAMIC_COLOR] ?: false,
+            xiaxia = XiaxiaMix.decode(prefs[CampusRepositoryPrefKeys.XIAXIA_MIX]),
             themeMode = prefs[CampusRepositoryPrefKeys.THEME_MODE] ?: "SYSTEM",
             uiDesignStyle = prefs[CampusRepositoryPrefKeys.UI_DESIGN_STYLE]
                 ?: if (prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] == "LIQUID_GLASS") "LIQUID_GLASS" else "FRESH_BREEZE",
@@ -250,6 +252,13 @@ internal class AppPreferencesStore(
     suspend fun setThemeMode(mode: String) {
         preferences.edit { it[CampusRepositoryPrefKeys.THEME_MODE] = mode }
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
+    }
+
+    suspend fun setXiaxiaMix(mix: XiaxiaMix) {
+        preferences.edit { prefs ->
+            if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
+            else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+        }
     }
 
     suspend fun setUiDesignStyle(styleKey: String) {

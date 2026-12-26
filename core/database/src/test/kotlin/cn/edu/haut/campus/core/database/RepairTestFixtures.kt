@@ -29,6 +29,8 @@ internal data class RepairTestFixture(
 ) {
     val dao: CampusDao get() = database.campusDao()
 
+    fun copyPreferencesForRestart(target: File) { storeFile.copyTo(target, overwrite = true) }
+
     /** 需要保留原始输入的测试必须先等启动清洗结束，超时直接失败。 */
     suspend fun awaitInitialCleanup() {
         val field = CampusRepository::class.java.getDeclaredField("repoScope")

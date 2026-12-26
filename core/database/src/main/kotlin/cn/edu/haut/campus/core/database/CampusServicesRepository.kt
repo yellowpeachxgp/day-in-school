@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.content.Context
 import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
 import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
@@ -112,6 +113,8 @@ class CampusServicesRepository internal constructor(
         appPreferencesStore.setUseDynamicColor(enabled)
 
     suspend fun setThemeMode(mode: String) = appPreferencesStore.setThemeMode(mode)
+
+    suspend fun setXiaxiaMix(mix: XiaxiaMix) = appPreferencesStore.setXiaxiaMix(mix)
 
     suspend fun setUiDesignStyle(styleKey: String) =
         appPreferencesStore.setUiDesignStyle(styleKey)
