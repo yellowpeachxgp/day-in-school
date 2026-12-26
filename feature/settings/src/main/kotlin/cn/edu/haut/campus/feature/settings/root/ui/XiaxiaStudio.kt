@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -211,7 +213,8 @@ private fun StudioContent(
                         OutlinedTextField(
                             value = search, onValueChange = { search = it }, singleLine = true,
                             label = { Text("搜索全部动效、控件或期数") },
-                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                             modifier = Modifier.fillMaxWidth().testTag("xiaxia_search").xiaxiaSearchInput(search),
                             trailingIcon = if (search.isBlank()) null else {
                                 { TextButton({ search = "" }) { Text("清空") } }
