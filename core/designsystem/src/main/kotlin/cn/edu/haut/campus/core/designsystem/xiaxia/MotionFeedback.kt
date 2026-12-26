@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.model.MotionSlot
@@ -121,7 +122,11 @@ internal fun Modifier.feedback(
         clipRect {
             val at = Offset(centerX.coerceIn(r, size.width-r), y)
             val paint = tint.copy(alpha = .72f*p)
-            if (fx.path == BURST || fx.path == GATHER) {
+            if (!fx.upstreamInteractive && size.minDimension > 0f) {
+                val band = (r*2).coerceAtMost(size.height)
+                val top = if (fx.slot == MotionSlot.INPUT) size.height-band else 0f
+                inset(0f, top, 0f, size.height-top-band) { drawStoryboard(fx,t,paint) }
+            } else if (fx.path == BURST || fx.path == GATHER) {
                 repeat(7) { i ->
                     val distance = if (fx.path == BURST) t else 1f-t
                     drawMark(fx, position+radial(TAU*i/7, distance*size.minDimension*.65f), r*.42f, t, paint)

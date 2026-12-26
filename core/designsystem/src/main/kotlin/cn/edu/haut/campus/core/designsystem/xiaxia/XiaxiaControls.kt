@@ -155,6 +155,10 @@ fun XiaxiaLoader(modifier: Modifier, color: Color, fallback: @Composable () -> U
     ), label = "循环相位")
     Canvas(modifier.progressSemantics()) {
         val t = phase.value
+        if (!fx.upstreamInteractive) {
+            drawStoryboard(fx, t, color)
+            return@Canvas
+        }
         if (ring != null) {
             ring.draw(this, .55f + t*TAU, .56f + sin(t*TAU)*.32f, 1f, color, Color(0xFF86CFF8))
             return@Canvas

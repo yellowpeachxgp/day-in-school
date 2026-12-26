@@ -260,6 +260,35 @@ class XiaxiaRenderingTest {
         compose.runOnIdle { assertNull(selected) }
     }
 
+    @Test fun storyboardsDrawDistinctTimelinesAndRingRespondsToCamera() {
+        val bitmap = Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap.asImageBitmap())
+        val scope = CanvasDrawScope()
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        fun frame(label: String, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit): Int {
+            bitmap.eraseColor(0)
+            scope.draw(Density(1f), LayoutDirection.Ltr, canvas, Size(192f, 96f), draw)
+            bitmap.getPixels(pixels, 0, 192, 0, 0, 192, 96)
+            assertTrue(label, pixels.any { it != 0 })
+            return pixels.contentHashCode()
+        }
+        try {
+            val signatures = mutableMapOf<List<Int>, String>()
+            val times = listOf(.13f, .43f, .78f)
+            for (fx in XiaxiaCatalog.all.filterNot { it.upstreamInteractive }) {
+                val hashes = times.map { t -> frame(fx.id) { drawStoryboard(fx, t, Color.Blue) } }
+                assertTrue(fx.id, hashes.distinct().size > 1)
+                val other = signatures.put(hashes, fx.id)
+                assertNull("${fx.id} 与 $other 画面重复", other)
+            }
+            assertEquals(97, signatures.size)
+            val ring = GlassRing()
+            assertEquals(3, times.map { t -> frame("玻璃环") { ring.draw(this, t*TAU, t, 1f, Color.Blue, Color.Cyan) } }.distinct().size)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun allDecorativeMarksDrawAtStartMiddleAndEnd() {
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap.asImageBitmap())

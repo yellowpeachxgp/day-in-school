@@ -138,6 +138,23 @@ class XiaxiaStudioTest {
             androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "鎏金 · 120%"))
     }
 
+    @Test fun reducedMotionAllowsManualStoryboardSeekingWithoutPlayback() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudio(XiaxiaMix(), false, false, {}) {}
+            }
+        }
+        tap("page_2")
+        compose.onNodeWithTag("xiaxia_search").performTextInput("14-flock-formations")
+        tap("14-flock-formations")
+        compose.onNodeWithTag("xiaxia_story").assertIsDisplayed()
+        compose.onNodeWithTag("xiaxia_play").assertDoesNotExist()
+        val seek = compose.onNodeWithTag("xiaxia_seek")
+        seek.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.25f) }
+        compose.mainClock.advanceTimeBy(2000)
+        seek.assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.25f, 0f..1f))
+    }
+
     @Test fun lightStudio() = capture(false, 1f)
     @Test fun darkMixedStudio() = capture(true, 1f)
     @Test fun largeQuietStudio() = capture(false, 2f)

@@ -281,6 +281,9 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
             Text(if (XPeachTheme.reducedMotion) "$summary · 已减少动态效果" else summary,
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Spacer(Modifier.height(Space.Md))
+            if (current != null && !current.upstreamInteractive) {
+                StoryboardSample(current)
+            }
             val tapCard = slot == MotionSlot.CARD || slot == MotionSlot.COUNT || slot == MotionSlot.CLOCK ||
                 slot == MotionSlot.LIKE || slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
             XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = if (tapCard) ({ count++ }) else null) {
