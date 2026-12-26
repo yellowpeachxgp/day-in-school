@@ -154,6 +154,33 @@ class XiaxiaRenderingTest {
         }
     }
 
+    @Test fun everyIllustratedTrackAcceptsTapDragAndSingleFinish() {
+        var id by mutableStateOf("28-volume-subwoofer")
+        var value by mutableStateOf(.5f)
+        var finishes = 0
+        compose.setContent {
+            HautCampusTheme(xiaxia = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to id))) {
+                Box(Modifier.padding(16.dp)) {
+                    Box(Modifier.fillMaxWidth().testTag("linear")) {
+                        XiaxiaSlider(value, { value = it }, onValueChangeFinished = { finishes++ })
+                    }
+                }
+            }
+        }
+        val node = compose.onNodeWithTag("linear")
+        val tracks = XiaxiaCatalog.bySlot.getValue(MotionSlot.SLIDER).filterNot { it.hasDial }
+        for ((i, fx) in tracks.withIndex()) {
+            compose.runOnIdle { id = fx.id }
+            node.performTouchInput { click(Offset(2f, centerY)) }
+            compose.runOnIdle { assertEquals(fx.id, 0f, value, .001f) }
+            node.performTouchInput { swipe(percentOffset(.05f, .5f), percentOffset(.94f, .5f), 240) }
+            compose.runOnIdle {
+                assertTrue("${fx.id} 滑动后 $value", value > .8f)
+                assertEquals(fx.id, 2 * (i + 1), finishes)
+            }
+        }
+    }
+
     @Test fun rotaryTapDragAndAccessibilityShareSteppedBusinessValues() {
         var id by mutableStateOf("34-knob-detent")
         var value by mutableStateOf(2f)

@@ -137,33 +137,7 @@ fun XiaxiaSlider(
         Slider(value, onValueChange, control, enabled, valueRange, steps, onValueChangeFinished)
         return
     }
-    val primary = MaterialTheme.colorScheme.primary
-    val reduced = LocalReducedMotion.current
-    val track = modifier.drawWithContent {
-        drawContent()
-        val margin = min(10.dp.toPx(), size.width/2)
-        val w = size.width - margin*2
-        val fraction = if (layoutDirection == LayoutDirection.Rtl) 1f-p else p
-        val thumbX = margin + fraction*w
-        val y = center.y
-        val r = min(size.minDimension*.4f, 18.dp.toPx())
-        val ink = fx.tint(primary)
-        val t = if (reduced) 0f else p
-        val n = if (fx.id == "33-slider-snap") 8 else 32
-        repeat(n+1) { i ->
-            val x = margin+w*i/n
-            val distance = abs(thumbX-x)/size.width.coerceAtLeast(1f)
-            val height = when (fx.mark) {
-                MotionMark.WAVE -> .45f+.4f*cos(i*.88f+t*TAU)
-                MotionMark.BLOCK -> .5f
-                MotionMark.TICKS -> if (i%4==0) .52f else .24f
-                else -> (.62f-distance*3).coerceAtLeast(.1f)
-            }
-            drawLine(ink.copy(alpha = .45f), Offset(x,y-r*.46f), Offset(x,y-r*(.46f+height*.58f)), r*.085f)
-        }
-        drawMark(fx, Offset(thumbX,y), r*.61f, t, Color.White)
-    }
-    Slider(value, onValueChange, track, enabled, valueRange, steps, onValueChangeFinished)
+    IllustratedSlider(fx, modifier, value, p, valueRange, steps, onValueChange, onValueChangeFinished)
 }
 
 /** 只有处于加载状态的组件持续重绘，移出组合后帧钟自动停止。 */
