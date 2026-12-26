@@ -1,6 +1,14 @@
 package cn.edu.haut.campus.feature.settings.root.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaCountdown
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.saveable.rememberSaveable
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaStepper
 import cn.edu.haut.campus.core.model.XiaxiaEffect
@@ -23,4 +31,30 @@ internal fun CounterSample(effect: XiaxiaEffect?) {
     }
     var number by rememberSaveable(effect?.id) { mutableIntStateOf(initial) }
     XiaxiaStepper(number, range, "项") { number = it }
+}
+
+@Composable
+internal fun ClockSample() {
+    val quiet = XPeachTheme.reducedMotion
+    var seconds by rememberSaveable { mutableLongStateOf(1500L) }
+    var playing by remember(quiet) { mutableStateOf(false) }
+    fun advance() { seconds = if (seconds == 0L) 1500L else seconds - 1 }
+    LaunchedEffect(playing) {
+        while (playing) {
+            delay(1000)
+            advance()
+            if (seconds == 0L) playing = false
+        }
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        XiaxiaCountdown(seconds)
+        Row {
+            if (!quiet) TextButton({ playing = !playing }, Modifier.testTag("xiaxia_clock_play")) {
+                Text(if (playing) "暂停" else "试走")
+            }
+            TextButton({ playing = false; advance() }, Modifier.testTag("xiaxia_clock_step")) {
+                Text("下一秒")
+            }
+        }
+    }
 }

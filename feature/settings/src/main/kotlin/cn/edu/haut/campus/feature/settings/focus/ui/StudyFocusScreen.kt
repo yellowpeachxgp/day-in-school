@@ -236,8 +236,6 @@ internal fun StudyFocusScreenContent(
                         val running = activeSession
                         if (running != null) {
                             val remSeconds = (running.remainingMillis(nowMs) / 1_000L).coerceAtLeast(0L)
-                            val mm = remSeconds / 60L
-                            val ss = remSeconds % 60L
 
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -265,14 +263,14 @@ internal fun StudyFocusScreenContent(
 
                             Spacer(modifier = Modifier.height(SpacingTokens.CardInnerHorizontal))
 
-                            Text(
-                                text = "%02d:%02d".format(mm, ss),
+                            XiaxiaCountdown(
+                                seconds = remSeconds,
                                 style = MaterialTheme.typography.displayMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = XPeachTheme.readablePrimary,
-                                modifier = Modifier.align(Alignment.CenterHorizontally).xiaxiaChange(MotionSlot.CLOCK, remSeconds)
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
                             )
 
                             Spacer(modifier = Modifier.height(SpacingTokens.CardInnerHorizontal))
