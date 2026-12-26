@@ -264,13 +264,11 @@ class ComposeSemanticsHarness private constructor(
             Shadows.shadowOf(appContext.packageManager).addActivityIfNotPresent(
                 ComponentName(appContext, ComposeSemanticsHarnessActivity::class.java)
             )
-            return WindowRecomposerPolicy.withFactory(windowFactory) {
-                val scenario = ActivityScenario.launch(ComposeSemanticsHarnessActivity::class.java)
-                scenario.onActivity { activity ->
-                    activity.setContent { content() }
-                }
-                attach(scenario)
+            val scenario = ActivityScenario.launch(ComposeSemanticsHarnessActivity::class.java)
+            scenario.onActivity { activity ->
+                activity.setContent { content() }
             }
+            return attach(scenario)
         }
 
         // Robolectric 会在用例间清空消息队列，但进程级 AndroidUiDispatcher 可能仍标记为已调度。
@@ -281,7 +279,11 @@ class ComposeSemanticsHarness private constructor(
             )
         }
 
-        fun launchMainActivity(): ComposeSemanticsHarness = WindowRecomposerPolicy.withFactory(windowFactory) {
+        // 普通 launch 仍尊重调用者的窗口策略（例如收件箱的无限动画控制）。
+        internal fun withIsolatedWindow(launch: () -> ComposeSemanticsHarness): ComposeSemanticsHarness =
+            WindowRecomposerPolicy.withFactory(windowFactory, launch)
+
+        fun launchMainActivity(): ComposeSemanticsHarness = withIsolatedWindow {
             attach(ActivityScenario.launch(MainActivity::class.java))
         }
 

@@ -26,14 +26,16 @@ class ComposeSemanticsHarnessTest {
         repeat(2) { index ->
             val onMain = AtomicBoolean()
             val expected = "窗口已就绪$index"
-            ComposeSemanticsHarness.launch {
-                LaunchedEffect(Unit) {
-                    onMain.set(Looper.myLooper() === Looper.getMainLooper())
-                    check(coroutineContext[ContinuationInterceptor] !is AndroidUiDispatcher) {
-                        "窗口仍在复用跨用例的界面调度器"
+            ComposeSemanticsHarness.withIsolatedWindow {
+                ComposeSemanticsHarness.launch {
+                    LaunchedEffect(Unit) {
+                        onMain.set(Looper.myLooper() === Looper.getMainLooper())
+                        check(coroutineContext[ContinuationInterceptor] !is AndroidUiDispatcher) {
+                            "窗口仍在复用跨用例的界面调度器"
+                        }
                     }
+                    Text(values.collectAsState(initial = "等待首值").value)
                 }
-                Text(values.collectAsState(initial = "等待首值").value)
             }.use { app ->
                 if (index == 0) app.requireText("等待首值") else app.requireText("窗口已就绪0")
                 assertTrue(onMain.get())
