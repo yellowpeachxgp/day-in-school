@@ -91,9 +91,16 @@ class XiaxiaBusinessTest {
         play.performClick()
         compose.mainClock.advanceTimeBy(2100)
         compose.onNodeWithText("24:59").assertExists()
+        play.performClick()
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNodeWithText("暂停").assertExists()
+        compose.mainClock.autoAdvance = true
         compose.runOnIdle { reduced = true }
-        compose.mainClock.advanceTimeBy(1200)
+        compose.waitForIdle()
+        compose.onNodeWithText("时钟 · 机械腕表 · 已减少动态效果").assertExists()
         play.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(1200)
+        compose.onNodeWithText("24:59").assertExists()
         compose.onNodeWithTag("xiaxia_clock_step").performClick()
         compose.mainClock.advanceTimeBy(1500)
         compose.onNodeWithText("24:58").assertExists()
