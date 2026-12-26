@@ -330,6 +330,15 @@ internal fun StudyFocusScreenContent(
 
                             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
+                            if (LocalXiaxia.current.effect(MotionSlot.COUNT) != null) {
+                                val draft = customMinutesInput.trim().toIntOrNull()
+                                if (draft != null && draft in 1..180) {
+                                    XiaxiaStepper(draft, 1..180, "分钟") { next ->
+                                        onAction(StudyFocusUiAction.UpdateCustomMinutesInput(next.toString()))
+                                    }
+                                    Spacer(Modifier.height(SpacingTokens.Md))
+                                }
+                            }
                             val minutesField: @Composable (Modifier) -> Unit = { mod ->
                                 OutlinedTextField(
                                     value = customMinutesInput,

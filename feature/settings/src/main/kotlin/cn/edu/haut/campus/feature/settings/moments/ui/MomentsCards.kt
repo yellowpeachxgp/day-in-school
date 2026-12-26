@@ -219,7 +219,7 @@ internal fun MomentsPostCard(
                     modifier = Modifier.size(SizeTokens.IconXs)
                 )
                 Spacer(modifier = Modifier.width(SpacingTokens.Compact))
-                Text("${post.likesCount}", modifier = Modifier.xiaxiaChange(MotionSlot.COUNT, post.likesCount), style = MaterialTheme.typography.labelSmall)
+                XiaxiaNumber(post.likesCount, style = MaterialTheme.typography.labelSmall)
             }
 
             IconButton(

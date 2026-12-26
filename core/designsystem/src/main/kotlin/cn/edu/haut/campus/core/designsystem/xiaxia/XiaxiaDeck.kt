@@ -104,8 +104,7 @@ fun XiaxiaDeck(
                         }.padding(12.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text((index+1).toString().padStart(2,'0'), color = ink, style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.xiaxiaChange(MotionSlot.COUNT, index))
+                    XiaxiaNumber(index + 1, color = ink, style = MaterialTheme.typography.headlineMedium, minDigits = 2)
                     Text(title(id), color = ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
             }

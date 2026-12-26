@@ -288,7 +288,7 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
             if (current != null && !current.upstreamInteractive) {
                 StoryboardSample(current)
             }
-            val tapCard = slot == MotionSlot.CARD || slot == MotionSlot.COUNT || slot == MotionSlot.CLOCK ||
+            val tapCard = slot == MotionSlot.CARD || slot == MotionSlot.CLOCK ||
                 slot == MotionSlot.LIKE || slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
             XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = if (tapCard) ({ count++ }) else null) {
                 when (slot) {
@@ -319,7 +319,8 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                     }
                     MotionSlot.BANNER -> XPeachFeedbackBanner(if (checked) "已加入日程" else "点按试用通知")
                     MotionSlot.REFRESH -> RefreshSample(current)
-                    MotionSlot.CLOCK, MotionSlot.COUNT, MotionSlot.LIKE -> {
+                    MotionSlot.COUNT -> CounterSample(current)
+                    MotionSlot.CLOCK, MotionSlot.LIKE -> {
                         val label = when (slot) {
                             MotionSlot.CLOCK -> "24:%02d".format(59-count%60)
                             MotionSlot.LIKE -> "喜欢 · $count"
