@@ -257,7 +257,8 @@ class XiaxiaStudioTest {
         search.performTextInput("小猫")
         compose.runOnIdle { height = 275 }
         search.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("陪打字")
-        search.performImeAction().assertIsNotFocused()
+        search.performImeAction()
+        search.assertIsNotFocused()
         val list = compose.onNodeWithTag("xiaxia_choices")
         list.performScrollToNode(hasTestTag("xiaxia_22-keyboard-cat"))
         tap("22-keyboard-cat")
@@ -266,7 +267,8 @@ class XiaxiaStudioTest {
         input.performScrollTo().performTextInput("高等")
         compose.runOnIdle { height = 275 }
         input.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("数学")
-        input.performImeAction().assertIsNotFocused().assertTextContains("高等数学")
+        input.performImeAction()
+        input.assertIsNotFocused().assertTextContains("高等数学")
         compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed()
         tap("apply")
         compose.runOnIdle { assertEquals("22-keyboard-cat", result?.effect(MotionSlot.INPUT)?.id) }
