@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.core.designsystem
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.asImageBitmap
@@ -128,18 +131,24 @@ class XiaxiaRenderingTest {
         var finishes = 0
         compose.setContent {
             HautCampusTheme(userReducedMotion = false, xiaxia = XiaxiaMix(kit = kit)) {
-                XiaxiaSlider(value, { value = it }, Modifier.testTag("track"), onValueChangeFinished = { finishes++ })
+                Box(Modifier.padding(16.dp)) {
+                    Box(Modifier.fillMaxWidth().testTag("trackArea")) {
+                        XiaxiaSlider(value, { value = it }, Modifier.testTag("track"), onValueChangeFinished = { finishes++ })
+                    }
+                }
             }
         }
         for ((i, next) in MotionKit.entries.withIndex()) {
             compose.runOnIdle { kit = next }
             val hasDial = XiaxiaMix(kit = next).effect(MotionSlot.SLIDER)?.hasDial == true
-            val node = compose.onNodeWithTag("track")
+            val node = compose.onNodeWithTag("trackArea")
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            val semantics = compose.onNodeWithTag("track").fetchSemanticsNode().boundsInRoot
             node.performTouchInput { click(Offset(width - 2f, centerY)) }
-            compose.runOnIdle { assertTrue("$next 右端 $value", value >= .98f) }
+            compose.runOnIdle { assertTrue("$next 右端 $value 区域 $bounds 语义 $semantics 完成 $finishes", value >= .98f) }
             node.performTouchInput { click(Offset(if (hasDial) 68.dp.toPx() + 2f else 2f, centerY)) }
             compose.runOnIdle {
-                assertTrue("$next 左端 $value", value <= .02f)
+                assertTrue("$next 左端 $value 区域 $bounds 语义 $semantics", value <= .02f)
                 assertEquals(next.name, (i + 1) * 2, finishes)
             }
         }
@@ -153,11 +162,15 @@ class XiaxiaRenderingTest {
         compose.setContent {
             val mix = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to id), reduced = true)
             HautCampusTheme(xiaxia = mix) {
-                XiaxiaSlider(value, { value = it }, Modifier.testTag("dial"), enabled = enabled,
-                    valueRange = -2f..6f, steps = 7, onValueChangeFinished = { finishes++ })
+                Box(Modifier.padding(16.dp)) {
+                    Box(Modifier.fillMaxWidth().testTag("dialArea")) {
+                        XiaxiaSlider(value, { value = it }, Modifier.testTag("dial"), enabled = enabled,
+                            valueRange = -2f..6f, steps = 7, onValueChangeFinished = { finishes++ })
+                    }
+                }
             }
         }
-        val node = compose.onNodeWithTag("dial")
+        val node = compose.onNodeWithTag("dialArea")
         for (dial in XiaxiaCatalog.all.filter { it.hasDial }) {
             compose.runOnIdle { id = dial.id; value = -2f }
             node.performTouchInput { click(Offset(32.dp.toPx(), centerY - 24.dp.toPx())) }
@@ -171,9 +184,9 @@ class XiaxiaRenderingTest {
             compose.runOnIdle { assertEquals(dial.id, 5f, value, .001f) }
         }
         compose.runOnIdle { assertEquals(XiaxiaCatalog.all.count { it.hasDial } * 2, finishes) }
-        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-1f) }
+        compose.onNodeWithTag("dial").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-1f) }
         compose.runOnIdle { assertEquals(-1f, value, .001f); enabled = false }
-        node.assertIsNotEnabled().performTouchInput { click(center) }
+        compose.onNodeWithTag("dial").assertIsNotEnabled().performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(-1f, value, .001f) }
         assertTrue(dialDelta(3.1f, -3.1f) in 0f..0.03f)
         assertTrue(dialDelta(-3.1f, 3.1f) in -.03f..0f)
