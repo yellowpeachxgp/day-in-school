@@ -1,6 +1,10 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -162,13 +166,20 @@ class XiaxiaStudioTest {
         compose.setContent {
             CampusPreviewHarness(reduceMotion = false) {
                 val mix = XiaxiaMix(overrides = mapOf(item.slot to item.id))
-                StudioSample(XiaxiaMix.decode(mix.encode()), item.slot)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    StudioSample(XiaxiaMix.decode(mix.encode()), item.slot)
+                }
             }
         }
         for (effect in XiaxiaCatalog.all) {
             compose.runOnIdle { item = effect }
             compose.mainClock.advanceTimeBy(48)
-            compose.onNodeWithText("${effect.slot.title} · ${effect.title}", substring = true).assertIsDisplayed()
+            val title = compose.onNodeWithText("${effect.slot.title} · ${effect.title}", substring = true)
+            try {
+                title.assertIsDisplayed()
+            } catch (failure: AssertionError) {
+                throw AssertionError("${effect.id} 标题区域 ${title.fetchSemanticsNode().boundsInRoot}", failure)
+            }
             if (!effect.upstreamInteractive) compose.onNodeWithTag("xiaxia_seek").assertExists()
             when (effect.slot) {
                 MotionSlot.SLIDER -> compose.onNodeWithTag("xiaxia_slider").assertExists()
