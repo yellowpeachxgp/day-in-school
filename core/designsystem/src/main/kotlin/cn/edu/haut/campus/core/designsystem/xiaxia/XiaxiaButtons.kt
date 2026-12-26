@@ -82,12 +82,14 @@ fun XiaxiaFilledTonalButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = ButtonDefaults.filledTonalShape,
+    border: BorderStroke? = null,
     colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     FilledTonalButton(
+        border = border,
         onClick = onClick, enabled = enabled, modifier = modifier.xiaxiaPress(source),
         interactionSource = source, shape = buttonShape(shape), colors = colors,
         contentPadding = contentPadding, content = content
