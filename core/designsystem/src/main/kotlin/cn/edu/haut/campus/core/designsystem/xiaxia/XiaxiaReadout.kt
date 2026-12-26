@@ -51,11 +51,8 @@ fun XiaxiaNumber(
     }
     val phase = changePhase(fx, value)
     var previous by remember(fx) { mutableIntStateOf(value) }
-    var direction by remember(fx) { mutableIntStateOf(1) }
-    LaunchedEffect(fx, value) {
-        direction = if (value < previous) -1 else 1
-        previous = value
-    }
+    val direction = remember(fx, value) { if (value < previous) -1 else 1 }
+    SideEffect { previous = value }
     val digits = modifier.graphicsLayer {
         val t = phase()
         val p = if (t == 1f) 0f else sin(t * TAU / 2)

@@ -282,6 +282,24 @@ class XiaxiaRenderingTest {
                 assertNull("${fx.id} 与 $other 画面重复", other)
             }
             assertEquals(97, signatures.size)
+            // 分开核对十个反馈，不能靠底层图标或原有点击波纹使空画布过关。
+            val reactions = XiaxiaCatalog.all.filter { it.issue == 35 }
+            val reactionFrames = reactions.map { fx ->
+                val frames = times.map { t -> frame(fx.id) { drawReaction(fx, t, 0f, .67f, Color.Blue, Color.Red) } }
+                assertEquals(fx.id, times.size, frames.distinct().size)
+                frames
+            }
+            assertEquals(10, reactionFrames.distinct().size)
+            val faces = XiaxiaCatalog.all.filter { it.issue == 31 && it.number !in listOf(2, 5, 6) }
+            val clockFrames = faces.map { fx ->
+                val frames = times.map { t ->
+                    frame(fx.id) { drawClockFace(fx, 1499L, t, Color.Blue, Color.Black, Color.White) }
+                }
+                assertEquals(fx.id, times.size, frames.distinct().size)
+                frames
+            }
+            assertEquals(7, clockFrames.distinct().size)
+            assertEquals(3, times.map { t -> frame("点阵") { drawMatrix("24:59", t, Color.Blue) } }.distinct().size)
             val ring = GlassRing()
             assertEquals(3, times.map { t -> frame("玻璃环") { ring.draw(this, t*TAU, t, 1f, Color.Blue, Color.Cyan) } }.distinct().size)
         } finally {

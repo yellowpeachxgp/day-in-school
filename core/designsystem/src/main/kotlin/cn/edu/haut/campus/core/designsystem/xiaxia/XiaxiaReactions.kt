@@ -74,16 +74,10 @@ internal fun DrawScope.drawReaction(
             line(center+radial(a,r*reach*.82f), center+radial(a,r*reach), .078f, if (i%2==0) tone else color)
         }
     }
-    val heart = Path().apply {
-        moveTo(center.x, center.y+r*.72f)
-        cubicTo(center.x-1.64f*r,center.y-r*.27f,center.x-.56f*r,center.y-1.13f*r,center.x,center.y-.42f*r)
-        cubicTo(center.x+.56f*r,center.y-1.13f*r,center.x+1.64f*r,center.y-r*.27f,center.x,center.y+r*.72f)
-        close()
-    }
     when (fx.id) {
         "35-like-jelly" -> {
             val spring = sin(TAU*u)*.24f
-            scale(1f+spring,1f-spring) { drawPath(heart,tone) }
+            scale(1f+spring,1f-spring) { drawPath(reactionHeart(r),tone) }
             sparks(9,.85f+.41f*u)
         }
         "35-like-pixel" -> {
@@ -101,6 +95,7 @@ internal fun DrawScope.drawReaction(
             if (u > .4f) drawCircle(color,r*(.6f+.4f*u),style = Stroke(r*.04f))
         }
         "35-like-neon" -> {
+            val heart = reactionHeart(r)
             drawPath(heart,tone.copy(alpha*.35f),style = Stroke(r*.29f))
             drawPath(heart,color,style = Stroke(r*.095f))
             for (s in listOf(-1,1)) {
@@ -116,9 +111,9 @@ internal fun DrawScope.drawReaction(
             sparks(6,.9f+.24f*pulse)
         }
         "35-like-water" -> {
-            drawPath(heart,color,style = Stroke(r*.08f))
+            drawPath(reactionHeart(r),color,style = Stroke(r*.08f))
             val y = .72f - 1.42f*level*u
-            clipRect(top = center.y + y*r, bottom = center.y + r) { drawPath(heart,tone) }
+            clipRect(top = center.y + y*r, bottom = center.y + r) { drawPath(reactionHeart(r),tone) }
             drawCircle(tone,.15f*r,pt(sin(u*TAU)*.16f,-.97f+1.6f*u))
         }
         "35-like-spring" -> {
@@ -136,7 +131,7 @@ internal fun DrawScope.drawReaction(
             val start = if (pressure > 0f) -pressure*.64f else 0f
             val flight = if (t == 1f) 0f else t*1.8f-.68f
             val tip = pt(start+flight,-(start+flight)*.55f)
-            drawPath(heart,tone,style = Stroke(.11f*r))
+            drawPath(reactionHeart(r),tone,style = Stroke(.11f*r))
             line(tip-Offset(r*.94f,-r*.52f),tip,.098f)
             line(tip,tip-Offset(.31f*r,0f))
             line(tip,tip+Offset(-.12f*r,.29f*r))
@@ -157,6 +152,17 @@ internal fun DrawScope.drawReaction(
             sparks(8,1f+.16f*pulse)
         }
     }
+}
+
+private fun DrawScope.reactionHeart(r: Float) = Path().apply {
+    val x = center.x
+    val y = center.y
+    moveTo(x,y+.76f*r)
+    cubicTo(x-.28f*r,y+.47f*r,x-.92f*r,y+.09f*r,x-.92f*r,y-.29f*r)
+    cubicTo(x-.92f*r,y-.8f*r,x-.32f*r,y-.96f*r,x,y-.49f*r)
+    cubicTo(x+.32f*r,y-.96f*r,x+.92f*r,y-.8f*r,x+.92f*r,y-.29f*r)
+    cubicTo(x+.92f*r,y+.09f*r,x+.28f*r,y+.47f*r,x,y+.76f*r)
+    close()
 }
 
 /** 试用数字始终位于局部组合内，接口不接收业务操作。 */
@@ -181,10 +187,7 @@ fun XiaxiaReactionSample(fx: XiaxiaEffect?) {
         TextButton(localLike, Modifier.testTag("xiaxia_like").repeatInDraft(continuous, localLike),
             interactionSource = source) {
             Canvas(Modifier.size(48.dp).xiaxiaReaction(source, count)) {
-                val r = size.minDimension*.18f
-                drawCircle(content, r, center-Offset(r*.72f,r*.4f))
-                drawCircle(content, r, center+Offset(r*.72f,-r*.4f))
-                rotate(45f) { drawRect(content, center-Offset(r,r), Size(r*2,r*2)) }
+                drawPath(reactionHeart(size.minDimension*.39f), content)
             }
             Text("喜欢 · $count", style = MaterialTheme.typography.titleMedium)
         }

@@ -75,7 +75,7 @@ fun XiaxiaStepper(value: Int, range: IntRange, unit: String, onDraft: (Int) -> U
     val quiet = LocalReducedMotion.current
     val current by rememberUpdatedState(value)
     val update by rememberUpdatedState(onDraft)
-    var travelPx by remember { mutableFloatStateOf(0f) }
+    var travelPx by remember(fx) { mutableFloatStateOf(0f) }
     var pull by remember(fx) { mutableFloatStateOf(0f) }
     var preview by remember(fx) { mutableStateOf<Int?>(null) }
     val shown = preview ?: value
@@ -156,7 +156,7 @@ fun XiaxiaStepper(value: Int, range: IntRange, unit: String, onDraft: (Int) -> U
                     }
                 }, contentAlignment = Alignment.Center) {
                 val number = if (drag) Modifier.graphicsLayer {
-                    translationX = lift.value * travelPx
+                    translationX = lift.value * (travelPx + 20.dp.toPx() - size.width/2).coerceIn(0f, travelPx)
                 }.background(scheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp) else Modifier
                 XiaxiaNumber(shown, number, color = if (drag) scheme.onPrimary else scheme.onSurface,
                     minDigits = if (fx?.id == "38-count-flip") 2 else 1)
