@@ -162,23 +162,25 @@ class XiaxiaStudioTest {
 
     @Test fun everySavedChoiceMountsItsActualSample() {
         var item by mutableStateOf(XiaxiaCatalog.all.first())
-        compose.mainClock.autoAdvance = false
         compose.setContent {
             CampusPreviewHarness(reduceMotion = false) {
-                val mix = XiaxiaMix(overrides = mapOf(item.slot to item.id))
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    StudioSample(XiaxiaMix.decode(mix.encode()), item.slot)
+                val selected = item
+                key(selected.id) {
+                    val mix = XiaxiaMix(overrides = mapOf(selected.slot to selected.id))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        StudioSample(XiaxiaMix.decode(mix.encode()), selected.slot)
+                    }
                 }
             }
         }
         for (effect in XiaxiaCatalog.all) {
             compose.runOnIdle { item = effect }
-            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
             val title = compose.onNodeWithText("${effect.slot.title} · ${effect.title}", substring = true)
             try {
                 title.assertIsDisplayed()
             } catch (failure: AssertionError) {
-                throw AssertionError("${effect.id} 标题区域 ${title.fetchSemanticsNode().boundsInRoot}", failure)
+                throw AssertionError("${effect.id} 标题未显示，当前预览 ${compose.onRoot().printToString().take(450)}", failure)
             }
             if (!effect.upstreamInteractive) compose.onNodeWithTag("xiaxia_seek").assertExists()
             when (effect.slot) {
