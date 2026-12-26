@@ -1,9 +1,11 @@
 package cn.edu.haut.campus.feature.settings.root.theme.state
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 
 /** 主题与外观分区用户动作面；粒度与拆分前 Repository 调用一致。 */
 interface SettingsThemeUiAction {
+    suspend fun setXiaxiaMix(mix: XiaxiaMix)
     suspend fun setThemeMode(mode: String)
     suspend fun setUiDesignStyle(styleKey: String)
     suspend fun applyCuratedThemePreset(

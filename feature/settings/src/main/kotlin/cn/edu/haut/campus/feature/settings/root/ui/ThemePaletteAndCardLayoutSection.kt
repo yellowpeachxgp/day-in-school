@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.ui
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +94,7 @@ internal fun ThemePaletteAndCardLayoutSection(
     onClearWallpaper: () -> Unit,
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
+    onApplyXiaxia: suspend (XiaxiaMix) -> Unit = {},
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val largeFont = isSecondaryLargeFontScale()
@@ -201,6 +203,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                 }
             }
 
+            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
+
+            XiaxiaStudioEntry(prefs.xiaxia, onApplyXiaxia)
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0. 界面风格选择

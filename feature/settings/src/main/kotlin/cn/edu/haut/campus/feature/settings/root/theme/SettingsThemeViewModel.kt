@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.theme
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -31,6 +32,7 @@ class SettingsThemeViewModel(
         }
     }
 
+    override suspend fun setXiaxiaMix(mix: XiaxiaMix) = repository.campusServicesRepository.setXiaxiaMix(mix)
     override suspend fun setThemeMode(mode: String) = repository.campusServicesRepository.setThemeMode(mode)
     override suspend fun setUiDesignStyle(styleKey: String) = repository.campusServicesRepository.setUiDesignStyle(styleKey)
     override suspend fun applyCuratedThemePreset(designStyleKey: String, paletteKey: String, clearWallpaper: Boolean) =

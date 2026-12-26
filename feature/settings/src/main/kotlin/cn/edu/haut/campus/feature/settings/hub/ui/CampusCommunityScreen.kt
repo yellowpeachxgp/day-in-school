@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.hub.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaRefreshColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -199,7 +200,9 @@ internal fun CampusCommunityScreenContent(
             }
         )
 
-        Column(
+        XiaxiaRefreshColumn(
+            refreshing = isRefreshingCloud,
+            onRefresh = triggerRefresh,
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())

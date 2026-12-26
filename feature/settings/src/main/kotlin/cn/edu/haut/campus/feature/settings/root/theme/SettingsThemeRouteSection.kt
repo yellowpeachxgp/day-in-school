@@ -106,6 +106,10 @@ fun SettingsThemeRouteSection(
 
             ThemePaletteAndCardLayoutSection(
                 prefs = prefs,
+                onApplyXiaxia = { mix ->
+                    viewModel.setXiaxiaMix(mix)
+                    onFeedback("已保存当前档案的界面与动效搭配")
+                },
                 onSelectThemeMode = { mode ->
                     scope.launch { viewModel.setThemeMode(mode) }
                 },

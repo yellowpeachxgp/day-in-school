@@ -30,6 +30,9 @@ import cn.edu.haut.campus.core.model.XiaxiaSkin.*
 
 val LocalXiaxia = staticCompositionLocalOf { XiaxiaMix() }
 
+internal val LocalBaseScheme = staticCompositionLocalOf<ColorScheme?> { null }
+internal val LocalSystemMotionOff = staticCompositionLocalOf<Boolean?> { null }
+
 internal data class Finish(
     val seed: Long,
     val radius: Int,
@@ -118,11 +121,11 @@ internal fun XiaxiaSkin.typography() = if (this == BASE) CampusTypography else C
 @Composable
 fun XiaxiaSampleTheme(mix: XiaxiaMix, content: @Composable () -> Unit) {
     val dark = LocalIsDarkTheme.current
-    val base = MaterialTheme.colorScheme
+    val base = LocalBaseScheme.current ?: MaterialTheme.colorScheme
     val scheme = remember(mix.skin, mix.keepPalette, dark, base) { mix.scheme(base, dark) }
     CompositionLocalProvider(
         LocalXiaxia provides mix,
-        LocalReducedMotion provides (LocalReducedMotion.current || mix.reduced)
+        LocalReducedMotion provides ((LocalSystemMotionOff.current ?: LocalReducedMotion.current) || mix.reduced)
     ) {
         MaterialTheme(scheme, mix.skin.shapes(), mix.skin.typography(), content)
     }

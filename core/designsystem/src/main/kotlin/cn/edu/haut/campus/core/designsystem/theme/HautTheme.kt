@@ -209,6 +209,8 @@ fun HautCampusTheme(
 
     CompositionLocalProvider(
         LocalXiaxia provides xiaxia,
+        LocalBaseScheme provides rawScheme,
+        LocalSystemMotionOff provides (userReducedMotion ?: systemReducedMotion),
         LocalIsDarkTheme provides effectiveDark,
         LocalUiDesignStyle provides effectiveDesignStyle,
         LocalHasActiveBackdrop provides hasActiveBackdrop,
