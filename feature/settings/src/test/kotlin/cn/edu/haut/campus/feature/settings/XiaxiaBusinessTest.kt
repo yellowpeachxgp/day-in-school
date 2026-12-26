@@ -1,6 +1,11 @@
 package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -174,5 +179,25 @@ class XiaxiaBusinessTest {
             bookStar.performTouchInput { up() }
             compose.runOnIdle { assertEquals(effect.id, i+1, bookFavorites) }
         }
+    }
+
+    @Test fun lightInteractiveSamples() = captureSamples(false, MotionKit.SPRING, "38-count-drag")
+    @Test fun darkInteractiveSamples() = captureSamples(true, MotionKit.SPACE, "38-count-glass")
+
+    private fun captureSamples(dark: Boolean, kit: MotionKit, counter: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CampusPreviewHarness(darkTheme = dark, reduceMotion = true) {
+                val mix = XiaxiaMix(if (dark) XiaxiaSkin.CYBER else XiaxiaSkin.ICE, kit,
+                    mapOf(MotionSlot.COUNT to counter))
+                Column(Modifier.padding(16.dp)) {
+                    StudioSample(mix, MotionSlot.CLOCK)
+                    StudioSample(mix, MotionSlot.COUNT)
+                    StudioSample(mix, MotionSlot.LIKE)
+                }
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onRoot().captureRoboImage()
     }
 }

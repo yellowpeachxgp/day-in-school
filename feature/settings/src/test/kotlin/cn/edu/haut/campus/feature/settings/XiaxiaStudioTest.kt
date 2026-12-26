@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -206,5 +208,67 @@ class XiaxiaStudioTest {
         }
         compose.mainClock.advanceTimeByFrame()
         compose.onRoot().captureRoboImage()
+    }
+
+    @Test fun restoreDraftSamplesAndSearchAcrossPageChanges() {
+        var applied: XiaxiaMix? = null
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudio(XiaxiaMix(), false, false, {}) { applied = it }
+            }
+        }
+        tap("page_2")
+        val search = compose.onNodeWithTag("xiaxia_search")
+        search.performTextInput("拉动加减")
+        tap("38-count-drag")
+        compose.onNodeWithTag("xiaxia_plus").performClick()
+        compose.onNodeWithContentDescription("11项").assertExists()
+        tap("page_1")
+        tap("kit_LIGHT")
+        tap("page_0")
+        tap("skin_INK")
+        tap("page_2")
+        search.assertTextContains("拉动加减")
+        compose.onNodeWithContentDescription("11项").assertExists()
+        search.performTextReplacement("长按加速")
+        tap("38-count-hold")
+        compose.onNodeWithContentDescription("9项").assertExists()
+        search.performTextReplacement("拉动加减")
+        tap("38-count-drag")
+        compose.onNodeWithContentDescription("11项").assertExists()
+        compose.runOnIdle { assertNull(applied) }
+        tap("apply")
+        compose.runOnIdle {
+            assertEquals(XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT,
+                mapOf(MotionSlot.COUNT to "38-count-drag")), applied)
+        }
+    }
+
+    @Test fun resizingWithKeyboardKeepsSearchAndPreviewInputReachable() {
+        var height by mutableIntStateOf(810)
+        var result: XiaxiaMix? = null
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                Box(Modifier.height(height.dp)) { XiaxiaStudio(XiaxiaMix(), false, false, {}) { result = it } }
+            }
+        }
+        tap("page_2")
+        val search = compose.onNodeWithTag("xiaxia_search")
+        search.performTextInput("小猫")
+        compose.runOnIdle { height = 275 }
+        search.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("陪打字")
+        search.performImeAction().assertIsNotFocused()
+        val list = compose.onNodeWithTag("xiaxia_choices")
+        list.performScrollToNode(hasTestTag("xiaxia_22-keyboard-cat"))
+        tap("22-keyboard-cat")
+        compose.runOnIdle { height = 810 }
+        val input = compose.onNodeWithTag("xiaxia_input")
+        input.performScrollTo().performTextInput("高等")
+        compose.runOnIdle { height = 275 }
+        input.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("数学")
+        input.performImeAction().assertIsNotFocused().assertTextContains("高等数学")
+        compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed()
+        tap("apply")
+        compose.runOnIdle { assertEquals("22-keyboard-cat", result?.effect(MotionSlot.INPUT)?.id) }
     }
 }

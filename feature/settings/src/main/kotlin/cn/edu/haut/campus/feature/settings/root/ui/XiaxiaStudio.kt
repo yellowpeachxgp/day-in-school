@@ -16,7 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -83,6 +84,18 @@ internal fun XiaxiaStudioEntry(saved: XiaxiaMix, onApply: suspend (XiaxiaMix) ->
 internal fun XiaxiaStudio(
     saved: XiaxiaMix, saving: Boolean, error: Boolean, onClose: () -> Unit, onApply: (XiaxiaMix) -> Unit
 ) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        BoxWithConstraints(Modifier.safeDrawingPadding().imePadding().padding(horizontal = Space.Xl)) {
+            StudioContent(saved, saving, error, onClose, onApply, maxHeight.value)
+        }
+    }
+}
+
+@Composable
+private fun StudioContent(
+    saved: XiaxiaMix, saving: Boolean, error: Boolean, onClose: () -> Unit,
+    onApply: (XiaxiaMix) -> Unit, availableHeight: Float
+) {
     var encoded by rememberSaveable { mutableStateOf(saved.encode()) }
     val draft = remember(encoded) { XiaxiaMix.decode(encoded) }
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -91,10 +104,25 @@ internal fun XiaxiaStudio(
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val screenHeight = LocalConfiguration.current.screenHeightDp
-    val active = if (page == 2) draft.effect(slot) else null
-    val tall = active?.upstreamInteractive == false || (page == 2 && slot == MotionSlot.REFRESH)
-    val compact = LocalDensity.current.fontScale > 1.35f || screenHeight < 640 || (tall && screenHeight < 780)
+    val samples = rememberSaveableStateHolder()
+    val sampleSlot = slot.takeIf { page == 2 }
+    val active = sampleSlot?.let { draft.effect(it) }
+    val large = LocalDensity.current.fontScale > 1.35f
+    val tight = availableHeight < if (large) 460f else 320f
+    fun scrollSample(target: MotionSlot?, fx: XiaxiaEffect?): Boolean {
+        // 试输入时保持同一列表项，避免键盘弹出改变布局后丢失焦点。
+        val tall = fx?.upstreamInteractive == false || target == MotionSlot.REFRESH || target == MotionSlot.LIKE ||
+            target == MotionSlot.CLOCK || target == MotionSlot.CARD || fx?.id == "25-tool-spline"
+        return large || target == MotionSlot.INPUT || availableHeight < if (tall) 700f else 560f
+    }
+    val compact = scrollSample(sampleSlot, active)
+    val sampleKey = when (sampleSlot) {
+        MotionSlot.COUNT, MotionSlot.LIKE -> "${sampleSlot.name}/${active?.id}"
+        else -> sampleSlot?.name ?: "overview"
+    }
+    val sample: @Composable () -> Unit = {
+        samples.SaveableStateProvider(sampleKey) { StudioSample(draft, sampleSlot) }
+    }
     val choices = remember(slot, search) {
         val query = search.trim()
         if (query.isBlank()) XiaxiaCatalog.bySlot.getValue(slot)
@@ -113,126 +141,128 @@ internal fun XiaxiaStudio(
     fun choose(item: XiaxiaEffect) {
         slot = item.slot
         change(draft.copy(overrides = draft.overrides + (slot to item.id)))
-        if (compact || (screenHeight < 780 && (!item.upstreamInteractive || slot == MotionSlot.REFRESH))) top()
+        if (compact || scrollSample(slot, item)) top()
         else focus.clearFocus()
     }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = Space.Xl)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("自由搭配", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = onClose, enabled = !saving) { Text("取消") }
+    val header: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("自由搭配", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = onClose, enabled = !saving) { Text("取消") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
+            listOf("界面风格", "动效套系", "单项搭配").forEachIndexed { index, name ->
+                XPeachFilterPill(name, page == index, {
+                    page = index
+                    top()
+                }, Modifier.testTag("xiaxia_page_$index"))
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
-                listOf("界面风格", "动效套系", "单项搭配").forEachIndexed { index, name ->
-                    XPeachFilterPill(name, page == index, {
-                        page = index
-                        search = ""
-                        top()
-                    }, Modifier.testTag("xiaxia_page_$index"))
-                }
-            }
-            if (!compact) StudioSample(draft, if (page == 2) slot else null)
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().testTag("xiaxia_choices"),
-                state = list, contentPadding = PaddingValues(vertical = Space.Md),
-                verticalArrangement = Arrangement.spacedBy(Space.Md)
-            ) {
-                if (compact) item { StudioSample(draft, if (page == 2) slot else null) }
-                when (page) {
-                    0 -> {
-                        item {
-                            StudioToggle("沿用原配色", draft.keepPalette) { change(draft.copy(keepPalette = it)) }
-                            Hint("保留原有壁纸。关闭沿用后，夏夏风格会使用自己的配色。")
-                        }
-                        items(XiaxiaSkin.entries, key = { it.name }) { skin ->
-                            Option(skin.title, skin.description, draft.skin == skin, "skin_${skin.name}", {
-                                change(draft.copy(skin = skin))
-                                if (compact) top()
-                            }) {
-                                XiaxiaSampleTheme(draft.copy(skin = skin, keepPalette = false)) {
-                                    Box(Modifier.size(SizeTokens.Size32).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium))
-                                }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (!tight) header()
+        if (!compact) sample()
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().testTag("xiaxia_choices"),
+            state = list, contentPadding = PaddingValues(vertical = Space.Md),
+            verticalArrangement = Arrangement.spacedBy(Space.Md)
+        ) {
+            if (tight) item(key = "heading") { Column { header() } }
+            if (compact) item(key = "sample") { sample() }
+            when (page) {
+                0 -> {
+                    item {
+                        StudioToggle("沿用原配色", draft.keepPalette) { change(draft.copy(keepPalette = it)) }
+                        Hint("保留原有壁纸。关闭沿用后，夏夏风格会使用自己的配色。")
+                    }
+                    items(XiaxiaSkin.entries, key = { it.name }) { skin ->
+                        Option(skin.title, skin.description, draft.skin == skin, "skin_${skin.name}", {
+                            change(draft.copy(skin = skin))
+                            if (compact) top()
+                        }) {
+                            XiaxiaSampleTheme(draft.copy(skin = skin, keepPalette = false)) {
+                                Box(Modifier.size(SizeTokens.Size32).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium))
                             }
                         }
                     }
-                    1 -> {
-                        item {
-                            StudioToggle("减少动态效果", draft.reduced) { change(draft.copy(reduced = it)) }
-                            Hint("跟随系统的移除动画设置。切换套系会保留单独搭配的控件。")
-                            if (draft.overrides.isNotEmpty()) {
-                                TextButton({ change(draft.copy(overrides = emptyMap())) }) {
-                                    Text("让 ${draft.overrides.size} 项单独搭配重新跟随套系")
-                                }
+                }
+                1 -> {
+                    item {
+                        StudioToggle("减少动态效果", draft.reduced) { change(draft.copy(reduced = it)) }
+                        Hint("跟随系统的移除动画设置。切换套系会保留单独搭配的控件。")
+                        if (draft.overrides.isNotEmpty()) {
+                            TextButton({ change(draft.copy(overrides = emptyMap())) }) {
+                                Text("让 ${draft.overrides.size} 项单独搭配重新跟随套系")
                             }
                         }
-                        items(MotionKit.entries, key = { it.name }) { kit ->
-                            val detail = if (kit == MotionKit.ORIGINAL) "使用校园原有反馈"
-                            else listOf(MotionSlot.BUTTON, MotionSlot.NAV, MotionSlot.LOADING).joinToString(" · ") {
-                                draft.copy(kit = kit, overrides = emptyMap()).effect(it)!!.title
+                    }
+                    items(MotionKit.entries, key = { it.name }) { kit ->
+                        val detail = if (kit == MotionKit.ORIGINAL) "使用校园原有反馈"
+                        else listOf(MotionSlot.BUTTON, MotionSlot.NAV, MotionSlot.LOADING).joinToString(" · ") {
+                            draft.copy(kit = kit, overrides = emptyMap()).effect(it)!!.title
+                        }
+                        Option(kit.title, detail, draft.kit == kit, "kit_${kit.name}", {
+                            change(draft.copy(kit = kit))
+                            if (compact) top()
+                        })
+                    }
+                }
+                else -> {
+                    item(key = "search") {
+                        OutlinedTextField(
+                            value = search, onValueChange = { search = it }, singleLine = true,
+                            label = { Text("搜索全部动效、控件或期数") },
+                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                            modifier = Modifier.fillMaxWidth().testTag("xiaxia_search").xiaxiaSearchInput(search),
+                            trailingIcon = if (search.isBlank()) null else {
+                                { TextButton({ search = "" }) { Text("清空") } }
                             }
-                            Option(kit.title, detail, draft.kit == kit, "kit_${kit.name}", {
-                                change(draft.copy(kit = kit))
-                                if (compact) top()
+                        )
+                        Spacer(Modifier.height(Space.Md))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
+                            MotionSlot.entries.forEach { target ->
+                                XPeachFilterPill(target.title, slot == target, {
+                                    slot = target
+                                    search = ""
+                                    top()
+                                }, Modifier.testTag("slot_${target.name}"))
+                            }
+                        }
+                        Hint(if (search.isBlank()) "${slot.title} · ${choices.size} 个可选动效" else "全部控件 · 找到 ${choices.size} 项")
+                    }
+                    if (search.isBlank()) {
+                        item {
+                            Option("跟随套系", draft.kit.title, slot !in draft.overrides, "inherit", {
+                                change(draft.copy(overrides = draft.overrides - slot))
+                            })
+                        }
+                        item {
+                            Option("使用原有动效", "只对${slot.title}生效", draft.overrides[slot] == XiaxiaMix.ORIGINAL, "original", {
+                                change(draft.copy(overrides = draft.overrides + (slot to XiaxiaMix.ORIGINAL)))
                             })
                         }
                     }
-                    else -> {
-                        item {
-                            OutlinedTextField(
-                                value = search, onValueChange = { search = it }, singleLine = true,
-                                label = { Text("搜索全部动效、控件或期数") },
-                                modifier = Modifier.fillMaxWidth().testTag("xiaxia_search").xiaxiaSearchInput(search),
-                                trailingIcon = if (search.isBlank()) null else {
-                                    { TextButton({ search = "" }) { Text("清空") } }
-                                }
-                            )
-                            Spacer(Modifier.height(Space.Md))
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
-                                MotionSlot.entries.forEach { target ->
-                                    XPeachFilterPill(target.title, slot == target, {
-                                        slot = target
-                                        search = ""
-                                        top()
-                                    }, Modifier.testTag("slot_${target.name}"))
-                                }
-                            }
-                            Hint(if (search.isBlank()) "${slot.title} · ${choices.size} 个可选动效" else "全部控件 · 找到 ${choices.size} 项")
-                        }
-                        if (search.isBlank()) {
-                            item {
-                                Option("跟随套系", draft.kit.title, slot !in draft.overrides, "inherit", {
-                                    change(draft.copy(overrides = draft.overrides - slot))
-                                })
-                            }
-                            item {
-                                Option("使用原有动效", "只对${slot.title}生效", draft.overrides[slot] == XiaxiaMix.ORIGINAL, "original", {
-                                    change(draft.copy(overrides = draft.overrides + (slot to XiaxiaMix.ORIGINAL)))
-                                })
-                            }
-                        }
-                        items(choices, key = { it.id }) { fx ->
-                            val kind = if (fx.upstreamInteractive) "交互改编" else "分镜改编"
-                            Option(fx.title, "${fx.slot.title} · 第${fx.issue}期 · $kind",
-                                draft.overrides[fx.slot] == fx.id, fx.id, { choose(fx) })
-                        }
-                        if (choices.isEmpty()) item { Hint("没有找到匹配项，可试试“弹跳”或“第37期”。") }
+                    items(choices, key = { it.id }) { fx ->
+                        val kind = if (fx.upstreamInteractive) "交互改编" else "分镜改编"
+                        Option(fx.title, "${fx.slot.title} · 第${fx.issue}期 · $kind",
+                            draft.overrides[fx.slot] == fx.id, fx.id, { choose(fx) })
                     }
+                    if (choices.isEmpty()) item { Hint("没有找到匹配项，可试试“弹跳”或“第37期”。") }
                 }
-                item { Hint("夏夏的AI灵感 · 38 期公开作品与墨晶界面。按校园控件原生改编，未引入音频和网页。") }
             }
-            if (error) Text("保存失败，搭配仍保留在此处，请重试。", color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Row(Modifier.fillMaxWidth().padding(vertical = Space.Sm), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({
-                    change(XiaxiaMix())
-                    search = ""
-                    top()
-                }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("恢复原有") }
-                CampusPrimaryButton(
-                    if (saving) "保存中" else "应用搭配", { onApply(draft) },
-                    Modifier.weight(1.4f).testTag("xiaxia_apply"), enabled = !saving
-                )
-            }
+            item { Hint("夏夏的AI灵感 · 38 期公开作品与墨晶界面。按校园控件原生改编，未引入音频和网页。") }
+        }
+        if (error) Text("保存失败，搭配仍保留在此处，请重试。", color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Row(Modifier.fillMaxWidth().padding(vertical = Space.Sm), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({
+                change(XiaxiaMix())
+                search = ""
+                top()
+            }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("恢复原有") }
+            CampusPrimaryButton(
+                if (saving) "保存中" else "应用搭配", { onApply(draft) },
+                Modifier.weight(1.4f).testTag("xiaxia_apply"), enabled = !saving
+            )
         }
     }
 }
@@ -274,7 +304,7 @@ private fun Option(
 internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
     var count by rememberSaveable { mutableIntStateOf(0) }
     var position by rememberSaveable { mutableFloatStateOf(.58f) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var card by rememberSaveable { mutableStateOf<String?>(null) }
     val checked = count % 2 == 1
     val current = slot?.let { mix.effect(it) }
@@ -298,7 +328,11 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                         Text(if (checked) "下午 · 图书馆复习" else "上午 · 高等数学", style = MaterialTheme.typography.titleMedium)
                         Hint("点按卡片切换示例")
                     }
-                    MotionSlot.INPUT -> XPeachSearchField(query, { query = it }, "试着输入课程名")
+                    MotionSlot.INPUT -> {
+                        val focus = LocalFocusManager.current
+                        XPeachSearchField(query, { query = it }, "试着输入课程名",
+                            Modifier.testTag("xiaxia_input"), onSearch = { focus.clearFocus() })
+                    }
                     MotionSlot.NAV -> XPeachSegmentedTabs(listOf("今日", "课表", "学业"), count % 3, { count = it })
                     MotionSlot.SLIDER, MotionSlot.PROGRESS -> {
                         LinearProgressIndicator(progress = { position }, modifier = Modifier.fillMaxWidth()
