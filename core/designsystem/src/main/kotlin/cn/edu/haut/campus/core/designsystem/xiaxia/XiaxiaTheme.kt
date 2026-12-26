@@ -91,6 +91,7 @@ internal fun XiaxiaMix.scheme(base: ColorScheme, dark: Boolean): ColorScheme {
         onSecondaryContainer = if (skin == MONO) ink else scheme.onSecondaryContainer,
         background = paper, surface = surface, surfaceContainer = surface,
         surfaceVariant = lerp(paper, primary, 0.08f),
+        onSurfaceVariant = lerp(scheme.onSurfaceVariant, scheme.onSurface, .38f),
         outlineVariant = lerp(surface, scheme.onSurface, if (skin == BRUTAL) 0.88f else 0.22f)
     )
 }

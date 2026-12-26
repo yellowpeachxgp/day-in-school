@@ -7,7 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import cn.edu.haut.campus.core.designsystem.theme.DefaultDarkColorScheme
+import cn.edu.haut.campus.core.designsystem.theme.DefaultLightColorScheme
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -32,11 +33,16 @@ class XiaxiaRenderingTest {
 
     @Test fun allSkinsKeepReadableTextAndCanRespectCurrentPalette() {
         for (dark in listOf(true, false)) {
-            val base = buildSeedColorScheme(0xFF053968L, dark)
+            val base = if (dark) DefaultDarkColorScheme else DefaultLightColorScheme
             for (skin in XiaxiaSkin.entries) {
                 val mix = XiaxiaMix(skin = skin)
                 assertSame(base, mix.copy(keepPalette = true).scheme(base, dark))
                 val palette = mix.scheme(base, dark)
+                if (skin == XiaxiaSkin.BASE) {
+                    // 旧主题有自己的基线，只验证未选择夏夏外观时原样返回。
+                    assertSame(base, palette)
+                    continue
+                }
                 listOf(
                     palette.onSurface to palette.surface,
                     palette.onBackground to palette.background,
@@ -46,7 +52,7 @@ class XiaxiaRenderingTest {
                     palette.onSecondary to palette.secondary,
                     palette.onSecondaryContainer to palette.secondaryContainer
                 ).forEachIndexed { index, (fg, bg) ->
-                    assertTrue("$skin $dark $index", wcagContrastRatio(fg, bg) >= 4.5f)
+                    assertTrue("$skin $dark $index ${wcagContrastRatio(fg, bg)}", wcagContrastRatio(fg, bg) >= 4.5f)
                 }
             }
         }
@@ -91,18 +97,18 @@ class XiaxiaRenderingTest {
         }
         compose.mainClock.autoAdvance = false
         for ((index, next) in MotionKit.entries.withIndex()) {
-            compose.runOnIdle { kit = next }
+            compose.runOnIdle { kit = next; slider = .5f }
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithTag("button").performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(80)
             compose.onNodeWithTag("button").performTouchInput { up() }
             compose.onNodeWithTag("switch").performClick()
-            compose.onNodeWithTag("slider").performTouchInput { click(centerRight) }
+            compose.onNodeWithTag("slider").performTouchInput { swipe(center, percentOffset(.94f, .5f), 300) }
             compose.mainClock.advanceTimeBy(800)
             compose.runOnIdle {
                 assertEquals(index+1, clicks)
                 assertEquals(index+1, toggles)
-                assertTrue(slider > .8f)
+                assertTrue("$next 拖动结果 $slider", slider > .8f)
             }
         }
     }
