@@ -2,7 +2,14 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.EmptyCoroutineContext
+import org.robolectric.util.ReflectionHelpers
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -99,6 +106,22 @@ class ComposeSemanticsHarness private constructor(
 
     fun requireTestTag(tag: String, timeoutMs: Long = 10_000L) {
         if (!awaitTestTag(tag, timeoutMs)) {
+            // 只在原断言已经判定失败后观测，保持失败。对照普通主队列、帧和界面调度。
+            val dispatcher = AndroidUiDispatcher.Main[ContinuationInterceptor] as AndroidUiDispatcher
+            val scheduled = ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledTrampolineDispatch")
+            val frameScheduled = ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledFrameDispatch")
+            val pending = ReflectionHelpers.getField<Collection<*>>(dispatcher, "toRunTrampolined").size
+            var main = false
+            var frame = false
+            var compose = false
+            Handler(Looper.getMainLooper()).post { main = true }
+            Choreographer.getInstance().postFrameCallback { frame = true }
+            dispatcher.dispatch(EmptyCoroutineContext, Runnable { compose = true })
+            pump()
+            val afterPump = hasTestTag(tag)
+            Snapshot.sendApplyNotifications()
+            val afterSnapshot = hasTestTag(tag)
+            println("超时现场：原调度=$scheduled 原帧=$frameScheduled 原队列=$pending 主线程=$main 帧=$frame 界面=$compose 推进后=$afterPump 通知后=$afterSnapshot")
             throw AssertionError("未在 Compose 语义树中找到 testTag「" + tag + "」。当前文本：\n" + dumpText())
         }
     }

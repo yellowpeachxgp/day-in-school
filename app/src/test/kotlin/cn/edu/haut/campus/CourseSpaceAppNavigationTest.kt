@@ -58,7 +58,7 @@ import org.robolectric.util.ReflectionHelpers
     application = DegreeNavigationTestApplication::class,
     shadows = [OfflineSandboxStartupContent::class]
 )
-class CourseSpaceAppNavigationTest {
+open class CourseSpaceAppNavigationTest {
     private val previousProxy = ProxySelector.getDefault()
     private lateinit var sessions: AccountSessionCoordinator
     private lateinit var termId: String
@@ -329,3 +329,11 @@ class CourseSpaceAppNavigationTest {
         override fun close() = Unit
     }
 }
+
+// 对照分支在同一测试进程重复完整类，每轮均走独立的沙箱和档案生命周期。
+class CourseSpaceControl1Test : CourseSpaceAppNavigationTest()
+class CourseSpaceControl2Test : CourseSpaceAppNavigationTest()
+class CourseSpaceControl3Test : CourseSpaceAppNavigationTest()
+class CourseSpaceControl4Test : CourseSpaceAppNavigationTest()
+class CourseSpaceControl5Test : CourseSpaceAppNavigationTest()
+class CourseSpaceControl6Test : CourseSpaceAppNavigationTest()
