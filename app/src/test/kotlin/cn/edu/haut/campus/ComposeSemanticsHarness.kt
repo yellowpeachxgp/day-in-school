@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -11,9 +12,15 @@ import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.AndroidUiFrameClock
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +28,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
 import org.robolectric.Robolectric
 import org.robolectric.Shadows
 import java.io.Closeable
@@ -36,7 +44,7 @@ class ComposeSemanticsHarnessActivity : ComponentActivity()
  * semantics、调用 SemanticsActions.OnClick，并显式执行 measureAndLayoutForTest。
  * 这样可以验证真实 composable 的文案与点击接线，而不引入截图或设备测试。
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ComposeSemanticsHarness private constructor(
     private val scenario: ActivityScenario<out ComponentActivity>,
     private val rootForTest: RootForTest
@@ -48,6 +56,8 @@ class ComposeSemanticsHarness private constructor(
     fun pump() {
         Robolectric.flushForegroundThreadScheduler()
         repeat(3) {
+            // 主线程收集器的状态写入可能尚未通知重组器，在推进帧前显式交付。
+            Snapshot.sendApplyNotifications()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
             composeRoots().forEach { it.measureAndLayoutForTest() }
             Robolectric.flushForegroundThreadScheduler()
@@ -238,7 +248,12 @@ class ComposeSemanticsHarness private constructor(
     }
 
     override fun close() {
-        scenario.close()
+        try {
+            scenario.close()
+        } finally {
+            // 销毁窗口会异步取消组合。沙箱重置主队列前，执行已排队的清理回调。
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     companion object {
@@ -256,7 +271,21 @@ class ComposeSemanticsHarness private constructor(
             return attach(scenario)
         }
 
-        fun launchMainActivity(): ComposeSemanticsHarness = attach(ActivityScenario.launch(MainActivity::class.java))
+        // Robolectric 会在用例间清空消息队列，但进程级 AndroidUiDispatcher 可能仍标记为已调度。
+        // 每个窗口使用当前主线程和当前帧时钟，保留窗口生命周期以及真实的 IO → 主线程切换。
+        private val windowFactory = WindowRecomposerFactory { view ->
+            view.createLifecycleAwareWindowRecomposer(
+                Dispatchers.Main + AndroidUiFrameClock(Choreographer.getInstance())
+            )
+        }
+
+        // 普通 launch 仍尊重调用者的窗口策略（例如收件箱的无限动画控制）。
+        internal fun withIsolatedWindow(launch: () -> ComposeSemanticsHarness): ComposeSemanticsHarness =
+            WindowRecomposerPolicy.withFactory(windowFactory, launch)
+
+        fun launchMainActivity(): ComposeSemanticsHarness = withIsolatedWindow {
+            attach(ActivityScenario.launch(MainActivity::class.java))
+        }
 
         private fun attach(scenario: ActivityScenario<out ComponentActivity>): ComposeSemanticsHarness {
             var root: RootForTest? = null

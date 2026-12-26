@@ -51,7 +51,7 @@ import org.robolectric.util.ReflectionHelpers
 /**
  * 通过真实 MainActivity 的课表入口端到端验证离线选课沙盘与按档案隔离。
  *
- * 与 DegreeAppNavigationTest 一致，直接基于原生 WindowRecomposer（AndroidUiDispatcher.CurrentThread）
+ * 与 DegreeAppNavigationTest 一致，直接基于绑定窗口生命周期的 WindowRecomposer（主线程及当前帧时钟）
  * 和 ViewRootForTest 语义树驱动，而不使用 createEmptyComposeRule()：Compose 1.7.8 的测试规则默认以
  * UnconfinedTestDispatcher 替换窗口 Recomposer，导致 Dispatchers.Default/IO 回调在工作线程直接重入
  * Compose 收集器与 Snapshot 通知并引发 SnapshotStateObserver 跨线程访问异常；改传 StandardTestDispatcher
