@@ -270,6 +270,7 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
     var count by rememberSaveable { mutableIntStateOf(0) }
     var position by rememberSaveable { mutableFloatStateOf(.58f) }
     var query by rememberSaveable { mutableStateOf("") }
+    var card by rememberSaveable { mutableStateOf<String?>(null) }
     val checked = count % 2 == 1
     val current = slot?.let { mix.effect(it) }
     XiaxiaSampleTheme(mix) {
@@ -281,6 +282,12 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
             Spacer(Modifier.height(Space.Md))
             XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = { count++ }) {
                 when (slot) {
+                    MotionSlot.CARD -> if (current?.issue == 23 || mix.kit == MotionKit.INK || mix.skin == XiaxiaSkin.INK) {
+                        XiaxiaDeck(listOf("课表", "待办", "天气", "快递"), { it }, card) { card = it }
+                    } else {
+                        Text(if (checked) "下午 · 图书馆复习" else "上午 · 高等数学", style = MaterialTheme.typography.titleMedium)
+                        Hint("点按卡片切换示例")
+                    }
                     MotionSlot.INPUT -> XPeachSearchField(query, { query = it }, "试着输入课程名")
                     MotionSlot.NAV -> XPeachSegmentedTabs(listOf("今日", "课表", "学业"), count % 3, { count = it })
                     MotionSlot.SLIDER, MotionSlot.PROGRESS -> {

@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.timetable.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -513,7 +514,7 @@ internal fun TimetableEditingDialogs(
                         )
                     }
                     if (targetRule != null && editScopeMode == 0) {
-                        cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton(
+                        TextButton(
                             onClick = {
                                 if (!confirmDelete) {
                                     confirmDelete = true
@@ -800,7 +801,7 @@ internal fun TimetableEditingDialogs(
                         selectedColor = selectedColor,
                         onSelect = { selectedColor = it }
                     )
-                    cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton(
+                    TextButton(
                         onClick = { onConfirmDeleteMasterRuleChange(masterRuleToEdit) },
                         enabled = !writePending,
                         modifier = Modifier

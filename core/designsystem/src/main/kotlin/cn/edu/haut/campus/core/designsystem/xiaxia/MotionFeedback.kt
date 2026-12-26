@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.MotionPath.*
 import cn.edu.haut.campus.core.model.XiaxiaEffect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.math.sin
 
 @Composable
@@ -32,7 +33,7 @@ fun Modifier.xiaxiaPress(source: InteractionSource, slot: MotionSlot = MotionSlo
     val phase = remember(effect, source) { Animatable(1f) }
     var anchor by remember(source) { mutableStateOf(Offset.Unspecified) }
     LaunchedEffect(source, effect) {
-        source.interactions.collectLatest { event ->
+        source.interactions.filterIsInstance<PressInteraction>().collectLatest { event ->
             when (event) {
                 is PressInteraction.Press -> {
                     anchor = event.pressPosition
@@ -41,7 +42,7 @@ fun Modifier.xiaxiaPress(source: InteractionSource, slot: MotionSlot = MotionSlo
                 }
                 is PressInteraction.Release -> phase.animateTo(1f, tween(effect.duration, easing = LinearEasing))
                 is PressInteraction.Cancel -> phase.snapTo(1f)
-                else -> if (phase.value < 1f) phase.snapTo(1f)
+                else -> Unit
             }
         }
     }

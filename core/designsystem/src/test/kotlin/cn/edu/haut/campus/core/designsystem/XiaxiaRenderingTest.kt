@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.core.designsystem
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -111,5 +114,38 @@ class XiaxiaRenderingTest {
                 assertTrue("$next 拖动结果 $slider", slider > .8f)
             }
         }
+    }
+
+    @Test fun inkDeckSelectsTheActualItemAndCollapsesWithoutReordering() {
+        var selected by mutableStateOf<String?>(null)
+        val items = listOf("课表", "待办", "天气", "快递")
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = true, xiaxia = XiaxiaMix(XiaxiaSkin.INK, MotionKit.INK)) {
+                Column { XiaxiaDeck(items, { it }, selected) { selected = it } }
+            }
+        }
+        compose.onNodeWithTag("xiaxia_deck_课表").performClick().assertIsSelected()
+        compose.onNodeWithTag("xiaxia_deck_待办").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals("待办", selected) }
+        compose.onNodeWithTag("xiaxia_deck_待办").performClick()
+        compose.runOnIdle { assertNull(selected) }
+    }
+
+    @Test fun allDecorativeMarksDrawAtStartMiddleAndEnd() {
+        val painted = mutableSetOf<String>()
+        compose.setContent {
+            Canvas(Modifier.size(320.dp).testTag("matrix")) {
+                val unit = size.minDimension / 20f
+                XiaxiaCatalog.all.forEachIndexed { index, effect ->
+                    val at = Offset(index % 20 + .5f, index / 20 + .5f) * unit
+                    listOf(0f, .5f, 1f).forEach { frame ->
+                        drawMark(effect, at, unit*.4f, frame, effect.tint(Color.Blue))
+                    }
+                    painted.add(effect.id)
+                }
+            }
+        }
+        compose.onNodeWithTag("matrix").captureToImage()
+        compose.runOnIdle { assertEquals(XiaxiaCatalog.byId.keys, painted) }
     }
 }
