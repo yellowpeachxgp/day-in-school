@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.designsystem.components
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaLoader
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -657,13 +658,14 @@ private fun StateVisualGlyph(
                     )
                 }
                 else -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(indicatorSize)
-                            .testTag("campus_state_loading_indeterminate"),
-                        color = spec.colors.onContainer,
-                        strokeWidth = strokeWidth
-                    )
+                    val glyph = Modifier.size(indicatorSize).testTag("campus_state_loading_indeterminate")
+                    XiaxiaLoader(glyph, spec.colors.onContainer) {
+                        CircularProgressIndicator(
+                            modifier = glyph,
+                            color = spec.colors.onContainer,
+                            strokeWidth = strokeWidth
+                        )
+                    }
                 }
             }
         } else {

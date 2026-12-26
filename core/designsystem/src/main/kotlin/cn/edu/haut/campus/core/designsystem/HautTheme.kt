@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.designsystem
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
@@ -130,6 +131,7 @@ fun HautCampusTheme(
     wallpaperBlurDp: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_BLUR_DP,
     wallpaperCardAlpha: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_CARD_ALPHA,
     userReducedMotion: Boolean? = null,
+    xiaxia: XiaxiaMix = XiaxiaMix(),
     content: @Composable () -> Unit
 ) = cn.edu.haut.campus.core.designsystem.theme.HautCampusTheme(
     darkTheme = darkTheme,
@@ -143,6 +145,7 @@ fun HautCampusTheme(
     wallpaperBlurDp = wallpaperBlurDp,
     wallpaperCardAlpha = wallpaperCardAlpha,
     userReducedMotion = userReducedMotion,
+    xiaxia = xiaxia,
     content = content
 )
 

@@ -1,5 +1,10 @@
 package cn.edu.haut.campus.core.designsystem.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.XiaxiaSkin
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,12 +46,17 @@ fun CampusPrimaryButton(
     leadingIcon: ImageVector? = null,
     contentDescription: String? = null
 ) {
-    val shape = RoundedCornerShape(
-        if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
-    )
+    val source = remember { MutableInteractionSource() }
+    val skin = LocalXiaxia.current.skin
+    val shape = RoundedCornerShape(when {
+        skin != XiaxiaSkin.BASE -> skin.finish.radius.dp
+        XPeachTheme.isLiquidGlass -> RadiusTokens.Pill
+        else -> RadiusTokens.Control
+    })
     Button(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = source,
         shape = shape,
         contentPadding = PaddingValues(
             horizontal = SpacingTokens.ButtonHorizontal,
@@ -57,6 +67,7 @@ fun CampusPrimaryButton(
             contentColor = MaterialTheme.colorScheme.onPrimary
         ),
         modifier = modifier
+            .xiaxiaPress(source)
             .defaultMinSize(
                 minWidth = TouchTargetTokens.ActionButtonMinWidth,
                 minHeight = TouchTargetTokens.ActionButtonMinHeight
@@ -83,12 +94,17 @@ fun CampusTonalButton(
     leadingIcon: ImageVector? = null,
     contentDescription: String? = null
 ) {
-    val shape = RoundedCornerShape(
-        if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
-    )
+    val source = remember { MutableInteractionSource() }
+    val skin = LocalXiaxia.current.skin
+    val shape = RoundedCornerShape(when {
+        skin != XiaxiaSkin.BASE -> skin.finish.radius.dp
+        XPeachTheme.isLiquidGlass -> RadiusTokens.Pill
+        else -> RadiusTokens.Control
+    })
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = source,
         shape = shape,
         contentPadding = PaddingValues(
             horizontal = SpacingTokens.ButtonHorizontal,
@@ -99,6 +115,7 @@ fun CampusTonalButton(
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ),
         modifier = modifier
+            .xiaxiaPress(source)
             .defaultMinSize(
                 minWidth = TouchTargetTokens.ActionButtonMinWidth,
                 minHeight = TouchTargetTokens.ActionButtonMinHeight
@@ -125,12 +142,17 @@ fun CampusOutlinedButton(
     leadingIcon: ImageVector? = null,
     contentDescription: String? = null
 ) {
-    val shape = RoundedCornerShape(
-        if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
-    )
+    val source = remember { MutableInteractionSource() }
+    val skin = LocalXiaxia.current.skin
+    val shape = RoundedCornerShape(when {
+        skin != XiaxiaSkin.BASE -> skin.finish.radius.dp
+        XPeachTheme.isLiquidGlass -> RadiusTokens.Pill
+        else -> RadiusTokens.Control
+    })
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = source,
         shape = shape,
         border = BorderStroke(BorderTokens.Strong, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(
@@ -141,6 +163,7 @@ fun CampusOutlinedButton(
             contentColor = XPeachTheme.readablePrimary
         ),
         modifier = modifier
+            .xiaxiaPress(source)
             .defaultMinSize(
                 minWidth = TouchTargetTokens.ActionButtonMinWidth,
                 minHeight = TouchTargetTokens.ActionButtonMinHeight
@@ -167,12 +190,17 @@ fun CampusTextButton(
     leadingIcon: ImageVector? = null,
     contentDescription: String? = null
 ) {
-    val shape = RoundedCornerShape(
-        if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
-    )
+    val source = remember { MutableInteractionSource() }
+    val skin = LocalXiaxia.current.skin
+    val shape = RoundedCornerShape(when {
+        skin != XiaxiaSkin.BASE -> skin.finish.radius.dp
+        XPeachTheme.isLiquidGlass -> RadiusTokens.Pill
+        else -> RadiusTokens.Control
+    })
     TextButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = source,
         shape = shape,
         contentPadding = PaddingValues(
             horizontal = SpacingTokens.Lg,
@@ -182,6 +210,7 @@ fun CampusTextButton(
             contentColor = XPeachTheme.readablePrimary
         ),
         modifier = modifier
+            .xiaxiaPress(source)
             .defaultMinSize(
                 minWidth = TouchTargetTokens.TextActionButtonMinWidth,
                 minHeight = TouchTargetTokens.ActionButtonMinHeight

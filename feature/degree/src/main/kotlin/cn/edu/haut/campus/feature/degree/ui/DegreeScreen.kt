@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.degree.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.xiaxiaProgress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -719,7 +720,7 @@ private fun SummaryCard(
 
             LinearProgressIndicator(
                 progress = { ratio },
-                modifier = Modifier
+                modifier = Modifier.xiaxiaProgress(ratio)
                     .fillMaxWidth()
                     .height(SizeTokens.ProgressTrackDefault)
                     .clip(RoundedCornerShape(RadiusTokens.Pill))
@@ -875,7 +876,7 @@ private fun GroupCard(
 
             LinearProgressIndicator(
                 progress = { groupRatio },
-                modifier = Modifier
+                modifier = Modifier.xiaxiaProgress(groupRatio)
                     .fillMaxWidth()
                     .height(SizeTokens.ProgressTrackThin)
                     .clip(RoundedCornerShape(RadiusTokens.Pill))

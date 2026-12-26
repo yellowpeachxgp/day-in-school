@@ -6,6 +6,8 @@
  */
 package cn.edu.haut.campus.feature.settings.focus.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -270,7 +272,7 @@ internal fun StudyFocusScreenContent(
                                     fontFamily = FontFamily.Monospace
                                 ),
                                 color = XPeachTheme.readablePrimary,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                                modifier = Modifier.align(Alignment.CenterHorizontally).xiaxiaChange(MotionSlot.CLOCK, remSeconds)
                             )
 
                             Spacer(modifier = Modifier.height(SpacingTokens.CardInnerHorizontal))

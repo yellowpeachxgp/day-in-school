@@ -244,6 +244,7 @@ class MainActivity : ComponentActivity() {
             HautCampusTheme(
                 themeMode = readyPrefs.themeMode,
                 uiDesignStyleKey = readyPrefs.uiDesignStyle,
+                xiaxia = readyPrefs.xiaxia,
                 dynamicColor = readyPrefs.useDynamicColor,
                 themePaletteKey = readyPrefs.themePaletteKey,
                 customSeedArgb = readyPrefs.customThemeSeedArgb,

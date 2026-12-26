@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.designsystem
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -290,6 +292,7 @@ fun XPeachFeedbackBanner(
 
         Row(
             modifier = modifier
+                .xiaxiaChange(MotionSlot.BANNER, text, onEnter = true)
                 .fillMaxWidth()
                 .clip(shape)
                 .then(
@@ -442,7 +445,7 @@ fun XPeachSearchField(
             focusedContainerColor = containerBg,
             unfocusedContainerColor = containerBg,
         ),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().xiaxiaChange(MotionSlot.INPUT, value),
     )
 }
 
@@ -519,7 +522,9 @@ fun XPeachSwitchRow(
                 }
             }
         }
-        if (XPeachTheme.isLiquidGlass) {
+        if (LocalXiaxia.current.effect(MotionSlot.SWITCH) != null) {
+            XPeachSwitch(checked, null, Modifier.minimumInteractiveComponentSize().clearAndSetSemantics {}, enabled)
+        } else if (XPeachTheme.isLiquidGlass) {
             LiquidGlassSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
@@ -732,6 +737,7 @@ fun XPeachBentoTile(
 
     XPeachCard(
         modifier = modifier
+            .xiaxiaPress(interactionSource, MotionSlot.CARD)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

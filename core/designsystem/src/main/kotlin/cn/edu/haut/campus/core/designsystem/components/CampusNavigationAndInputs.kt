@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.designsystem.components
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -339,6 +341,7 @@ fun XPeachIconButton(
         Box(
             modifier = Modifier
                 .size(FlutterM3Tokens.IconButtonSize)
+                .xiaxiaPress(interactionSource)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -529,6 +532,7 @@ private fun XPeachFilterPillInternal(
 
     Row(
         modifier = modifier
+            .xiaxiaPress(interactionSource)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -776,6 +780,7 @@ fun <T> XPeachSegmentedTabs(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffsetX)
+                    .xiaxiaChange(MotionSlot.NAV, selectedIdx)
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {

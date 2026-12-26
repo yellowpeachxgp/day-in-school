@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.designsystem.components
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.model.XiaxiaSkin
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -64,6 +68,7 @@ fun XPeachCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val skin = LocalXiaxia.current.skin
     val scheme = MaterialTheme.colorScheme
     val isDark = XPeachTheme.isDark
     val isLiquid = XPeachTheme.isLiquidGlass
@@ -110,6 +115,8 @@ fun XPeachCard(
             )
         }
         borderColor == Color.Transparent -> null
+        skin != XiaxiaSkin.BASE && borderColor == defaultBorder ->
+            BorderStroke(skin.finish.edge.dp, customAccentBorder ?: scheme.outlineVariant)
         isFreshBreeze && borderColor == defaultBorder -> {
             val freshBorder = if (isDark) {
                 (customAccentBorder ?: scheme.primary).copy(alpha = 0.26f)
@@ -140,6 +147,7 @@ fun XPeachCard(
     val targetCornerRadius by animateDpAsState(
         targetValue = when {
             cornerRadius != FlutterM3Tokens.CardCornerRadius -> cornerRadius
+            skin != XiaxiaSkin.BASE -> skin.finish.radius.dp
             isCreamPastel -> RadiusTokens.CreamPastelCard
             isFreshBreeze -> RadiusTokens.FreshBreezeCard
             isLiquid -> FlutterM3Tokens.LiquidCardCornerRadius
@@ -186,6 +194,8 @@ fun XPeachCard(
     val shape = RoundedCornerShape(targetCornerRadius)
     Surface(
         modifier = modifier
+            .then(if (onClick == null) Modifier else Modifier.xiaxiaPress(interactionSource, MotionSlot.CARD))
+            .finishCard(skin)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale

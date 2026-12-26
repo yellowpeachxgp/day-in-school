@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -297,6 +299,7 @@ fun XPeachBottomDock(
                     Box(
                         modifier = Modifier
                             .offset(x = indicatorOffset)
+                            .xiaxiaChange(MotionSlot.NAV, selectedIndex)
                             .width(tabWidth)
                             .fillMaxHeight()
                             .graphicsLayer {

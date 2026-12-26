@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.moments.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -205,6 +207,7 @@ internal fun MomentsPostCard(
                         minWidth = TouchTargetTokens.MinTouchTarget,
                         minHeight = TouchTargetTokens.MinTouchTarget
                     )
+                    .xiaxiaChange(MotionSlot.LIKE, post.likesCount)
                     .testTag("moments_post_like_${post.id}")
                     .semantics(mergeDescendants = true) {
                         contentDescription = likeA11y
@@ -216,7 +219,7 @@ internal fun MomentsPostCard(
                     modifier = Modifier.size(SizeTokens.IconXs)
                 )
                 Spacer(modifier = Modifier.width(SpacingTokens.Compact))
-                Text("${post.likesCount}", style = MaterialTheme.typography.labelSmall)
+                Text("${post.likesCount}", modifier = Modifier.xiaxiaChange(MotionSlot.COUNT, post.likesCount), style = MaterialTheme.typography.labelSmall)
             }
 
             IconButton(
@@ -226,6 +229,7 @@ internal fun MomentsPostCard(
                         minWidth = TouchTargetTokens.MinTouchTarget,
                         minHeight = TouchTargetTokens.MinTouchTarget
                     )
+                    .xiaxiaChange(MotionSlot.LIKE, isFavorited)
                     .testTag("moments_post_favorite_${post.id}")
                     .semantics {
                         stateDescription = favoriteState
