@@ -122,6 +122,63 @@ class XiaxiaRenderingTest {
         }
     }
 
+    @Test fun tapsNearBothTrackEndsWorkWithEveryKit() {
+        var kit by mutableStateOf(MotionKit.ORIGINAL)
+        var value by mutableStateOf(.5f)
+        var finishes = 0
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = false, xiaxia = XiaxiaMix(kit = kit)) {
+                XiaxiaSlider(value, { value = it }, Modifier.testTag("track"), onValueChangeFinished = { finishes++ })
+            }
+        }
+        for ((i, next) in MotionKit.entries.withIndex()) {
+            compose.runOnIdle { kit = next }
+            val hasDial = XiaxiaMix(kit = next).effect(MotionSlot.SLIDER)?.hasDial == true
+            val node = compose.onNodeWithTag("track")
+            node.performTouchInput { click(Offset(width - 2f, centerY)) }
+            compose.runOnIdle { assertTrue("$next 右端 $value", value >= .98f) }
+            node.performTouchInput { click(Offset(if (hasDial) 68.dp.toPx() + 2f else 2f, centerY)) }
+            compose.runOnIdle {
+                assertTrue("$next 左端 $value", value <= .02f)
+                assertEquals(next.name, (i + 1) * 2, finishes)
+            }
+        }
+    }
+
+    @Test fun rotaryTapDragAndAccessibilityShareSteppedBusinessValues() {
+        var id by mutableStateOf("34-knob-detent")
+        var value by mutableStateOf(2f)
+        var finishes = 0
+        var enabled by mutableStateOf(true)
+        compose.setContent {
+            val mix = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to id), reduced = true)
+            HautCampusTheme(xiaxia = mix) {
+                XiaxiaSlider(value, { value = it }, Modifier.testTag("dial"), enabled = enabled,
+                    valueRange = -2f..6f, steps = 7, onValueChangeFinished = { finishes++ })
+            }
+        }
+        val node = compose.onNodeWithTag("dial")
+        for (dial in XiaxiaCatalog.all.filter { it.hasDial }) {
+            compose.runOnIdle { id = dial.id; value = -2f }
+            node.performTouchInput { click(Offset(32.dp.toPx(), centerY - 24.dp.toPx())) }
+            compose.runOnIdle { assertEquals(dial.id, 2f, value, .001f) }
+            node.performTouchInput {
+                down(Offset(32.dp.toPx(), centerY - 24.dp.toPx()))
+                moveTo(Offset(49.dp.toPx(), centerY - 17.dp.toPx()))
+                moveTo(Offset(56.dp.toPx(), centerY))
+                up()
+            }
+            compose.runOnIdle { assertEquals(dial.id, 5f, value, .001f) }
+        }
+        compose.runOnIdle { assertEquals(XiaxiaCatalog.all.count { it.hasDial } * 2, finishes) }
+        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-1f) }
+        compose.runOnIdle { assertEquals(-1f, value, .001f); enabled = false }
+        node.assertIsNotEnabled().performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(-1f, value, .001f) }
+        assertTrue(dialDelta(3.1f, -3.1f) in 0f..0.03f)
+        assertTrue(dialDelta(-3.1f, 3.1f) in -.03f..0f)
+    }
+
     @Test fun inkDeckSelectsTheActualItemAndCollapsesWithoutReordering() {
         var selected by mutableStateOf<String?>(null)
         val items = listOf("课表", "待办", "天气", "快递")

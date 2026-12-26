@@ -130,9 +130,16 @@ fun XiaxiaSlider(
 ) {
     val fx = LocalXiaxia.current.effect(MotionSlot.SLIDER)
     val p = ((value-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+    if (fx == null || !enabled || fx.hasDial) {
+        val control = if (fx != null && enabled && fx.hasDial) {
+            modifier.withDial(fx, p, valueRange, steps, onValueChange, onValueChangeFinished)
+        } else modifier
+        Slider(value, onValueChange, control, enabled, valueRange, steps, onValueChangeFinished)
+        return
+    }
     val primary = MaterialTheme.colorScheme.primary
     val reduced = LocalReducedMotion.current
-    val track = if (fx == null || !enabled) modifier else modifier.drawWithContent {
+    val track = modifier.drawWithContent {
         drawContent()
         val margin = min(10.dp.toPx(), size.width/2)
         val w = size.width - margin*2
@@ -153,11 +160,6 @@ fun XiaxiaSlider(
                 else -> (.62f-distance*3).coerceAtLeast(.1f)
             }
             drawLine(ink.copy(alpha = .45f), Offset(x,y-r*.46f), Offset(x,y-r*(.46f+height*.58f)), r*.085f)
-        }
-        if (fx.issue == 34) {
-            drawCircle(ink, r, Offset(thumbX,y))
-            drawCircle(primary, r*.78f, Offset(thumbX,y))
-            drawLine(Color.White, Offset(thumbX,y), Offset(thumbX,y)+radial(TAU*(.375f+.75f*p), r*.8f), r*.12f, StrokeCap.Round)
         }
         drawMark(fx, Offset(thumbX,y), r*.61f, t, Color.White)
     }
