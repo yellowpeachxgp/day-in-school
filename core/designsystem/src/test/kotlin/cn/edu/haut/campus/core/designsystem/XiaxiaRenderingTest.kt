@@ -1,7 +1,13 @@
 package cn.edu.haut.campus.core.designsystem
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.Canvas
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
@@ -132,20 +138,23 @@ class XiaxiaRenderingTest {
     }
 
     @Test fun allDecorativeMarksDrawAtStartMiddleAndEnd() {
-        val painted = mutableSetOf<String>()
-        compose.setContent {
-            Canvas(Modifier.size(320.dp).testTag("matrix")) {
-                val unit = size.minDimension / 20f
-                XiaxiaCatalog.all.forEachIndexed { index, effect ->
-                    val at = Offset(index % 20 + .5f, index / 20 + .5f) * unit
-                    listOf(0f, .5f, 1f).forEach { frame ->
-                        drawMark(effect, at, unit*.4f, frame, effect.tint(Color.Blue))
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap.asImageBitmap())
+        val pixels = IntArray(64 * 64)
+        val scope = CanvasDrawScope()
+        try {
+            for (effect in XiaxiaCatalog.all) {
+                bitmap.eraseColor(0)
+                for (frame in listOf(0f, .5f, 1f)) {
+                    scope.draw(Density(1f), LayoutDirection.Ltr, canvas, Size(64f, 64f)) {
+                        drawMark(effect, Offset(32f, 32f), 24f, frame, effect.tint(Color.Blue))
                     }
-                    painted.add(effect.id)
                 }
+                bitmap.getPixels(pixels, 0, 64, 0, 0, 64, 64)
+                assertTrue(effect.id, pixels.any { it != 0 })
             }
+        } finally {
+            bitmap.recycle()
         }
-        compose.onNodeWithTag("matrix").captureToImage()
-        compose.runOnIdle { assertEquals(XiaxiaCatalog.byId.keys, painted) }
     }
 }
