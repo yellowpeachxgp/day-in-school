@@ -50,7 +50,7 @@ fun Modifier.xiaxiaReaction(source: InteractionSource, value: Any): Modifier {
         val pulse = if (t >= 1f) 0f else sin(t*TAU/2)
         val amplitude = max(pulse, pressure)
         val zoom = 1f - amplitude*.27f
-        scale(zoom,zoom) { drawContent() }
+        scale(zoom, zoom) { this@drawWithContent.drawContent() }
         drawReaction(fx, t, pressure, level, ink, accent)
     }
 }
