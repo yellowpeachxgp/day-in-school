@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.update.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.xiaxiaProgress
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -266,7 +267,7 @@ internal fun SettingsUpdateSectionContent(
                     Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                     LinearProgressIndicator(
                         progress = { state.apkDownloadProgress.coerceIn(0f, 1f) },
-                        modifier = Modifier
+                        modifier = Modifier.xiaxiaProgress(state.apkDownloadProgress)
                             .fillMaxWidth()
                             .height(SizeTokens.ProgressTrackDefault)
                             .clip(CircleShape),

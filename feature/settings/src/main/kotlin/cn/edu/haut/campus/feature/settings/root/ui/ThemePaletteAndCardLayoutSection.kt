@@ -1,5 +1,9 @@
 package cn.edu.haut.campus.feature.settings.root.ui
 
+import cn.edu.haut.campus.core.model.MotionSlot
+import cn.edu.haut.campus.core.model.MotionKit
+import cn.edu.haut.campus.core.model.XiaxiaSkin
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaDeck
 import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.os.Build
 import androidx.compose.foundation.background
@@ -1004,7 +1008,20 @@ internal fun ThemePaletteAndCardLayoutSection(
                         .padding(top = SpacingTokens.Md)
                 ) {
                     XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+                    val cardMotion = prefs.xiaxia.effect(MotionSlot.CARD)
+                    val useDeck = prefs.xiaxia.skin == XiaxiaSkin.INK || cardMotion?.issue == 23 ||
+                        (prefs.xiaxia.kit == MotionKit.INK && MotionSlot.CARD !in prefs.xiaxia.overrides)
+                    var selectedCard by remember { mutableStateOf<String?>(null) }
+                    if (useDeck) {
+                        XiaxiaDeck(
+                            items = currentOrder,
+                            title = { HomeCardModule.fromId(it)?.title ?: it },
+                            selected = selectedCard,
+                            onSelect = { selectedCard = it }
+                        )
+                    }
                     currentOrder.forEachIndexed { index, cardId ->
+                        if (useDeck && selectedCard != cardId) return@forEachIndexed
                         if (index > 0) {
                             XPeachInsetDivider(verticalPadding = SpacingTokens.Sm)
                         }
