@@ -1,0 +1,116 @@
+package cn.edu.haut.campus.feature.settings
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.*
+import cn.edu.haut.campus.feature.settings.root.theme.preview.SettingsThemePreviewFixtures
+import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
+import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEntry
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-440dpi")
+class XiaxiaStudioTest {
+    @get:Rule val compose = createComposeRule()
+    private fun tap(name: String) {
+        compose.onNodeWithTag("xiaxia_$name").performClick()
+    }
+
+    @Test fun previewCancelSearchOverrideApplyAndReset() {
+        var current by mutableStateOf(XiaxiaMix())
+        var writes = 0
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudioEntry(current) { current = it; writes++ }
+            }
+        }
+        tap("open")
+        tap("skin_INK")
+        tap("try")
+        compose.onNodeWithText("已加入复习计划").assertExists()
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertEquals(0, writes) }
+        tap("open")
+        compose.onNodeWithTag("xiaxia_skin_BASE").assertIsSelected()
+        tap("skin_INK")
+        tap("page_1")
+        tap("kit_SPRING")
+        tap("page_2")
+        compose.onNodeWithTag("xiaxia_search").performTextInput("翻面选中")
+        tap("37-nav-flip")
+        tap("page_1")
+        tap("kit_LIGHT")
+        tap("apply")
+        compose.runOnIdle {
+            assertEquals(1, writes)
+            assertEquals(SettingsThemePreviewFixtures.mixed.prefs.xiaxia, current)
+        }
+        tap("open")
+        compose.onNodeWithText("恢复原有").performClick()
+        tap("apply")
+        compose.runOnIdle {
+            assertEquals(2, writes)
+            assertEquals(XiaxiaMix(), current)
+        }
+    }
+
+    @Test fun failedSaveKeepsDraftAndAllowsRetry() {
+        var attempts = 0
+        var applied = XiaxiaMix()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudioEntry(XiaxiaMix()) {
+                    if (++attempts == 1) throw java.io.IOException()
+                    applied = it
+                }
+            }
+        }
+        tap("open")
+        tap("skin_INK")
+        tap("apply")
+        compose.onNodeWithText("保存失败", substring = true).assertExists()
+        compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
+        tap("apply")
+        compose.runOnIdle { assertEquals(XiaxiaSkin.INK, applied.skin) }
+    }
+
+    @Test fun largeTypeCanSelectLastStyleAndSave() {
+        var applied = XiaxiaMix()
+        compose.setContent {
+            CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                XiaxiaStudio(XiaxiaMix(), false, false, {}) { applied = it }
+            }
+        }
+        compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
+        tap("skin_Y2K")
+        compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed().assertHeightIsAtLeast(TouchTargetTokens.MinTouchTarget)
+        tap("apply")
+        compose.runOnIdle { assertEquals(XiaxiaSkin.Y2K, applied.skin) }
+    }
+
+    @Test fun lightStudio() = capture(false, 1f)
+    @Test fun darkMixedStudio() = capture(true, 1f)
+    @Test fun largeQuietStudio() = capture(false, 2f)
+
+    private fun capture(dark: Boolean, scale: Float) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CampusPreviewHarness(darkTheme = dark, fontScale = scale, reduceMotion = true) {
+                XiaxiaStudio(SettingsThemePreviewFixtures.quiet.prefs.xiaxia, false, false, {}) {}
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onRoot().captureRoboImage()
+    }
+}

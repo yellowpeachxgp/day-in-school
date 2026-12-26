@@ -86,7 +86,7 @@ internal fun XiaxiaMix.scheme(base: ColorScheme, dark: Boolean): ColorScheme {
         primary = primary, onPrimary = pickHighestContrastOnColor(primary),
         primaryContainer = container, onPrimaryContainer = ink,
         secondary = if (skin == MONO) primary else scheme.secondary,
-        onSecondary = if (skin == MONO) pickHighestContrastOnColor(primary) else scheme.onSecondary,
+        onSecondary = pickHighestContrastOnColor(if (skin == MONO) primary else scheme.secondary),
         secondaryContainer = if (skin == MONO) container else scheme.secondaryContainer,
         onSecondaryContainer = if (skin == MONO) ink else scheme.onSecondaryContainer,
         background = paper, surface = surface, surfaceContainer = surface,

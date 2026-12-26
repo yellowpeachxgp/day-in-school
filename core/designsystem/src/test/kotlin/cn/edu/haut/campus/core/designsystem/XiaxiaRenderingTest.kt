@@ -1,0 +1,109 @@
+package cn.edu.haut.campus.core.designsystem
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.theme.wcagContrastRatio
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36])
+class XiaxiaRenderingTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun allSkinsKeepReadableTextAndCanRespectCurrentPalette() {
+        for (dark in listOf(true, false)) {
+            val base = buildSeedColorScheme(0xFF053968L, dark)
+            for (skin in XiaxiaSkin.entries) {
+                val mix = XiaxiaMix(skin = skin)
+                assertSame(base, mix.copy(keepPalette = true).scheme(base, dark))
+                val palette = mix.scheme(base, dark)
+                listOf(
+                    palette.onSurface to palette.surface,
+                    palette.onBackground to palette.background,
+                    palette.onSurfaceVariant to palette.surfaceVariant,
+                    palette.onPrimary to palette.primary,
+                    palette.onPrimaryContainer to palette.primaryContainer,
+                    palette.onSecondary to palette.secondary,
+                    palette.onSecondaryContainer to palette.secondaryContainer
+                ).forEachIndexed { index, (fg, bg) ->
+                    assertTrue("$skin $dark $index", wcagContrastRatio(fg, bg) >= 4.5f)
+                }
+            }
+        }
+    }
+
+    @Test fun systemAndProfileMotionLimitsOverrideCustomKit() {
+        var systemOff by mutableStateOf(false)
+        var profileOff by mutableStateOf(false)
+        var resolved: List<String?> = emptyList()
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = systemOff, xiaxia = XiaxiaMix(kit = MotionKit.SPACE, reduced = profileOff)) {
+                resolved = MotionSlot.entries.map { activeEffect(it)?.id }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(resolved.all { it != null })
+            systemOff = true
+        }
+        compose.runOnIdle {
+            assertTrue(resolved.all { it == null })
+            systemOff = false
+            profileOff = true
+        }
+        compose.runOnIdle { assertTrue(resolved.all { it == null }) }
+    }
+
+    @Test fun buttonSwitchAndSliderKeepSingleActionAndCanChangeKits() {
+        var kit by mutableStateOf(MotionKit.ORIGINAL)
+        var clicks = 0
+        var toggles = 0
+        var enabled by mutableStateOf(false)
+        var slider by mutableStateOf(.5f)
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = false, xiaxia = XiaxiaMix(kit = kit)) {
+                Column {
+                    CampusPrimaryButton("加入计划", { clicks++ }, Modifier.testTag("button"))
+                    XPeachSwitch(enabled, { toggles++; enabled = it }, Modifier.testTag("switch"))
+                    XiaxiaSlider(slider, { slider = it }, Modifier.testTag("slider"))
+                    XiaxiaLoader(Modifier.size(32.dp), MaterialTheme.colorScheme.primary) {}
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        for ((index, next) in MotionKit.entries.withIndex()) {
+            compose.runOnIdle { kit = next }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("button").performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("button").performTouchInput { up() }
+            compose.onNodeWithTag("switch").performClick()
+            compose.onNodeWithTag("slider").performTouchInput { click(centerRight) }
+            compose.mainClock.advanceTimeBy(800)
+            compose.runOnIdle {
+                assertEquals(index+1, clicks)
+                assertEquals(index+1, toggles)
+                assertTrue(slider > .8f)
+            }
+        }
+    }
+}
