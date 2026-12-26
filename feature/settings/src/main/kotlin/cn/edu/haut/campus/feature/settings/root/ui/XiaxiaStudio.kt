@@ -300,7 +300,10 @@ private fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                             Modifier.semantics { contentDescription = "调整预览进度" }.testTag("xiaxia_slider"))
                         Hint("试调 ${(position * 100).toInt()}% · 只改变示例数值")
                     }
-                    MotionSlot.LOADING -> {
+                    MotionSlot.LOADING -> if (current?.id == "25-tool-spline") {
+                        GlassRingSample()
+                        Hint("拖动旋转，双指缩放，点按切换材质")
+                    } else {
                         val icon = Modifier.size(SizeTokens.Size32).align(Alignment.CenterHorizontally)
                         XiaxiaLoader(icon, MaterialTheme.colorScheme.primary) {
                             if (XPeachTheme.reducedMotion) CircularProgressIndicator({ .72f }, icon)

@@ -148,12 +148,17 @@ fun XiaxiaLoader(modifier: Modifier, color: Color, fallback: @Composable () -> U
         fallback()
         return
     }
+    val ring = if (fx.id == "25-tool-spline") remember { GlassRing() } else null
     val clock = rememberInfiniteTransition(label = "加载反馈")
     val phase = clock.animateFloat(0f, 1f, infiniteRepeatable(
-        tween(if (fx.issue == 30) 1406 else fx.sourceMillis.coerceIn(900, 2100), easing = LinearEasing)
+        tween(if (ring != null) fx.sourceMillis else if (fx.issue == 30) 1406 else fx.sourceMillis.coerceIn(900, 2100), easing = LinearEasing)
     ), label = "循环相位")
     Canvas(modifier.progressSemantics()) {
         val t = phase.value
+        if (ring != null) {
+            ring.draw(this, .55f + t*TAU, .56f + sin(t*TAU)*.32f, 1f, color, Color(0xFF86CFF8))
+            return@Canvas
+        }
         val r = size.minDimension*.46f
         val tint = fx.tint(color)
         when (fx.id) {

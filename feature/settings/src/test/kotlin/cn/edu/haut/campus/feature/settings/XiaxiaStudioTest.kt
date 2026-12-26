@@ -119,6 +119,25 @@ class XiaxiaStudioTest {
         compose.runOnIdle { assertEquals(0, writes) }
     }
 
+    @Test fun glassRingSupportsRotationAndAccessibleMaterialAndScaleChanges() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudio(XiaxiaMix(), false, false, {}) {}
+            }
+        }
+        tap("page_2")
+        compose.onNodeWithTag("xiaxia_search").performTextInput("25-tool-spline")
+        tap("25-tool-spline")
+        val ring = compose.onNodeWithTag("xiaxia_ring")
+        ring.assertContentDescriptionEquals("虹彩玻璃环").performTouchInput { swipeLeft() }
+        ring.performClick().assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "鎏金 · 100%"))
+        val actions = ring.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        compose.runOnIdle { actions.first { it.label == "放大" }.action() }
+        ring.assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "鎏金 · 120%"))
+    }
+
     @Test fun lightStudio() = capture(false, 1f)
     @Test fun darkMixedStudio() = capture(true, 1f)
     @Test fun largeQuietStudio() = capture(false, 2f)
