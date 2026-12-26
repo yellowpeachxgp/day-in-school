@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
@@ -62,6 +63,7 @@ internal fun Modifier.withDial(
     val finish by rememberUpdatedState(onFinish)
     val scheme = MaterialTheme.colorScheme
     val quiet = LocalReducedMotion.current
+    val direction = LocalLayoutDirection.current
     val trailing = animateFloatAsState(fraction, when {
         quiet -> snap()
         fx.id == "34-knob-jelly" -> spring(.36f, 380f)
@@ -71,14 +73,14 @@ internal fun Modifier.withDial(
     return heightIn(min = dialSize).drawWithContent {
         drawContent()
         val half = min(dialSize.toPx(), size.minDimension) / 2
-        val at = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - half else half, center.y)
+        val at = Offset(if (direction == LayoutDirection.Rtl) size.width - half else half, center.y)
         drawDial(fx, at, half * .94f, fraction, if (quiet) fraction else trailing.value,
             scheme.primary, scheme.onPrimary, scheme.surface, scheme.onSurface)
-    }.pointerInput(fx.id, range, steps) {
+    }.pointerInput(fx.id, range, steps, direction) {
         awaitEachGesture {
             val down = awaitFirstDown()
             val half = min(dialSize.toPx(), min(size.width, size.height).toFloat()) / 2
-            val at = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - half else half, size.height / 2f)
+            val at = Offset(if (direction == LayoutDirection.Rtl) size.width - half else half, size.height / 2f)
             val start = down.position - at
             if (start.getDistance() !in half * .23f..half) return@awaitEachGesture
             down.consume()
