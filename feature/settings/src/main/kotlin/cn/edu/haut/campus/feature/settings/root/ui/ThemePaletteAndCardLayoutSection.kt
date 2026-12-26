@@ -22,13 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaSlider as Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf

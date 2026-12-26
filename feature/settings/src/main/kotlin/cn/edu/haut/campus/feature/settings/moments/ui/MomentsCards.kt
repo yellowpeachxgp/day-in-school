@@ -26,13 +26,13 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
-import androidx.compose.material3.FilledTonalButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -415,6 +415,7 @@ internal fun MomentsTextbookCard(
                         minWidth = TouchTargetTokens.MinTouchTarget,
                         minHeight = TouchTargetTokens.MinTouchTarget
                     )
+                    .xiaxiaChange(MotionSlot.LIKE, isFavorited)
                     .semantics { stateDescription = favoriteState }
             ) {
                 Icon(

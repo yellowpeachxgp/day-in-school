@@ -41,6 +41,7 @@ data class XiaxiaMix(
     val keepPalette: Boolean = false
 ) {
     fun effect(slot: MotionSlot): XiaxiaEffect? {
+        if (kit == MotionKit.ORIGINAL && overrides.isEmpty()) return null
         val key = overrides[slot] ?: XiaxiaCatalog.kits[kit]?.get(slot) ?: return null
         return XiaxiaCatalog.byId[key]?.takeIf { it.slot == slot }
     }

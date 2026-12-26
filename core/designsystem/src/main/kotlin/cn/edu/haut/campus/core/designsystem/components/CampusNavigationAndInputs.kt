@@ -1,7 +1,6 @@
 package cn.edu.haut.campus.core.designsystem.components
 
 import cn.edu.haut.campus.core.designsystem.xiaxia.*
-import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -644,7 +643,7 @@ fun <T> XPeachSegmentedTabs(
     val targetFraction = dragFraction ?: selectedIdx.toFloat()
     val animatedIndex by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = MotionTokens.specOrSnap(reducedMotion) {
+        animationSpec = navigationTravel(MotionTokens.specOrSnap(reducedMotion) {
             if (isLiquid) {
                 LiquidGlassSpringPreset.MORPH.toSpringSpec()
             } else {
@@ -654,7 +653,7 @@ fun <T> XPeachSegmentedTabs(
                     stiffness = MotionTokens.SegmentedThumbStiffness
                 )
             }
-        },
+        }),
         label = "segSlidingThumbOffset"
     )
     val pressProgress by animateFloatAsState(
@@ -780,7 +779,7 @@ fun <T> XPeachSegmentedTabs(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffsetX)
-                    .xiaxiaChange(MotionSlot.NAV, selectedIdx)
+                    .xiaxiaNav(selectedIdx, animatedIndex)
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {

@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaSlider as Slider
 import androidx.compose.material3.Text

@@ -21,8 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -513,7 +513,7 @@ internal fun TimetableEditingDialogs(
                         )
                     }
                     if (targetRule != null && editScopeMode == 0) {
-                        androidx.compose.material3.TextButton(
+                        cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton(
                             onClick = {
                                 if (!confirmDelete) {
                                     confirmDelete = true
@@ -800,7 +800,7 @@ internal fun TimetableEditingDialogs(
                         selectedColor = selectedColor,
                         onSelect = { selectedColor = it }
                     )
-                    androidx.compose.material3.TextButton(
+                    cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton(
                         onClick = { onConfirmDeleteMasterRuleChange(masterRuleToEdit) },
                         enabled = !writePending,
                         modifier = Modifier
