@@ -10,6 +10,9 @@ import cn.edu.haut.campus.feature.settings.focus.preview.StudyFocusPreviewFixtur
 import cn.edu.haut.campus.feature.settings.focus.state.StudyFocusUiAction
 import cn.edu.haut.campus.feature.settings.focus.ui.StudyFocusScreenContent
 import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
+import cn.edu.haut.campus.feature.settings.moments.preview.CampusMomentsPreviewFixtures
+import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostCard
+import cn.edu.haut.campus.feature.settings.moments.ui.MomentsTextbookCard
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -104,5 +107,72 @@ class XiaxiaBusinessTest {
         compose.onNodeWithTag("xiaxia_clock_step").performClick()
         compose.mainClock.advanceTimeBy(1500)
         compose.onNodeWithText("24:58").assertExists()
+    }
+
+    @Test fun longHoldRepeatsOnlyInsideTheStudio() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = false) {
+                StudioSample(XiaxiaMix(overrides = mapOf(MotionSlot.LIKE to "35-like-hold")), MotionSlot.LIKE)
+            }
+        }
+        val button = compose.onNodeWithTag("xiaxia_like")
+        compose.mainClock.autoAdvance = false
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1350)
+        button.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        val label = button.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].last().text
+        assertTrue(label, label.substringAfterLast(' ').toInt() > 202)
+        compose.mainClock.advanceTimeBy(1600)
+        button.assertTextContains(label)
+        compose.onNodeWithTag("xiaxia_favorite").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("已收藏", substring = true).assertExists()
+    }
+
+    @Test fun everyReactionKeepsOneRealActionAndCancelIsSilent() {
+        val post = CampusMomentsPreviewFixtures.sampleDetailPost
+        val book = CampusMomentsPreviewFixtures.sampleBooks.first()
+        var id by mutableStateOf("35-like-jelly")
+        var books by mutableStateOf(false)
+        var likes by mutableIntStateOf(0)
+        var favorites by mutableIntStateOf(0)
+        var bookFavorites by mutableIntStateOf(0)
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = false) {
+                XiaxiaSampleTheme(XiaxiaMix(overrides = mapOf(MotionSlot.LIKE to id))) {
+                    if (books) {
+                        MomentsTextbookCard(book, bookFavorites%2 == 1, false, { bookFavorites++ }, {}, {}, {})
+                    } else {
+                        MomentsPostCard(post.copy(likesCount = likes), 0, favorites%2 == 1, false,
+                            {}, { likes++ }, { favorites++ }, {})
+                    }
+                }
+            }
+        }
+        val like = compose.onNodeWithTag("moments_post_like_${post.id}")
+        val star = compose.onNodeWithTag("moments_post_favorite_${post.id}")
+        val bookStar = compose.onNodeWithTag("moments_book_favorite_${book.id}")
+        for ((i, effect) in XiaxiaCatalog.all.filter { it.issue == 35 }.withIndex()) {
+            compose.runOnIdle { id = effect.id; books = false }
+            like.performTouchInput { down(center); cancel() }
+            star.performTouchInput { down(center); cancel() }
+            compose.runOnIdle { assertEquals(i, likes); assertEquals(i, favorites) }
+            for (button in listOf(like, star)) {
+                button.performTouchInput { down(center) }
+                compose.mainClock.advanceTimeBy(1500)
+                button.performTouchInput { up() }
+            }
+            compose.runOnIdle {
+                assertEquals(effect.id, i+1, likes)
+                assertEquals(effect.id, i+1, favorites)
+                books = true
+            }
+            bookStar.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(1500)
+            compose.runOnIdle { assertEquals(i, bookFavorites) }
+            bookStar.performTouchInput { up() }
+            compose.runOnIdle { assertEquals(effect.id, i+1, bookFavorites) }
+        }
     }
 }

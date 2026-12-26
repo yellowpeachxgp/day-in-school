@@ -289,7 +289,7 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                 StoryboardSample(current)
             }
             val tapCard = slot == MotionSlot.CARD ||
-                slot == MotionSlot.LIKE || slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
+                slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
             XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = if (tapCard) ({ count++ }) else null) {
                 when (slot) {
                     MotionSlot.CARD -> if (current?.issue == 23 || (mix.kit == MotionKit.INK && slot !in mix.overrides) || mix.skin == XiaxiaSkin.INK) {
@@ -321,12 +321,7 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                     MotionSlot.REFRESH -> RefreshSample(current)
                     MotionSlot.COUNT -> CounterSample(current)
                     MotionSlot.CLOCK -> ClockSample()
-                    MotionSlot.LIKE -> {
-                        val label = "喜欢 · $count"
-                        Text(label, style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).xiaxiaChange(slot, count))
-                        Hint("点按卡片试用")
-                    }
+                    MotionSlot.LIKE -> XiaxiaReactionSample(current)
                     else -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (checked) "已加入复习计划" else "今天的复习计划",

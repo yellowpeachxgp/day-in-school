@@ -66,9 +66,10 @@ fun XiaxiaTextButton(
     shape: Shape = ButtonDefaults.textShape,
     colors: ButtonColors = ButtonDefaults.textButtonColors(),
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val source = remember { MutableInteractionSource() }
+    val source = interactionSource ?: remember { MutableInteractionSource() }
     TextButton(
         onClick = onClick, enabled = enabled, modifier = modifier.xiaxiaPress(source),
         interactionSource = source, shape = buttonShape(shape), colors = colors,
@@ -101,9 +102,10 @@ fun XiaxiaIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit
 ) {
-    val source = remember { MutableInteractionSource() }
+    val source = interactionSource ?: remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick, enabled = enabled, modifier = modifier.xiaxiaPress(source),
         interactionSource = source, content = content
