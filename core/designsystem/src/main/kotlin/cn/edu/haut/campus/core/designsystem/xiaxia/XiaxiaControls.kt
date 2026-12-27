@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.designsystem.xiaxia
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -85,6 +86,10 @@ fun Modifier.xiaxiaProgress(fraction: Float): Modifier {
     val scheme = MaterialTheme.colorScheme
     val target = fraction.coerceIn(0f,1f)
     val reduced = LocalReducedMotion.current
+    if (fx.issue == 27) {
+        val phase = changePhase(fx, target)
+        return heightIn(min = 12.dp).drawWithContent { drawProgressScene(fx, target, phase(), scheme) }
+    }
     val progress = animateFloatAsState(target, if (reduced) snap() else tween(fx.duration), label = "进度填充")
     return drawWithContent {
         val p = if (reduced) target else progress.value
@@ -104,8 +109,7 @@ fun Modifier.xiaxiaProgress(fraction: Float): Modifier {
                         val count = if (fx.mark == MotionMark.TICKS) 36 else if (fx.mark == MotionMark.STACK) 10 else 18
                         repeat(count) { i ->
                             val left = i*w/count
-                            val y = if (fx.id == "27-progress-zipper" && i%2==0) .5f*h else 0f
-                            drawRect(scheme.surface, Offset(left,y), Size(min(w/count*.15f,2.dp.toPx()), h))
+                            drawRect(scheme.surface, Offset(left,0f), Size(min(w/count*.15f,2.dp.toPx()), h))
                         }
                     }
                     MotionMark.INK, MotionMark.WAVE -> repeat(25) { i ->

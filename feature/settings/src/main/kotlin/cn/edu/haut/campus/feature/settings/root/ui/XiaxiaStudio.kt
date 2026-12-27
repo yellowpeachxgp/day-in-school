@@ -339,7 +339,7 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                     MotionSlot.NAV -> XPeachSegmentedTabs(listOf("今日", "课表", "学业"), count % 3, { count = it })
                     MotionSlot.SLIDER, MotionSlot.PROGRESS -> {
                         LinearProgressIndicator(progress = { position }, modifier = Modifier.fillMaxWidth()
-                            .height(SizeTokens.ProgressTrackDefault).xiaxiaProgress(position))
+                            .xiaxiaProgress(position).height(SizeTokens.ProgressTrackDefault))
                         XiaxiaSlider(position, { position = it },
                             Modifier.semantics { contentDescription = "调整预览进度" }.testTag("xiaxia_slider"))
                         Hint("试调 ${(position * 100).toInt()}% · 只改变示例数值")

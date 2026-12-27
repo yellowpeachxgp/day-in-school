@@ -111,4 +111,54 @@ class XiaxiaScenesTest {
             compose.runOnIdle { assertEquals(fx.id,2,changes) }
         }
     }
+
+    @Test fun progressNeverPaintsAheadAndKeepsExactSemanticsWhenRetreating() {
+        val effects = XiaxiaCatalog.all.filter { it.issue == 27 }
+        for (colors in listOf(DefaultLightColorScheme,DefaultDarkColorScheme)) {
+            val frames = effects.map { fx ->
+                val series = times.map { t -> signature(240,12) { drawProgressScene(fx,.56f,t,colors) } }
+                assertEquals(fx.id,3,series.distinct().size)
+                val empty = signature(240,12) { drawProgressScene(fx,0f,1f,colors) }
+                for (dir in LayoutDirection.entries) {
+                    val bitmap = Bitmap.createBitmap(240,12,Bitmap.Config.ARGB_8888)
+                    try {
+                        fun pixels(value: Float): IntArray {
+                            bitmap.eraseColor(0)
+                            CanvasDrawScope().draw(Density(1f),dir,Canvas(bitmap.asImageBitmap()),Size(240f,12f)) {
+                                drawProgressScene(fx,value,.56f,colors)
+                            }
+                            return IntArray(240*12).also { bitmap.getPixels(it,0,240,0,0,240,12) }
+                        }
+                        val blank = pixels(0f)
+                        val half = pixels(.5f)
+                        val full = pixels(1f)
+                        assertNotEquals(fx.id,empty,full.contentHashCode())
+                        val future = blank.indices.filter { ((it%240)>=120) == (dir==LayoutDirection.Ltr) }
+                        assertTrue(fx.id,future.all { half[it] == blank[it] })
+                        assertTrue(fx.id,future.any { full[it] != half[it] })
+                        assertTrue(fx.id,half.indices.any { half[it] != blank[it] })
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+                series
+            }
+            assertEquals(10,frames.distinct().size)
+        }
+        var id by mutableStateOf(effects.first().id)
+        var value by mutableFloatStateOf(0f)
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaSampleTheme(XiaxiaMix(overrides = mapOf(MotionSlot.PROGRESS to id))) {
+                    androidx.compose.material3.LinearProgressIndicator(progress = { value },
+                        modifier = Modifier.testTag("progress").xiaxiaProgress(value).fillMaxWidth().height(4.dp))
+                }
+            }
+        }
+        for (fx in effects) for (p in listOf(0f,.37f,1f,.2f)) {
+            compose.runOnIdle { id = fx.id; value = p }
+            compose.onNodeWithTag("progress").assertRangeInfoEquals(
+                androidx.compose.ui.semantics.ProgressBarRangeInfo(p,0f..1f))
+        }
+    }
 }
