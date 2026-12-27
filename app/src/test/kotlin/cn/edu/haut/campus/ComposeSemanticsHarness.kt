@@ -287,7 +287,7 @@ class ComposeSemanticsHarness private constructor(
             attach(ActivityScenario.launch(MainActivity::class.java))
         }
 
-        private fun attach(scenario: ActivityScenario<out ComponentActivity>): ComposeSemanticsHarness {
+        internal fun attach(scenario: ActivityScenario<out ComponentActivity>): ComposeSemanticsHarness {
             var root: RootForTest? = null
             scenario.onActivity { activity -> root = findViewRootForTest(activity.window.decorView) }
             val resolved = root ?: throw AssertionError("Compose ViewRootForTest 未创建")

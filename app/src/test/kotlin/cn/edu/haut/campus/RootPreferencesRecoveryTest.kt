@@ -1,6 +1,14 @@
 package cn.edu.haut.campus
 
 import android.os.Looper
+import android.view.Choreographer
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.AndroidUiFrameClock
+import androidx.compose.ui.platform.InfiniteAnimationPolicy
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +26,8 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -222,8 +232,20 @@ class RootPreferencesRecoveryTest {
     private fun wipeState(): MutableStateFlow<ProfileDataWipeState> =
         ReflectionHelpers.getField(active.repository.profileDataWiper, "mutableWipeState")
 
+    @OptIn(InternalComposeUiApi::class)
     private fun host(block: ComposeSemanticsHarness.() -> Unit) {
-        ComposeSemanticsHarness.launchMainActivity().use { app ->
+        // 受控首读会停在加载页，只暂停无限动画，避免窗口启动被进度指示器占满。
+        val policy = object : InfiniteAnimationPolicy {
+            override suspend fun <R> onInfiniteOperation(block: suspend () -> R): R = awaitCancellation()
+        }
+        val factory = WindowRecomposerFactory { view ->
+            view.createLifecycleAwareWindowRecomposer(
+                Dispatchers.Main + AndroidUiFrameClock(Choreographer.getInstance()) + policy
+            )
+        }
+        WindowRecomposerPolicy.withFactory(factory) {
+            ComposeSemanticsHarness.attach(ActivityScenario.launch(MainActivity::class.java))
+        }.use { app ->
             app.requireLoading()
             assertEquals(1, reads.size)
             app.block()
