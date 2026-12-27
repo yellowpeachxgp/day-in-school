@@ -57,6 +57,20 @@ class ProfilePreferencesWipeTest {
     private val jpeg = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 0xff.toByte(), 0xd9.toByte())
     private val draft = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
 
+    @Test
+    fun layoutWipeRejectsIncompletePersistedPhaseEvenWithIdleMemory() = runBlocking {
+        fixture.awaitInitialCleanup()
+        val layout = HomeCardLayout(services.preferencesFlow.first())
+        val phase = stringPreferencesKey("profile_data_wipe_phase_v1")
+        for (blocked in listOf(ProfileDataWipePhase.WIPING, ProfileDataWipePhase.FAILED, ProfileDataWipePhase.CANCELLED)) {
+            fixture.dataStore.edit { it[phase] = blocked.name }
+            assertTrue(wiper.wipeState.value.allowsAccess)
+            assertFalse("未完成清除时不能恢复默认", services.commitHomeCardLayout(layout, null) { true })
+            assertFalse(services.commitHomeCardLayout(layout, layout.copy(order = layout.order.reversed())) { true })
+            assertEquals(layout, HomeCardLayout(services.preferencesFlow.first()))
+        }
+    }
+
     /** 旧版本在取色阶段写文件，再把原始路径存入偏好。升级测试直接还原该磁盘状态。 */
     private suspend fun bindLegacyImage(file: File) {
         fixture.dataStore.edit { it[pathKey] = file.absolutePath }

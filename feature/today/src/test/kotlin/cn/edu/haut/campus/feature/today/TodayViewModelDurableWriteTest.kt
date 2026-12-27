@@ -32,6 +32,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -181,6 +183,65 @@ class TodayViewModelDurableWriteTest {
     @Test fun layoutRetryRejectsQueuedSave() = checkLayoutRetry(reset = false, queued = true)
 
     @Test fun layoutRetryRejectsQueuedReset() = checkLayoutRetry(reset = true, queued = true)
+
+    @Test fun layoutWipeRejectsOldSave() = checkLayoutWipe(reset = false, queued = false)
+    @Test fun layoutWipeRejectsOldReset() = checkLayoutWipe(reset = true, queued = false)
+    @Test fun layoutWipeRejectsQueuedSave() = checkLayoutWipe(reset = false, queued = true)
+    @Test fun layoutWipeRejectsQueuedReset() = checkLayoutWipe(reset = true, queued = true)
+
+    private fun checkLayoutWipe(reset: Boolean, queued: Boolean) = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_wipe")
+        try {
+            val wiper = fixture.repository.profileDataWiper
+            val services = fixture.repository.campusServicesRepository
+            withTimeout(30_000L) {
+                wiper.wipeAllPersonalData()
+                val before = wiper.wipeState.value
+                val vm = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+                val source = vm.uiState.first { it.preferencesLoaded }
+                val original = HomeCardLayout(source.prefs)
+                val changed = original.copy(order = original.order.reversed())
+                val old = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), if (reset) null else changed)
+                // 只挂起本次点击的第一次调度。原有订阅仍运行，擦除不用等待已获准的存储事务。
+                val held = CompletableDeferred<Runnable>()
+                val pending = if (queued) {
+                    val scope = vm.readScope()
+                    val field = TodayViewModel::class.java.getDeclaredField("scope").apply { isAccessible = true }
+                    val dispatcher = object : CoroutineDispatcher() {
+                        override fun dispatch(context: CoroutineContext, block: Runnable) {
+                            if (!held.complete(block)) Dispatchers.Default.dispatch(context, block)
+                        }
+                    }
+                    try {
+                        field.set(vm, CoroutineScope(scope.coroutineContext + dispatcher))
+                        vm.clickLayout(old).also { assertTrue(held.isCompleted) }
+                    } finally {
+                        field.set(vm, scope)
+                    }
+                } else emptyList()
+                try {
+                    wiper.wipeAllPersonalData()
+                    assertEquals(before.copy(generation = before.generation + 1), wiper.wipeState.value)
+                    assertEquals(original, HomeCardLayout(services.preferencesFlow.first()))
+                } finally {
+                    if (queued) held.await().run()
+                }
+                (if (queued) pending else vm.clickLayout(old)).forEach { it.join() }
+                assertEquals("旧编辑不得写回", original, HomeCardLayout(services.preferencesFlow.first()))
+                assertTrue("同值恢复默认也必须明确拒绝", vm.uiState.value.cardLayoutFeedback.orEmpty().contains("未保存"))
+                val fresh = vm.uiState.first { it.preferencesLoaded && !old.edit.matches(it) }
+                vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(fresh), changed)).forEach { it.join() }
+                assertEquals(changed, HomeCardLayout(services.preferencesFlow.first()))
+                assertEquals(null, vm.uiState.value.cardLayoutFeedback)
+                val saved = vm.uiState.first { HomeCardLayout(it.prefs) == changed }
+                vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(saved), null)).forEach { it.join() }
+                assertEquals(original, HomeCardLayout(services.preferencesFlow.first()))
+            }
+        } finally {
+            fixture.close()
+        }
+    }
 
     private fun checkLayoutRetry(reset: Boolean, queued: Boolean) = runBlocking {
         val context = RuntimeEnvironment.getApplication()

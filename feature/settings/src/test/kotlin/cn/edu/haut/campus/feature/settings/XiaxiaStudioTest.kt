@@ -255,6 +255,78 @@ class XiaxiaStudioTest {
     @Test fun layoutFeedbackDropsOldSessionConflict() = checkLayoutFeedback(LayoutResult.SESSION_CONFLICT)
     @Test fun layoutFeedbackDropsOldSessionError() = checkLayoutFeedback(LayoutResult.SESSION_ERROR)
 
+    @Test fun layoutWipeRejectsOldSave() = checkLayoutWipe(reset = false, queued = false)
+    @Test fun layoutWipeRejectsOldReset() = checkLayoutWipe(reset = true, queued = false)
+    @Test fun layoutWipeRejectsQueuedSave() = checkLayoutWipe(reset = false, queued = true)
+    @Test fun layoutWipeRejectsQueuedReset() = checkLayoutWipe(reset = true, queued = true)
+
+    private fun checkLayoutWipe(reset: Boolean, queued: Boolean) {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val wiper = active.repository.profileDataWiper
+        runStorage { wiper.wipeAllPersonalData() }
+        val before = wiper.wipeState.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val factory = viewModelFactory {
+            initializer {
+                SettingsThemeViewModel(active, sessions, services.preferencesFlow) { expected, replacement, current ->
+                    if (queued && entered.complete(Unit)) release.await()
+                    services.commitHomeCardLayout(expected, replacement, current)
+                }
+            }
+        }
+        lateinit var model: SettingsThemeViewModel
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                val key = SettingsThemeViewModel.key(active)
+                val owner = rememberSettingsSessionViewModelStoreOwner(key)
+                model = viewModel(viewModelStoreOwner = owner, key = key, factory = factory)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    SettingsThemeRouteSection(active.repository, {}, { null }, {}, owner)
+                }
+            }
+        }
+        awaitThemeText("调整卡片")
+        compose.onNodeWithText("调整卡片").performScrollTo().performClick()
+        compose.onNodeWithText("恢复默认").assertExists()
+        val source = model.uiState.value
+        val original = HomeCardLayout(source.prefs)
+        val changed = original.copy(order = original.order.reversed())
+        runStorage {
+            coroutineScope {
+                val pending = async(start = CoroutineStart.LAZY) {
+                    model.commitHomeCardLayout(source, if (reset) null else changed)
+                }
+                try {
+                    if (queued) {
+                        pending.start()
+                        entered.await()
+                    }
+                    wiper.wipeAllPersonalData()
+                    assertSame(active, sessions.currentSnapshot())
+                    assertEquals(before.copy(generation = before.generation + 1), wiper.wipeState.value)
+                    assertEquals(original, HomeCardLayout(services.preferencesFlow.first()))
+                } finally {
+                    release.complete(Unit)
+                }
+                assertFalse("同值恢复默认也必须返回拒绝", pending.await())
+                assertEquals(original, HomeCardLayout(services.preferencesFlow.first()))
+                assertFalse(model.acceptsLayoutFeedback(source))
+            }
+        }
+        awaitThemeText("调整卡片")
+        compose.onNodeWithText("恢复默认").assertDoesNotExist()
+        runStorage {
+            assertTrue(model.commitHomeCardLayout(model.uiState.value, changed))
+            assertEquals(changed, HomeCardLayout(services.preferencesFlow.first()))
+            val saved = model.uiState.first { HomeCardLayout(it.prefs) == changed }
+            assertTrue(model.commitHomeCardLayout(saved, null))
+            assertEquals(original, HomeCardLayout(services.preferencesFlow.first()))
+        }
+    }
+
     private enum class LayoutResult { CONFLICT, OVERLAP, ERROR, HOST_CONFLICT, HOST_ERROR, SESSION_CONFLICT, SESSION_ERROR }
 
     private fun checkLayoutFeedback(result: LayoutResult) {
