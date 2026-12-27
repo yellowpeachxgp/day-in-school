@@ -36,6 +36,8 @@ import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.HomeCardModule
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
 import cn.edu.haut.campus.feature.today.preview.TodayStageNPreviewHarness
@@ -101,15 +103,26 @@ class TodayAccessibilitySemanticsTest {
     }
 
     @Test
-    fun cardEditorCannotSurviveConflatedSameValueRetry() {
-        var state by mutableStateOf(TodayUiState(status = TodayScreenStatus.CONTENT, preferencesLoaded = true))
+    fun cardEditorCannotSurviveConflatedSameValueRetry() = checkConflatedEdit(wipe = false)
+
+    @Test
+    fun layoutWipeClosesEditorEvenIfBothFramesShowDefaultLayout() = checkConflatedEdit(wipe = true)
+
+    private fun checkConflatedEdit(wipe: Boolean) {
+        val before = ProfileDataWipeState(1L, ProfileDataWipePhase.SUCCEEDED)
+        var state by mutableStateOf(
+            TodayUiState(status = TodayScreenStatus.CONTENT, preferencesLoaded = true, layoutWipeState = before)
+        )
         val actions = mutableListOf<TodayUiAction>()
         composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
         fun open() = composeRule.onNodeWithText("编辑").performScrollTo().performClick()
         open()
         val oldSave = composeRule.onNodeWithText("保存").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-        // 失败和同值重试都发生在两帧之间，界面只见到新的读取代次。
-        composeRule.runOnIdle { state = state.copy(preferencesReadEpoch = 1) }
+        // 同值重读或完整擦除发生在两帧之间，界面只见到新的代次。
+        composeRule.runOnIdle {
+            state = if (wipe) state.copy(layoutWipeState = before.copy(generation = 2L))
+            else state.copy(preferencesReadEpoch = 1)
+        }
         composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
         composeRule.runOnIdle {
             assertEquals(TodayUiAction.CardEditExpired, actions.single())

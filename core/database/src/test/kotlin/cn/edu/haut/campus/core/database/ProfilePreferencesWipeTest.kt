@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.database
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -8,11 +9,14 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +73,90 @@ class ProfilePreferencesWipeTest {
             assertFalse("未完成清除时不能恢复默认", services.commitHomeCardLayout(wipe, layout, null) { true })
             assertFalse(services.commitHomeCardLayout(wipe, layout, layout.copy(order = layout.order.reversed())) { true })
             assertEquals(layout, HomeCardLayout(services.preferencesFlow.first()))
+        }
+    }
+
+    @Test
+    fun layoutWipeRejectsInFlightFailedAndCancelledUntilSuccessfulRetry() = runBlocking {
+        fixture.awaitInitialCleanup()
+        val layout = HomeCardLayout(services.preferencesFlow.first())
+        val opened = wiper.wipeState.value
+        suspend fun assertBlocked() {
+            val state = wiper.wipeState.value
+            assertFalse(state.allowsAccess)
+            for (source in listOf(opened, state)) {
+                assertFalse(services.commitHomeCardLayout(source, layout, null) { true })
+                assertFalse(services.commitHomeCardLayout(source, layout, layout.copy(order = layout.order.reversed())) { true })
+            }
+        }
+        withTimeout(30_000L) {
+            for (phase in listOf(ProfileDataWipePhase.FAILED, ProfileDataWipePhase.CANCELLED)) {
+                wiper.registerBeforeWipeHook("layout_test") {
+                    assertEquals(ProfileDataWipePhase.WIPING, wiper.wipeState.value.phase)
+                    assertBlocked()
+                    if (phase == ProfileDataWipePhase.FAILED) throw IOException("合成擦除失败")
+                    throw CancellationException("合成擦除取消")
+                }
+                val failure = runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull()
+                assertTrue(if (phase == ProfileDataWipePhase.FAILED) failure is IOException else failure is CancellationException)
+                assertEquals(phase, wiper.wipeState.value.phase)
+                assertBlocked()
+            }
+            wiper.registerBeforeWipeHook("layout_test") {}
+            wiper.wipeAllPersonalData()
+            assertFalse(services.commitHomeCardLayout(opened, layout, null) { true })
+            assertTrue(services.commitHomeCardLayout(wiper.wipeState.value, layout, null) { true })
+        }
+    }
+
+    @Test
+    fun layoutWipeWaitsForCancelledWriteAndNoMutationReachesStorage() = runBlocking {
+        val armed = AtomicBoolean(false)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val owner = RepairTestFixture.create(context, "layout_cancel", decoratePreferences = { store ->
+            object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    if (armed.compareAndSet(true, false)) {
+                        entered.complete(Unit)
+                        release.await()
+                    }
+                    return store.updateData(transform)
+                }
+            }
+        })
+        try {
+            owner.awaitInitialCleanup()
+            val service = owner.repository.campusServicesRepository
+            val barrier = owner.repository.profileDataWiper
+            val opened = barrier.wipeState.value
+            val layout = HomeCardLayout(service.preferencesFlow.first())
+            // 在真正删键前核实，不能让后续擦除掩盖取消后写回。
+            barrier.registerBeforeWipeHook("layout_cancel") {
+                assertNull(owner.dataStore.data.first()[CampusRepositoryPrefKeys.HOME_CARD_ORDER])
+            }
+            withTimeout(30_000L) {
+                armed.set(true)
+                val save = async {
+                    service.commitHomeCardLayout(opened, layout, layout.copy(order = layout.order.reversed())) { true }
+                }
+                val wipe = try {
+                    entered.await()
+                    save.cancel()
+                    val pending = async(start = CoroutineStart.UNDISPATCHED) { barrier.wipeAllPersonalData() }
+                    assertEquals("事务退出前不得推进代次", opened, barrier.wipeState.value)
+                    assertFalse(pending.isCompleted)
+                    pending
+                } finally {
+                    release.complete(Unit)
+                }
+                save.join()
+                assertTrue(save.isCancelled)
+                wipe.await()
+                assertEquals(ProfileDataWipePhase.SUCCEEDED, barrier.wipeState.value.phase)
+            }
+        } finally {
+            owner.close()
         }
     }
 
