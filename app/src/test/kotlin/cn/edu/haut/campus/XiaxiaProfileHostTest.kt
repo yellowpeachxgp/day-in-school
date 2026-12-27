@@ -1,0 +1,371 @@
+package cn.edu.haut.campus
+
+import android.os.Looper
+import android.view.Choreographer
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.AndroidUiFrameClock
+import androidx.compose.ui.platform.InfiniteAnimationPolicy
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.test.core.app.ActivityScenario
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.model.MotionKit
+import cn.edu.haut.campus.core.model.MotionSlot
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.model.XiaxiaSkin
+import cn.edu.haut.campus.core.reminder.ReminderCoordinator
+import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+
+/** 真实宿主、设置弹窗和档案存储。只隔离启动时的公共目录网络读取。 */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [36], qualifiers = "w411dp-h1000dp-xhdpi",
+    application = DegreeNavigationTestApplication::class,
+    shadows = [OfflineSandboxStartupContent::class]
+)
+class XiaxiaProfileHostTest {
+    private lateinit var sessions: AccountSessionCoordinator
+    private lateinit var first: ActiveSession
+    private lateinit var otherId: String
+    private val original = XiaxiaMix(
+        reduced = true, keepPalette = true,
+        overrides = mapOf(MotionSlot.SLIDER to "33-slider-range")
+    )
+    private val changed = original.copy(skin = XiaxiaSkin.INK)
+    private val other = XiaxiaMix(XiaxiaSkin.GEOMETRY, MotionKit.LIGHT, reduced = true)
+    private val receipt = "已保存当前档案的界面与动效搭配"
+
+    @Before
+    fun prepare() {
+        sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        local {
+            val school = sessions.initialize().school
+            val firstId = sessions.createOfflineProfile(school, "搭配甲").id
+            otherId = sessions.createOfflineProfile(school, "搭配乙").id
+            seed(sessions.switchProfile(otherId), other)
+            first = sessions.switchProfile(firstId)
+            seed(first, original)
+        }
+    }
+
+    private suspend fun seed(active: ActiveSession, mix: XiaxiaMix) {
+        val services = active.repository.campusServicesRepository
+        services.updateNetworkProxyConfig(NetworkProxyConfig(customCloudApiBaseUrl = "https://localhost:1"))
+        services.setAutoCheckUpdateEnabled(false)
+        services.completeOnboarding()
+        services.setXiaxiaMix(mix, sessions.captureXiaxiaMixWriteToken(active))
+    }
+
+    @After
+    fun finish() {
+        try {
+            local {
+                try {
+                    FocusCoordinator.deactivateCurrent()
+                } finally {
+                    ReminderCoordinator.deactivateCurrent()
+                }
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        }
+    }
+
+    @Test
+    fun switchWhileEditingDropsDraftAndOldActionsEvenAfterReturning() = host { scenario, app ->
+        val stale = app.edit()
+        local { sessions.switchProfile(otherId) }
+        app.verifyBoth(original, stale)
+        scenario.rebind().settings(original)
+    }
+
+    @Test
+    fun cancelledDraftCannotApplyOrCloseTheNextEditor() = host { _, app ->
+        val stale = app.edit()
+        app.clickExact("取消")
+        app.checkPage(original)
+        app.open(original)
+        stale()
+        app.checkSelection(original)
+        app.clickExact("取消")
+        local { sessions.switchProfile(otherId) }
+        app.verifyBoth(original)
+    }
+
+    @Test
+    fun recreationDiscardsUnsavedDraftAndRebindsToCurrentProfile() = host { scenario, app ->
+        val stale = app.edit()
+        val fresh = scenario.rebind()
+        fresh.settings(original)
+        fresh.open(original)
+        stale()
+        fresh.checkSelection(original)
+        fresh.clickExact("取消")
+        local { sessions.switchProfile(otherId) }
+        fresh.verifyBoth(original)
+    }
+
+    @Test
+    fun confirmedSaveHasOneCurrentReceiptAndSurvivesRecreation() = host { scenario, app ->
+        val stale = app.edit()
+        app.clickTestTag("xiaxia_apply")
+        app.requireText(receipt, 10_000)
+        app.checkPage(changed, saved = true)
+        val fresh = scenario.rebind()
+        fresh.settings(changed)
+        local { sessions.switchProfile(otherId) }
+        fresh.verifyBoth(changed, stale)
+    }
+
+    @Test
+    fun switchQueuedBeforeSaveInvalidatesTheOldRequest() = queuedSwitch(saveFirst = false)
+
+    @Test
+    fun saveQueuedBeforeSwitchCommitsOnlyToTheOriginalProfile() = queuedSwitch(saveFirst = true)
+
+    private fun queuedSwitch(saveFirst: Boolean) = host { scenario, app ->
+        val stale = app.edit()
+        val switch = holdingSession {
+            val before = enqueued()
+            val pending = if (saveFirst) {
+                app.queueSave(before)
+                queueSwitch(before + 1)
+            } else {
+                val switching = queueSwitch(before)
+                app.queueSave(before + 1)
+                switching
+            }
+            assertFalse(pending.isDone)
+            assertSame(first, sessions.currentSnapshot())
+            assertStored(first.profileId, original)
+            assertEquals(before + 2, enqueued())
+            pending
+        }
+        assertEquals(otherId, await(switch).profileId)
+        val expected = if (saveFirst) changed else original
+        app.verifyBoth(expected, stale)
+        scenario.rebind().settings(expected)
+    }
+
+    @Test
+    fun recreatingWhileSaveIsQueuedCancelsItBeforeAdmission() = host { scenario, app ->
+        val stale = app.edit()
+        val fresh = holdingSession {
+            app.queueSave(enqueued())
+            scenario.rebind()
+        }
+        fresh.settings(original)
+        stale()
+        fresh.checkPage(original)
+        local { sessions.switchProfile(otherId) }
+        fresh.verifyBoth(original)
+    }
+
+    // 只读核对项目当前协程库的等待队列。锁由真实 withActiveSession 持有，测试不替换锁，
+    // 不修改计数。每个操作单独等到入队序号加一，不能用“保存中”或固定延时推断排队。
+    private fun enqueued(): Long {
+        val mutex = ReflectionHelpers.getField<Mutex>(sessions, "mutex")
+        check(mutex.isLocked)
+        return ReflectionHelpers.getField(mutex, "enqIdx\$volatile")
+    }
+
+    private fun queueSwitch(before: Long): CompletableFuture<ActiveSession> {
+        val switching = background { sessions.switchProfile(otherId) }
+        waitFor { enqueued() > before }
+        assertEquals(before + 1, enqueued())
+        assertFalse(switching.isDone)
+        return switching
+    }
+
+    private fun ComposeSemanticsHarness.queueSave(before: Long) {
+        clickTestTag("xiaxia_apply")
+        requireText("保存中")
+        assertTrue(tag("xiaxia_apply").config.contains(SemanticsProperties.Disabled))
+        assertEquals(before + 1, enqueued())
+        requireNoText(receipt)
+    }
+
+    private fun <T> holdingSession(block: () -> T): T {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val holder = background {
+            checkNotNull(sessions.withActiveSession(first.profileId, first.generation) {
+                entered.complete(Unit)
+                release.await()
+            })
+        }
+        try {
+            waitFor { entered.isCompleted }
+            return block()
+        } finally {
+            release.complete(Unit)
+            await(holder)
+        }
+    }
+
+    private fun ComposeSemanticsHarness.edit(): () -> Unit {
+        settings(original)
+        open(original)
+        clickTestTag("xiaxia_skin_INK")
+        checkSelection(changed)
+        val apply = tag("xiaxia_apply").config[SemanticsActions.OnClick].action!!
+        val cancel = captureClick("取消")
+        return {
+            apply()
+            cancel()
+        }
+    }
+
+    private fun ComposeSemanticsHarness.verifyBoth(expected: XiaxiaMix, stale: () -> Unit = {}) {
+        assertStored(otherId, other)
+        settings(other)
+        open(other)
+        stale()
+        checkSelection(other)
+        clickExact("取消")
+        checkPage(other)
+        assertStored(otherId, other)
+        val back = local { sessions.switchProfile(first.profileId) }
+        assertNotSame(first, back)
+        assertTrue(back.generation > first.generation)
+        settings(expected)
+        open(expected)
+        stale()
+        checkSelection(expected)
+        clickExact("取消")
+        checkPage(expected)
+        assertStored(first.profileId, expected)
+    }
+
+    private fun assertStored(profileId: String, expected: XiaxiaMix) {
+        val active = checkNotNull(sessions.currentSnapshot())
+        assertEquals(profileId, active.profileId)
+        assertEquals(expected, local { active.repository.campusServicesRepository.preferencesFlow.first().xiaxia })
+    }
+
+    private fun ComposeSemanticsHarness.settings(mix: XiaxiaMix) {
+        val profile = PrimaryBottomTab.PROFILE.dockTestTag
+        requireTestTag(profile)
+        assertFalse(hasTestTag("xiaxia_apply"))
+        if (!hasTestTag("settings_root_settings_button")) clickTestTag(profile)
+        requireTestTag("settings_root_settings_button")
+        requireText(if (mix == other) "搭配乙" else "搭配甲")
+        clickTestTag("settings_root_settings_button")
+        requireTestTag("xiaxia_open")
+        checkPage(mix)
+        assertStored(if (mix == other) otherId else first.profileId, mix)
+    }
+
+    private fun ComposeSemanticsHarness.checkPage(mix: XiaxiaMix, saved: Boolean = false) {
+        val summary = listOfNotNull(
+            mix.skin.title, mix.kit.title, "单独搭配 1 项".takeIf { mix.overrides.isNotEmpty() }, "减少动态效果"
+        ).joinToString(" · ")
+        requireText(summary, 10_000)
+        val texts = allTexts()
+        assertEquals(1, texts.count { it == summary })
+        assertEquals(if (saved) 1 else 0, texts.count { it == receipt })
+        assertFalse(hasTestTag("xiaxia_apply"))
+        assertFalse(tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
+        noError()
+    }
+
+    private fun ComposeSemanticsHarness.noError() {
+        val texts = allTexts()
+        for (message in listOf("原草稿已失效", "保存失败，搭配仍保留", "档案暂不可用", "档案偏好读取失败")) {
+            assertFalse(message, texts.any { it.contains(message) })
+        }
+    }
+
+    private fun ComposeSemanticsHarness.open(mix: XiaxiaMix) {
+        clickTestTag("xiaxia_open")
+        requireTestTag("xiaxia_apply")
+        checkSelection(mix)
+    }
+
+    private fun ComposeSemanticsHarness.checkSelection(mix: XiaxiaMix) {
+        val skin = "xiaxia_skin_${mix.skin.name}"
+        requireTestTag(skin)
+        assertEquals(true, tag(skin).config.getOrNull(SemanticsProperties.Selected))
+        assertFalse(tag("xiaxia_apply").config.contains(SemanticsProperties.Disabled))
+        requireNoText(receipt)
+        noError()
+    }
+
+    private fun ComposeSemanticsHarness.tag(name: String) =
+        nodes().single { it.config.getOrNull(SemanticsProperties.TestTag) == name }
+
+    private fun ActivityScenario<MainActivity>.rebind(): ComposeSemanticsHarness {
+        lateinit var previous: MainActivity
+        onActivity { previous = it }
+        recreate()
+        onActivity { assertNotSame(previous, it) }
+        return ComposeSemanticsHarness.attach(this)
+    }
+
+    private fun host(block: (ActivityScenario<MainActivity>, ComposeSemanticsHarness) -> Unit) {
+        val policy = object : InfiniteAnimationPolicy {
+            override suspend fun <R> onInfiniteOperation(block: suspend () -> R): R = awaitCancellation()
+        }
+        val factory = WindowRecomposerFactory { view ->
+            view.createLifecycleAwareWindowRecomposer(
+                Dispatchers.Main + AndroidUiFrameClock(Choreographer.getInstance()) + policy
+            )
+        }
+        WindowRecomposerPolicy.withFactory(factory) {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                block(scenario, ComposeSemanticsHarness.attach(scenario))
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun waitFor(ready: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(21)
+        while (!ready() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        check(ready()) { "等待档案操作超时" }
+    }
+
+    private fun <T> background(block: suspend () -> T): CompletableFuture<T> =
+        CompletableFuture.supplyAsync { runBlocking { withTimeout(20_000) { block() } } }
+
+    private fun <T> await(worker: CompletableFuture<T>): T {
+        waitFor { worker.isDone }
+        return worker.get(100, TimeUnit.MILLISECONDS)
+    }
+
+    private fun <T> local(block: suspend () -> T): T = await(background(block))
+}
