@@ -659,12 +659,16 @@ class XiaxiaStudioTest {
     @Test fun cancelledOpenOrSaveNeverReportsSuccessOrFailure() {
         val messages = mutableListOf<String?>()
         var reads = 0
+        val release = CompletableDeferred<Unit>()
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
                 XiaxiaStudioEntry(XiaxiaMix()) {
                     freezeXiaxiaWithFeedback({ null }, { messages += it }) {
                         if (++reads == 1) throw CancellationException()
-                        XiaxiaStudioEdit(XiaxiaMix()) { throw CancellationException() }
+                        XiaxiaStudioEdit(XiaxiaMix()) {
+                            release.await()
+                            throw CancellationException()
+                        }
                     }
                 }
             }
@@ -675,8 +679,11 @@ class XiaxiaStudioTest {
         tap("open")
         tap("skin_INK")
         tap("apply")
+        compose.onNodeWithTag("xiaxia_apply").assertIsNotEnabled()
+        compose.runOnIdle { release.complete(Unit) }
         compose.onNodeWithText("保存失败", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
+        compose.onNodeWithTag("xiaxia_skin_INK").assertIsEnabled().assertIsSelected()
+        compose.onNodeWithTag("xiaxia_apply").assertIsEnabled()
         compose.runOnIdle {
             assertEquals(2, reads)
             assertTrue(messages.isEmpty())
@@ -685,6 +692,7 @@ class XiaxiaStudioTest {
 
     @Test fun expiredEntryDiscardsDraftAndRequiresExplicitReopen() {
         var generation by mutableIntStateOf(1)
+        val release = CompletableDeferred<Unit>()
         val captures = mutableListOf<Int>()
         val attempts = mutableListOf<Int>()
         val writes = mutableListOf<XiaxiaMix>()
@@ -696,6 +704,7 @@ class XiaxiaStudioTest {
                     captures += frozen
                     XiaxiaStudioEdit(XiaxiaMix()) { mix ->
                         attempts += frozen
+                        release.await()
                         if (frozen != generation) throw XiaxiaEditExpiredException()
                         writes += mix
                     }
@@ -709,6 +718,8 @@ class XiaxiaStudioTest {
         }
         tap("skin_INK")
         tap("apply")
+        compose.onNodeWithTag("xiaxia_apply").assertIsNotEnabled()
+        compose.runOnIdle { release.complete(Unit) }
         compose.onNodeWithText("原草稿已失效", substring = true).assertExists()
         compose.onNodeWithTag("xiaxia_apply").assertDoesNotExist()
         compose.runOnIdle {
@@ -873,6 +884,130 @@ class XiaxiaStudioTest {
         compose.onNodeWithTag("settings_root_feedback_card").assertDoesNotExist()
         compose.runOnIdle { assertEquals(3, writes) }
     }
+
+    // 首次写入由测试释放，失败后用同一份编辑会话重试，记录每次提交的完整草稿。
+    private fun checkHeldSave(
+        fontScale: Float = 1f,
+        whileSaving: () -> Unit,
+        afterFailure: () -> Unit
+    ) {
+        val saved = XiaxiaMix(kit = MotionKit.SPRING, overrides = mapOf(MotionSlot.BUTTON to XiaxiaMix.ORIGINAL))
+        val draft = saved.copy(skin = XiaxiaSkin.INK)
+        val release = CompletableDeferred<Unit>()
+        val attempts = mutableListOf<XiaxiaMix>()
+        val writes = mutableListOf<XiaxiaMix>()
+        var reads = 0
+        compose.setContent {
+            CampusPreviewHarness(fontScale = fontScale, reduceMotion = true) {
+                XiaxiaStudioEntry(saved) {
+                    reads++
+                    XiaxiaStudioEdit(saved) { mix ->
+                        attempts += mix
+                        if (attempts.size == 1) {
+                            release.await()
+                            throw IOException()
+                        }
+                        writes += mix
+                    }
+                }
+            }
+        }
+        tap("open")
+        compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_INK"))
+        tap("skin_INK")
+        tap("apply")
+        val apply = compose.onNodeWithTag("xiaxia_apply")
+        apply.assertIsNotEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("取消").assertIsNotEnabled()
+        compose.onNodeWithText("恢复原有").assertIsNotEnabled()
+        whileSaving()
+        compose.runOnIdle {
+            assertEquals(listOf(draft), attempts)
+            assertTrue(writes.isEmpty())
+            release.complete(Unit)
+        }
+        compose.onNodeWithText("保存失败", substring = true).assertExists()
+        compose.onNodeWithText("取消").assertIsEnabled()
+        compose.onNodeWithText("恢复原有").assertIsEnabled()
+        afterFailure()
+        apply.assertIsEnabled().performClick()
+        compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, reads)
+            assertEquals(listOf(draft, draft), attempts)
+            assertEquals(listOf(draft), writes)
+        }
+    }
+
+    @Test fun savingLocksSkinAndPaletteButKeepsPreviewInteractive() = checkHeldSave(
+        whileSaving = {
+            compose.onNodeWithTag("xiaxia_skin_BASE").assertIsNotEnabled().performTouchInput { click() }
+            compose.onNodeWithText("沿用原配色").assertIsNotEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("xiaxia_try").assertIsEnabled().performClick()
+            compose.onNodeWithText("已加入复习计划").assertExists()
+        },
+        afterFailure = {
+            compose.onNodeWithTag("xiaxia_skin_INK").assertIsEnabled().assertIsSelected()
+            compose.onNodeWithText("沿用原配色").assertIsEnabled().assertIsOff().performClick().assertIsOn()
+            compose.onNodeWithText("沿用原配色").performClick().assertIsOff()
+        }
+    )
+
+    @Test fun savingLocksKitAndAllOverrideChoices() = checkHeldSave(
+        whileSaving = {
+            tap("page_1")
+            compose.onNodeWithText("减少动态效果").assertIsNotEnabled()
+            compose.onNodeWithText("让 1 项单独搭配重新跟随套系").assertIsNotEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("xiaxia_kit_ORIGINAL").assertIsNotEnabled().performTouchInput { click() }
+            tap("page_2")
+            compose.onNodeWithTag("xiaxia_inherit").assertIsNotEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("xiaxia_original").assertIsNotEnabled().assertIsSelected()
+        },
+        afterFailure = {
+            compose.onNodeWithTag("xiaxia_inherit").assertIsEnabled().performClick().assertIsSelected()
+            compose.onNodeWithTag("xiaxia_original").assertIsEnabled().performClick().assertIsSelected()
+            tap("page_1")
+            compose.onNodeWithTag("xiaxia_kit_SPRING").assertIsEnabled().assertIsSelected()
+            compose.onNodeWithText("减少动态效果").assertIsEnabled().assertIsOff()
+            compose.onNodeWithText("让 1 项单独搭配重新跟随套系").assertIsEnabled()
+        }
+    )
+
+    @Test fun savingIgnoresCrossSlotResultWithoutLosingSearchOrFocus() = checkHeldSave(
+        whileSaving = {
+            tap("page_2")
+            val search = compose.onNodeWithTag("xiaxia_search")
+            search.performTextInput("22-keyboard-cat")
+            val result = compose.onNodeWithTag("xiaxia_22-keyboard-cat")
+            result.performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("xiaxia_try").assertExists()
+            search.assertIsFocused()
+            result.assertIsNotEnabled()
+            compose.onNodeWithText("恢复原有").performSemanticsAction(SemanticsActions.OnClick)
+            search.assertTextContains("22-keyboard-cat").assertIsFocused()
+        },
+        afterFailure = {
+            compose.onNodeWithTag("xiaxia_22-keyboard-cat").assertIsEnabled().assertIsNotSelected()
+            compose.onNodeWithText("清空").performClick()
+            compose.onNodeWithTag("xiaxia_original").assertIsSelected()
+        }
+    )
+
+    @Test fun savingDoesNotScrollCompactChoicesBackToPreview() = checkHeldSave(
+        fontScale = 2f,
+        whileSaving = {
+            val list = compose.onNodeWithTag("xiaxia_choices")
+            fun position() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            list.performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
+            val before = position()
+            assertTrue(before > 0f)
+            compose.onNodeWithTag("xiaxia_skin_Y2K").performSemanticsAction(SemanticsActions.OnClick)
+            assertEquals(before, position(), 0f)
+        },
+        afterFailure = {
+            compose.onNodeWithTag("xiaxia_skin_Y2K").assertIsEnabled().assertIsNotSelected()
+        }
+    )
 
     @Test fun failedSaveKeepsDraftAndAllowsRetry() {
         var attempts = 0
