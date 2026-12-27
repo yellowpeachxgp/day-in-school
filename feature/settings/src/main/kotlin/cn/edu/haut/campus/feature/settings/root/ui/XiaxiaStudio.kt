@@ -415,7 +415,14 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (checked) "已加入复习计划" else "今天的复习计划",
                                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            XPeachSwitch(checked, { count++ })
+                            XPeachSwitch(
+                                checked = checked,
+                                onCheckedChange = { joined -> count = if (joined) 1 else 0 },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "试用复习计划"
+                                    stateDescription = if (checked) "已加入" else "未加入"
+                                }
+                            )
                         }
                         CampusPrimaryButton(if (checked) "移除计划" else "加入计划", { count++ },
                             Modifier.fillMaxWidth().testTag("xiaxia_try"))
