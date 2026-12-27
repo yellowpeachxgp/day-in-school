@@ -49,7 +49,11 @@ class XiaxiaRenderingTest {
 
     @Test fun sampleColorsMatchAppliedDarkTheme() = checkSampleColors(dark = true)
 
-    private fun checkSampleColors(dark: Boolean) {
+    @Test fun sampleColorsMatchAppliedDynamicLightTheme() = checkSampleColors(dark = false, dynamic = true)
+
+    @Test fun sampleColorsMatchAppliedDynamicDarkTheme() = checkSampleColors(dark = true, dynamic = true)
+
+    private fun checkSampleColors(dark: Boolean, dynamic: Boolean = false) {
         val host = XiaxiaMix(XiaxiaSkin.MONO)
         var draft by mutableStateOf(XiaxiaMix())
         var glass by mutableStateOf(false)
@@ -61,11 +65,11 @@ class XiaxiaRenderingTest {
             // 分别走正式应用路径和另一套已保存外观内的局部试用，避免试用直接读到目标颜色。
             HautCampusTheme(
                 darkTheme = dark, uiDesignStyleKey = style.key, wallpaperCardAlpha = opacity,
-                userReducedMotion = true, xiaxia = draft
+                dynamicColor = dynamic, userReducedMotion = true, xiaxia = draft
             ) { applied = MaterialTheme.colorScheme }
             HautCampusTheme(
                 darkTheme = dark, uiDesignStyleKey = style.key, wallpaperCardAlpha = opacity,
-                userReducedMotion = true, xiaxia = host
+                dynamicColor = dynamic, userReducedMotion = true, xiaxia = host
             ) {
                 val original = MaterialTheme.colorScheme
                 val bitmap = LocalLiquidGlassWallpaperBitmap.current
