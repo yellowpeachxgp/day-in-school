@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,68 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 class XiaxiaRenderingTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun sampleColorsMatchAppliedLightTheme() = checkSampleColors(dark = false)
+
+    @Test fun sampleColorsMatchAppliedDarkTheme() = checkSampleColors(dark = true)
+
+    private fun checkSampleColors(dark: Boolean) {
+        val host = XiaxiaMix(XiaxiaSkin.MONO)
+        var draft by mutableStateOf(XiaxiaMix())
+        var glass by mutableStateOf(false)
+        var opacity by mutableStateOf(0.52f)
+        lateinit var applied: ColorScheme
+        lateinit var preview: ColorScheme
+        compose.setContent {
+            val style = if (glass) UiDesignStyle.LIQUID_GLASS else UiDesignStyle.FLUTTER_M3
+            // 分别走正式应用路径和另一套已保存外观内的局部试用，避免试用直接读到目标颜色。
+            HautCampusTheme(
+                darkTheme = dark, uiDesignStyleKey = style.key, wallpaperCardAlpha = opacity,
+                userReducedMotion = true, xiaxia = draft
+            ) { applied = MaterialTheme.colorScheme }
+            HautCampusTheme(
+                darkTheme = dark, uiDesignStyleKey = style.key, wallpaperCardAlpha = opacity,
+                userReducedMotion = true, xiaxia = host
+            ) {
+                val original = MaterialTheme.colorScheme
+                val bitmap = LocalLiquidGlassWallpaperBitmap.current
+                XiaxiaSampleTheme(draft) {
+                    preview = MaterialTheme.colorScheme
+                    assertSame(bitmap, LocalLiquidGlassWallpaperBitmap.current)
+                    assertEquals(draft, LocalXiaxia.current)
+                    assertTrue(XPeachTheme.reducedMotion)
+                }
+                assertSame(original, MaterialTheme.colorScheme)
+                assertEquals(host, LocalXiaxia.current)
+            }
+        }
+
+        fun ColorScheme.colors() = listOf(
+            background, surface, surfaceVariant, surfaceContainerLow, surfaceContainer,
+            surfaceContainerHigh, surfaceContainerHighest, primaryContainer, secondaryContainer,
+            tertiaryContainer, errorContainer, primary, onPrimary, onSurface, onBackground
+        )
+
+        val differences = mutableListOf<String>()
+        val ink = XiaxiaMix(XiaxiaSkin.INK)
+        for (mix in listOf(ink, ink.copy(keepPalette = true), XiaxiaMix())) {
+            for ((enabled, alpha) in listOf(false to 0.52f, true to 0.52f, true to 0.84f, false to 0.84f)) {
+                compose.runOnIdle {
+                    draft = mix
+                    glass = enabled
+                    opacity = alpha
+                }
+                compose.runOnIdle {
+                    val label = "${mix.skin} 沿用=${mix.keepPalette} 玻璃=$enabled 不透明度=$alpha"
+                    assertEquals(label, if (enabled) alpha else 1f, applied.surface.alpha, 0.005f)
+                    if (enabled) assertEquals(label, Color.Transparent, applied.background)
+                    else assertEquals(label, 1f, applied.background.alpha, 0.005f)
+                    if (applied.colors() != preview.colors()) differences += label
+                }
+            }
+        }
+        assertEquals("试用与正式配色不同", emptyList<String>(), differences)
+    }
 
     @Test fun allSkinsKeepReadableTextAndCanRespectCurrentPalette() {
         for (dark in listOf(true, false)) {
