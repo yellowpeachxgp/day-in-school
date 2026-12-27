@@ -146,6 +146,13 @@ private fun TodayViewModel.readScope(): CoroutineScope {
     return field.get(this) as CoroutineScope
 }
 
+// 仅等待这次点击新建的作业，避免靠延时猜测写入有没有完成。
+private fun TodayViewModel.clickLayout(action: TodayUiAction) = readScope().coroutineContext.job.run {
+    val existing = children.toSet()
+    onAction(action)
+    children.filterNot { it in existing }.toList()
+}
+
 private suspend fun clearViewModelForNavigationRace(viewModel: TodayViewModel) {
     val method = ViewModel::class.java.getDeclaredMethod("onCleared")
     method.isAccessible = true
@@ -195,15 +202,9 @@ class TodayViewModelDurableWriteTest {
                 val changed = original.copy(hidden = setOf(original.order.first()))
                 val replacement = if (reset) null else changed
                 val old = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), replacement)
-                // 仅等待这次点击新建的作业，避免靠延时猜测旧写入有没有完成。
-                fun click(action: TodayUiAction) = vm.readScope().coroutineContext.job.run {
-                    val existing = children.toSet()
-                    vm.onAction(action)
-                    children.filterNot { it in existing }.toList()
-                }
                 val pending = if (queued) {
                     store.beforeWrite = { entered.complete(Unit); release.await() }
-                    click(old).also { entered.await() }
+                    vm.clickLayout(old).also { entered.await() }
                 } else emptyList()
                 store.failRead.value = true
                 vm.uiState.first { it.preferencesReadFailed }
@@ -212,13 +213,68 @@ class TodayViewModelDurableWriteTest {
                 val retry = vm.uiState.first { it.preferencesLoaded }
                 assertEquals(original, HomeCardLayout(retry.prefs))
                 release.complete(Unit)
-                (if (queued) pending else click(old)).forEach { it.join() }
+                (if (queued) pending else vm.clickLayout(old)).forEach { it.join() }
                 assertEquals("旧操作不得在同值重读后生效", original, HomeCardLayout(services.preferencesFlow.first()))
-                click(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(retry), replacement)).forEach { it.join() }
+                vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(retry), replacement)).forEach { it.join() }
                 assertEquals("新编辑仍可提交", replacement ?: defaults, HomeCardLayout(services.preferencesFlow.first()))
             }
         } finally {
             release.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    private enum class LayoutFailure { BEFORE, TRANSACTION, IO }
+
+    @Test fun layoutFeedbackReportsPreflightConflict() = checkLayoutFeedback(LayoutFailure.BEFORE)
+    @Test fun layoutFeedbackReportsTransactionConflict() = checkLayoutFeedback(LayoutFailure.TRANSACTION)
+    @Test fun layoutFeedbackClearsOnlySaveFailureAfterRetry() = checkLayoutFeedback(LayoutFailure.IO)
+
+    private fun checkLayoutFeedback(failure: LayoutFailure) = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        lateinit var store: LayoutTestStore
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_feedback") {
+            LayoutTestStore(it).also { wrapped -> store = wrapped }
+        }
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val vm = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+            withTimeout(10_000L) {
+                val source = vm.uiState.first { it.preferencesLoaded }
+                val original = HomeCardLayout(source.prefs)
+                val other = original.copy(order = original.order.reversed())
+                suspend fun changeElsewhere() {
+                    services.updateHomeCardLayout(other.order, other.hidden, other.fullWidth)
+                }
+                when (failure) {
+                    LayoutFailure.BEFORE -> {
+                        changeElsewhere()
+                        vm.uiState.first { HomeCardLayout(it.prefs) == other }
+                    }
+                    LayoutFailure.TRANSACTION -> store.beforeWrite = {
+                        store.beforeWrite = {}
+                        changeElsewhere()
+                    }
+                    LayoutFailure.IO -> store.beforeWrite = { throw IOException("模拟保存失败") }
+                }
+                val action = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), null)
+                vm.clickLayout(action).forEach { it.join() }
+                store.beforeWrite = {}
+                assertTrue("冲突或写入失败要能感知", vm.uiState.value.dynamicSyncBanner.orEmpty().contains("未保存"))
+                val kept = if (failure == LayoutFailure.IO) original else other
+                assertEquals(kept, HomeCardLayout(services.preferencesFlow.first()))
+                val fresh = vm.uiState.first { HomeCardLayout(it.prefs) == kept }
+                val replacement = kept.copy(hidden = setOf(kept.order.first()))
+                vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(fresh), replacement)).forEach { it.join() }
+                assertEquals(replacement, HomeCardLayout(services.preferencesFlow.first()))
+                assertEquals("成功后不能残留失败提示", null, vm.uiState.value.dynamicSyncBanner)
+                vm.onAction(TodayUiAction.SyncParcels)
+                val parcel = vm.uiState.first { it.dynamicSyncBanner?.contains("校园云快递") == true }.dynamicSyncBanner
+                val latest = vm.uiState.first { HomeCardLayout(it.prefs) == replacement }
+                vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(latest), null)).forEach { it.join() }
+                assertEquals("不能误清其他业务横幅", parcel, vm.uiState.value.dynamicSyncBanner)
+            }
+        } finally {
             fixture.close()
         }
     }
