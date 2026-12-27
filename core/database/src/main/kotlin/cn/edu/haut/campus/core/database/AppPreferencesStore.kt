@@ -265,8 +265,10 @@ internal class AppPreferencesStore(
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 preferences.edit { prefs ->
-                    if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
-                    else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+                    // 编码会过滤未知和错类项，仅含无效覆盖的默认搭配也应删键。
+                    val encoded = mix.encode()
+                    if (encoded == XiaxiaMix().encode()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
+                    else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = encoded
                 }
             }
         }

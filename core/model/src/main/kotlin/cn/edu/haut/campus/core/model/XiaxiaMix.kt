@@ -52,11 +52,17 @@ data class XiaxiaMix(
         add(kit.name)
         add(if (reduced) "1" else "0")
         add(if (keepPalette) "1" else "0")
-        for (slot in MotionSlot.entries) overrides[slot]?.let { add("${slot.name}=$it") }
+        for (slot in MotionSlot.entries) {
+            val id = overrides[slot] ?: continue
+            if (isAllowedOverride(slot, id)) add("${slot.name}=$id")
+        }
     }.joinToString(";")
 
     companion object {
         const val ORIGINAL = "original"
+
+        private fun isAllowedOverride(slot: MotionSlot, id: String): Boolean =
+            id == ORIGINAL || XiaxiaCatalog.byId[id]?.slot == slot
 
         fun decode(value: String?): XiaxiaMix {
             if (value == null || value.length > 2048) return XiaxiaMix()
@@ -66,7 +72,7 @@ data class XiaxiaMix(
                 for (field in fields.drop(5)) {
                     val slot = MotionSlot.entries.find { it.name == field.substringBefore('=') } ?: continue
                     val id = field.substringAfter('=')
-                    if (id == ORIGINAL || XiaxiaCatalog.byId[id]?.slot == slot) put(slot, id)
+                    if (isAllowedOverride(slot, id)) put(slot, id)
                 }
             }
             return XiaxiaMix(

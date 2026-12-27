@@ -456,7 +456,7 @@ class XiaxiaPreferencesTest {
         try {
             val services = fixture.repository.campusServicesRepository
             val mix = XiaxiaMix(overrides = mapOf(
-                MotionSlot.CARD to "14-wire-impact",
+                MotionSlot.CARD to "37-nav-flip",
                 MotionSlot.INPUT to "未知",
                 MotionSlot.NAV to "37-nav-flip",
                 MotionSlot.BUTTON to XiaxiaMix.ORIGINAL
