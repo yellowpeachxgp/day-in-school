@@ -57,8 +57,8 @@ fun XiaxiaRangeSample(effect: XiaxiaEffect) {
             else high = to.coerceIn(low + gap, divisions)
         },
         modifier = Modifier.fillMaxWidth().testTag("xiaxia_slider"),
-        startThumbInteractionSource = start,
-        endThumbInteractionSource = end,
+        startInteractionSource = start,
+        endInteractionSource = end,
         startThumb = { RangeHandle(start, mono, "下限 ${label(low)}") },
         endThumb = { RangeHandle(end, mono, "上限 ${label(high)}") },
         track = {
