@@ -42,9 +42,23 @@ import kotlinx.coroutines.launch
 internal fun XiaxiaStudioEntry(
     saved: XiaxiaMix,
     enabled: Boolean = true,
-    onApply: suspend (XiaxiaMix) -> Unit
+    freezeApply: () -> (suspend (XiaxiaMix) -> Unit)
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
+    // 弹窗与写入快照同生共灭。重建时不恢复缺失原令牌的旧弹窗。
+    var frozenApply by remember { mutableStateOf<(suspend (XiaxiaMix) -> Unit)?>(null) }
+    var entryError by remember { mutableStateOf(false) }
+    val openStudio: () -> Unit = onOpen@{
+        if (!enabled || frozenApply != null) return@onOpen
+        try {
+            frozenApply = freezeApply()
+            entryError = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            frozenApply = null
+            entryError = true
+        }
+    }
     XPeachWell(modifier = Modifier.fillMaxWidth()) {
         Text("夏夏 · 界面与动效", style = MaterialTheme.typography.titleSmall)
         Text(
@@ -58,32 +72,39 @@ internal fun XiaxiaStudioEntry(
         Spacer(Modifier.height(Space.Md))
         CampusPrimaryButton(
             "自由搭配",
-            { open = true },
+            openStudio,
             Modifier.fillMaxWidth().testTag("xiaxia_open"),
             enabled = enabled
         )
+        if (entryError) {
+            Text(
+                "档案暂不可用，请稍后重试。",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
     }
-    if (open) {
-        var saving by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf(false) }
-        val scope = rememberCoroutineScope()
-        val close = { if (!saving) open = false }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            XiaxiaStudio(saved, saving, error, close) { draft ->
-                if (!saving) {
-                    saving = true
-                    error = false
-                    scope.launch {
-                        try {
-                            onApply(draft)
-                            open = false
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            error = true
-                        } finally {
-                            saving = false
-                        }
+    val apply = frozenApply ?: return
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val close = { if (!saving) frozenApply = null }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        XiaxiaStudio(saved, saving, error, close) { draft ->
+            if (!saving) {
+                saving = true
+                error = false
+                scope.launch {
+                    try {
+                        apply(draft)
+                        frozenApply = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        error = true
+                    } finally {
+                        saving = false
                     }
                 }
             }

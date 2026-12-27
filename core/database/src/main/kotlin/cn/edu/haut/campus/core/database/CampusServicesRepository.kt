@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.model.UtilityMeterDomain
 import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
 import cn.edu.haut.campus.core.model.UtilityReadingDomain
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * W0-05 过渡期校园服务薄协调 Repository。
@@ -114,18 +115,20 @@ class CampusServicesRepository internal constructor(
 
     suspend fun setThemeMode(mode: String) = appPreferencesStore.setThemeMode(mode)
 
-    fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken {
-        val owner = checkNotNull(runtimePort.activeSessionOwner) { "账号会话尚未就绪" }
-        val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换，请在当前账号重新操作" }
+    internal fun captureXiaxiaMixWriteToken(
+        session: ActiveSession,
+        sessionMutex: Mutex,
+        currentSnapshot: () -> ActiveSession?
+    ): XiaxiaMixWriteToken {
         val wipe = runtimePort.wiper.wipeState.value
         check(wipe.allowsAccess) { "档案正在清除，请稍后重试" }
-        return XiaxiaMixWriteToken(owner, sessionGeneration, wipe.generation)
+        check(currentSnapshot() === session && runtimePort.activeSessionOwner === session &&
+            runtimePort.activeSessionGeneration == session.generation) { "账号已切换，请重新打开自由搭配" }
+        return XiaxiaMixWriteToken(session, wipe.generation, sessionMutex, currentSnapshot)
     }
 
-    suspend fun setXiaxiaMix(
-        mix: XiaxiaMix,
-        token: XiaxiaMixWriteToken = captureXiaxiaMixWriteToken()
-    ) = appPreferencesStore.setXiaxiaMix(mix, token)
+    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) =
+        appPreferencesStore.setXiaxiaMix(mix, token)
 
     suspend fun setUiDesignStyle(styleKey: String) =
         appPreferencesStore.setUiDesignStyle(styleKey)

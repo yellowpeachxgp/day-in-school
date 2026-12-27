@@ -18,6 +18,8 @@ import cn.edu.haut.campus.core.model.WidgetInstanceConfig
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -254,20 +256,21 @@ internal class AppPreferencesStore(
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
     }
 
-    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) {
-        check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
-        check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
+    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) = token.withActiveSession {
+        check(runtimePort.activeSessionOwner === token.session &&
+            runtimePort.activeSessionGeneration == token.session.generation) { "账号已切换，请重新打开自由搭配" }
         val written = runtimePort.wiper.withProfileDataAccess(token.wipeGeneration, requireConfiguration = false) {
-            check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
-            check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
-            preferences.edit { prefs ->
-                check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
-                check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
-                if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
-                else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+            // 只保护已经接纳的本地编辑。取消等待不能让会话锁和擦除屏障早于落盘释放。
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                preferences.edit { prefs ->
+                    if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
+                    else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+                }
             }
         }
-        check(written != null) { "档案正在清除，请稍后重试" }
+        check(written != null) { "档案已清除或暂不可用，请重新打开自由搭配" }
+        currentCoroutineContext().ensureActive()
     }
 
     suspend fun setUiDesignStyle(styleKey: String) {

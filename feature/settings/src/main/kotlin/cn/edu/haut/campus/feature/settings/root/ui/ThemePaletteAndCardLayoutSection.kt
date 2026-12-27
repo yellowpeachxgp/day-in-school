@@ -98,7 +98,7 @@ internal fun ThemePaletteAndCardLayoutSection(
     onClearWallpaper: () -> Unit,
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
-    onApplyXiaxia: suspend (XiaxiaMix) -> Unit = {},
+    freezeXiaxiaApply: () -> (suspend (XiaxiaMix) -> Unit) = { { _ -> } },
     xiaxiaReady: Boolean = true,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
@@ -210,7 +210,11 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
-            XiaxiaStudioEntry(prefs.xiaxia, enabled = xiaxiaReady, onApply = onApplyXiaxia)
+            XiaxiaStudioEntry(
+                prefs.xiaxia,
+                enabled = xiaxiaReady,
+                freezeApply = freezeXiaxiaApply
+            )
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0. 界面风格选择

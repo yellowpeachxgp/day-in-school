@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -14,12 +15,14 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.feature.settings.root.ui.ThemePaletteAndCardLayoutSection
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -32,14 +35,15 @@ fun SettingsThemeRouteSection(
     viewModelStoreOwner: ViewModelStoreOwner
 ) {
     val context = LocalContext.current
-    val sessionStates = remember(context) { AccountSessionCoordinator.getInstance(context).states }
+    val sessions = remember(context) { AccountSessionCoordinator.getInstance(context) }
+    val sessionState by sessions.states.collectAsStateWithLifecycle()
+    val active = (sessionState as? AccountSessionState.Ready)?.active ?: return
+    if (active.repository !== repository) return
     val viewModel: SettingsThemeViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
-        key = "settings-theme-" + repository.profileId + "-" + repository.sessionGeneration,
-        factory = SettingsThemeViewModel.factory(repository, sessionStates)
+        key = "settings-theme-" + active.profileId + "-" + active.generation + "-" + System.identityHashCode(active),
+        factory = SettingsThemeViewModel.factory(active, sessions)
     )
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val prefs = state.prefs
     val scope = rememberCoroutineScope()
 
     // 外部回调只能消费启动时冻结的世代，缺失时丢弃，不能按返回时的档案重新申请。
@@ -106,12 +110,19 @@ fun SettingsThemeRouteSection(
         if (uri != null && read != null) readWallpaper(read, uri)
     }
 
-            ThemePaletteAndCardLayoutSection(
-                prefs = prefs,
+    // 同档案、同数字世代也可能换宿主，首份偏好和未完成的弹窗须一起隔离。
+    key(viewModel) {
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        ThemePaletteAndCardLayoutSection(
+                prefs = state.prefs,
                 xiaxiaReady = state.preferencesLoaded,
-                onApplyXiaxia = { mix ->
-                    viewModel.setXiaxiaMix(mix)
-                    onFeedback("已保存当前档案的界面与动效搭配")
+                freezeXiaxiaApply = {
+                    val token = viewModel.captureXiaxiaMixWriteToken()
+                    val apply: suspend (XiaxiaMix) -> Unit = { mix ->
+                        viewModel.setXiaxiaMix(mix, token)
+                        onFeedback("已保存当前档案的界面与动效搭配")
+                    }
+                    apply
                 },
                 onSelectThemeMode = { mode ->
                     scope.launch { viewModel.setThemeMode(mode) }
@@ -199,6 +210,6 @@ fun SettingsThemeRouteSection(
                         onFeedback("已恢复默认首页卡片布局")
                     }
                 }
-            )
-
+        )
+    }
 }

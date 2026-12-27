@@ -35,14 +35,100 @@ class XiaxiaStudioTest {
     }
 
     @Test fun studioEntryStaysClosedUntilPreferencesHaveLoaded() {
+        var loaded by mutableStateOf(false)
+        var captures = 0
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                XiaxiaStudioEntry(XiaxiaMix(XiaxiaSkin.INK), onApply = {}, enabled = false)
+                val saved = if (loaded) XiaxiaMix(XiaxiaSkin.INK) else XiaxiaMix()
+                XiaxiaStudioEntry(saved, enabled = loaded) {
+                    captures++
+                    val apply: suspend (XiaxiaMix) -> Unit = {}
+                    apply
+                }
             }
         }
 
-        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled().performTouchInput { click() }
         compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, captures)
+            loaded = true
+        }
+        tap("open")
+        compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
+        compose.runOnIdle { assertEquals(1, captures) }
+    }
+
+    @Test fun entryFreezesBeforeApplyAndRetryUntilUserReopens() {
+        var generation by mutableIntStateOf(1)
+        val captures = mutableListOf<Int>()
+        val attempts = mutableListOf<Int>()
+        val writes = mutableListOf<XiaxiaMix>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                val displayed = generation
+                XiaxiaStudioEntry(XiaxiaMix()) {
+                    val frozen = displayed
+                    captures += frozen
+                    val apply: suspend (XiaxiaMix) -> Unit = { mix ->
+                        attempts += frozen
+                        check(frozen == generation) { "旧档案请求" }
+                        writes += mix
+                    }
+                    apply
+                }
+            }
+        }
+        tap("open")
+        compose.runOnIdle {
+            assertEquals(listOf(1), captures)
+            generation = 2
+        }
+        tap("skin_INK")
+        repeat(2) {
+            tap("apply")
+            compose.onNodeWithText("保存失败", substring = true).assertExists()
+            compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(1), captures)
+            assertEquals(listOf(1, 1), attempts)
+            assertTrue(writes.isEmpty())
+        }
+        compose.onNodeWithText("取消").performClick()
+        tap("open")
+        tap("skin_INK")
+        tap("apply")
+        compose.runOnIdle {
+            assertEquals(listOf(1, 2), captures)
+            assertEquals(listOf(1, 1, 2), attempts)
+            assertEquals(XiaxiaSkin.INK, writes.single().skin)
+        }
+    }
+
+    @Test fun unavailableSessionDoesNotOpenDialogOrSave() {
+        var available = false
+        var writes = 0
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudioEntry(XiaxiaMix()) {
+                    if (!available) error("当前档案尚未就绪")
+                    val apply: suspend (XiaxiaMix) -> Unit = { writes++ }
+                    apply
+                }
+            }
+        }
+        tap("open")
+        compose.onNodeWithText("档案暂不可用", substring = true).assertExists()
+        compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, writes)
+            available = true
+        }
+        tap("open")
+        tap("skin_INK")
+        tap("apply")
+        compose.runOnIdle { assertEquals(1, writes) }
     }
 
     @Test fun previewCancelSearchOverrideApplyAndReset() {
@@ -50,7 +136,9 @@ class XiaxiaStudioTest {
         var writes = 0
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                XiaxiaStudioEntry(current) { current = it; writes++ }
+                XiaxiaStudioEntry(current) {
+                    { mix -> current = mix; writes++ }
+                }
             }
         }
         tap("open")
@@ -89,8 +177,10 @@ class XiaxiaStudioTest {
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
                 XiaxiaStudioEntry(XiaxiaMix()) {
-                    if (++attempts == 1) throw java.io.IOException()
-                    applied = it
+                    { mix ->
+                        if (++attempts == 1) throw java.io.IOException()
+                        applied = mix
+                    }
                 }
             }
         }
