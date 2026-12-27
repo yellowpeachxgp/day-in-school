@@ -182,15 +182,18 @@ class MainActivity : ComponentActivity() {
     private fun ProfileWipeGate(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
         val active = state.active
         val wipe by active.repository.profileDataWiper.wipeState.collectAsState()
-        // 保留已打开设置页的清除协程，冷启动续清和失败后的重试则只显示恢复页。
-        val mounted = remember(active) { mutableStateOf(false) }
-        val keepSettings = mounted.value && wipe.phase == ProfileDataWipePhase.WIPING
-        if (wipe.allowsAccess || keepSettings) {
-            SideEffect { mounted.value = true }
-            ActiveProfileContent(state, sessions)
+        // 只保留已挂载页面的读取世代，让设置页发起的清除有机会执行完毕。
+        val mounted = remember(state) { mutableStateOf<ProfileDataWipeState?>(null) }
+        val access = when {
+            wipe.allowsAccess -> wipe
+            wipe.phase == ProfileDataWipePhase.WIPING -> mounted.value
+            else -> null
+        }
+        if (access != null) {
+            ActiveProfileContent(state, sessions, access) { mounted.value = if (it) access else null }
         } else {
             SideEffect {
-                mounted.value = false
+                mounted.value = null
                 window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 pendingAccountIntent = null
                 deepLinkTab = null
@@ -219,13 +222,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private class PreferenceRead {
+        var value by mutableStateOf<AppPreferencesState?>(null)
+        var failed by mutableStateOf(false)
+    }
+
     @Composable
-    private fun ActiveProfileContent(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
+    private fun ActiveProfileContent(
+        state: AccountSessionState.Ready,
+        sessions: AccountSessionCoordinator,
+        access: ProfileDataWipeState,
+        onMounted: (Boolean) -> Unit
+    ) {
         val active = state.active
-        val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
-        val readyPrefs = prefs
+        var current by remember(state, access) { mutableStateOf(PreferenceRead()) }
+        val read = current
+        fun isCurrent() = current === read && sessions.currentSnapshot() === active &&
+            active.repository.profileDataWiper.wipeState.value == access
+
+        LaunchedEffect(read) {
+            if (!isCurrent()) return@LaunchedEffect
+            try {
+                active.repository.campusServicesRepository.preferencesFlow.collect { prefs ->
+                    if (isCurrent()) read.value = prefs
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isCurrent()) {
+                    read.value = null
+                    read.failed = true
+                }
+            }
+        }
+        val readyPrefs = read.value
         SideEffect {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            onMounted(readyPrefs != null)
+            if (readyPrefs == null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         LaunchedEffect(active.profileId, active.generation) {
             pendingAccountIntent?.let { pending ->
@@ -237,7 +271,12 @@ class MainActivity : ComponentActivity() {
         if (readyPrefs == null) {
             HautCampusTheme {
                 AccountSessionStatusScreen(
-                    message = stringResource(R.string.cis_shell_loading_preferences)
+                    message = stringResource(
+                        if (read.failed) R.string.cis_shell_preferences_failed else R.string.cis_shell_loading_preferences
+                    ),
+                    onRetry = if (read.failed) {
+                        { if (isCurrent()) current = PreferenceRead() }
+                    } else null
                 )
             }
         } else {
@@ -821,6 +860,7 @@ fun HautCampusRootApp(
             "onboarding" -> {
                 OnboardingFlowScreen(
                     repository = repository,
+                    prefs = prefs,
                     activeSchool = activeSession.school,
                     onOpenSchoolCenter = { overlayScreen = "school_center" },
                     onOpenAdvancedImporter = { overlayScreen = "importer" }
