@@ -43,17 +43,25 @@ internal fun IllustratedSlider(
     val focus by source.collectIsFocusedAsState()
     val quiet = LocalReducedMotion.current
     val scheme = MaterialTheme.colorScheme
-    val follow = animateFloatAsState(p, if (quiet) snap() else spring(.46f, 245f), label = "轨道余振")
+    val scene = fx.issue == 33 && fx.id != "33-slider-range"
+    val follow = animateFloatAsState(p, when {
+        quiet -> snap()
+        fx.id == "33-slider-gravity" -> spring(.68f, 60f)
+        fx.id == "33-slider-snap" -> spring(.58f, 1060f)
+        else -> spring(.46f, 245f)
+    }, label = "轨道余振")
     Slider(
         value = value, onValueChange = change, modifier = modifier, steps = steps, valueRange = range,
         onValueChangeFinished = finish, interactionSource = source,
         thumb = {
             Canvas(Modifier.size(32.dp)) {
+                // 以此尺寸预留触摸空间。需要与刻度对齐的滑块在同一条实测轨道上绘制。
+                if (scene) return@Canvas
                 val r = size.minDimension * .45f
                 val ink = scheme.onPrimary
                 val face = scheme.primary
                 if (focus || press || drag) drawCircle(face.copy(.24f), r * 1.3f)
-                if (fx.id == "28-volume-fader" || fx.id == "33-slider-blocks") {
+                if (fx.id == "28-volume-fader") {
                     drawRoundRect(face, center - Offset(.63f*r, r), Size(1.26f*r, 2*r), CornerRadius(r*.18f))
                     for (i in -1..1) {
                         val at = center + Offset(0f, i * .25f * r)
@@ -69,8 +77,12 @@ internal fun IllustratedSlider(
             Canvas(Modifier.fillMaxWidth().height(44.dp)) {
                 if (size.width <= 0f) return@Canvas
                 scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
-                    drawSliderTrack(fx, p, if (quiet) 0f else (follow.value - p).coerceIn(-.25f, .25f),
-                        scheme.primary, scheme.onSurface)
+                    val lag = if (quiet) 0f else (follow.value - p).coerceIn(-.25f, .25f)
+                    if (scene) {
+                        drawSliderScene(fx, p, lag, focus || press || drag, steps, scheme)
+                        return@scale
+                    }
+                    drawSliderTrack(fx, p, lag, scheme.primary, scheme.onSurface)
                     if (steps > 0) {
                         for (i in 0..steps + 1) {
                             val t = i.toFloat() / (steps + 1)
@@ -100,7 +112,7 @@ internal fun DrawScope.drawSliderFace(fx: XiaxiaEffect, p: Float, lag: Float, in
             drawLine(ink, pivot, pivot + radial((.55f+.4f*(p+lag).coerceIn(0f,1f))*TAU, .74f*r), .12f*r)
             drawCircle(ink, .15f*r, pivot)
         }
-        "28-volume-glass", "33-slider-temperature" -> {
+        "28-volume-glass" -> {
             drawCircle(ink, r*.69f, style = Stroke(r*.07f))
             clipRect(top = center.y + r*(.69f - 1.38f*p)) { drawCircle(ink.copy(.8f), r*.66f) }
         }
@@ -176,19 +188,18 @@ internal fun DrawScope.drawSliderTrack(
                 drawRect(mark, Offset(w * tick - thick * .18f, y - y * .72f), Size(thick * .36f, y * 1.44f))
             }
         }
-        "28-volume-string", "33-slider-elastic", "33-slider-gravity" -> {
-            val deflect = if (path == "33-slider-gravity") sin(p*TAU*.5f)*.86f else -lag*3.8f
+        "28-volume-string" -> {
             var last = Offset(0f,y)
             repeat(48) { i ->
                 val u = (i+1)/48f
                 val d = if (u < p) u/p else (1-u)/(1-p).coerceAtLeast(.001f)
-                val wave = if (path == "28-volume-string") sin(5*TAU*u+TAU*p) * (.18f+abs(lag)*2) else deflect
+                val wave = sin(5*TAU*u+TAU*p) * (.18f+abs(lag)*2)
                 val next = Offset(u*w, y*(1f+wave*d))
                 drawLine(tone, last, next, thick*.51f, StrokeCap.Round)
                 last = next
             }
         }
-        "28-volume-louvers", "28-volume-brutal", "33-slider-blocks" -> repeat(n) { i ->
+        "28-volume-louvers", "28-volume-brutal" -> repeat(n) { i ->
             val t = (i+.5f)/n
             val at = Offset(w*t,y)
             val blade = path == "28-volume-louvers"
@@ -210,18 +221,13 @@ internal fun DrawScope.drawSliderTrack(
                 }
             }
         }
-        "28-volume-glass", "33-slider-daylight", "33-slider-temperature" -> {
-            val cold = Color(0xFF3685D5)
-            val warm = Color(0xFFFF794A)
-            repeat(n) { i ->
-                val t = (i+.5f)/n
-                val shade = if (path == "28-volume-glass") tone else androidx.compose.ui.graphics.lerp(cold, warm, t)
-                drawCircle(shade.copy(if (t < p) .84f else .32f), min(dx*.48f,y*.36f), Offset(w*t,y))
-            }
+        "28-volume-glass" -> repeat(n) { i ->
+            val t = (i+.5f)/n
+            drawCircle(tone.copy(if (t < p) .84f else .32f), min(dx*.48f,y*.36f), Offset(w*t,y))
         }
-        "28-volume-fader", "28-volume-braun", "28-volume-dbmeter", "33-slider-snap",
+        "28-volume-fader", "28-volume-braun", "28-volume-dbmeter",
         "07-rm09-01", "07-rm09-02", "10-industrial-tuner", "10-leather-radio" -> {
-            val divisions = if (path == "33-slider-snap" || path == "28-volume-braun") 8 else 32
+            val divisions = if (path == "28-volume-braun") 8 else 32
             for (i in 0..divisions) {
                 val t = i.toFloat()/divisions
                 val h = if (i%4==0) y*.74f else y*.45f
