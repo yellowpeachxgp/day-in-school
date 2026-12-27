@@ -116,11 +116,35 @@ class XiaxiaProfileHostTest {
         app.clickExact("取消")
         app.checkPage(original)
         app.open(original)
-        stale()
+        stale.applyClick()
+        app.checkSelection(original)
+        assertStored(first.profileId, original)
+        stale.cancelClick()
         app.checkSelection(original)
         app.clickExact("取消")
         local { sessions.switchProfile(otherId) }
         app.verifyBoth(original)
+    }
+
+    @Test
+    fun oldCancelCannotHideANewQueuedSave() = host { _, app ->
+        val stale = app.edit()
+        app.clickExact("取消")
+        app.checkPage(original)
+        app.open(original)
+        app.clickTestTag("xiaxia_skin_INK")
+        app.checkSelection(changed)
+        holdingSession {
+            app.queueSave(enqueued())
+            stale.cancelClick()
+            assertTrue("排队中的新搭配仍应显示", app.hasTestTag("xiaxia_apply"))
+            app.requireText("保存中")
+            assertStored(first.profileId, original)
+        }
+        app.requireText(receipt, 10_000)
+        app.checkPage(changed, saved = true)
+        local { sessions.switchProfile(otherId) }
+        app.verifyBoth(changed, stale)
     }
 
     @Test
@@ -234,24 +258,28 @@ class XiaxiaProfileHostTest {
         }
     }
 
-    private fun ComposeSemanticsHarness.edit(): () -> Unit {
+    private class EditorActions(val applyClick: () -> Boolean, val cancelClick: () -> Boolean) {
+        operator fun invoke() {
+            applyClick()
+            cancelClick()
+        }
+    }
+
+    private fun ComposeSemanticsHarness.edit(): EditorActions {
         settings(original)
         open(original)
         clickTestTag("xiaxia_skin_INK")
         checkSelection(changed)
         val apply = tag("xiaxia_apply").config[SemanticsActions.OnClick].action!!
         val cancel = captureClick("取消")
-        return {
-            apply()
-            cancel()
-        }
+        return EditorActions(apply, cancel)
     }
 
-    private fun ComposeSemanticsHarness.verifyBoth(expected: XiaxiaMix, stale: () -> Unit = {}) {
+    private fun ComposeSemanticsHarness.verifyBoth(expected: XiaxiaMix, stale: EditorActions? = null) {
         assertStored(otherId, other)
         settings(other)
         open(other)
-        stale()
+        stale?.invoke()
         checkSelection(other)
         clickExact("取消")
         checkPage(other)
@@ -261,7 +289,7 @@ class XiaxiaProfileHostTest {
         assertTrue(back.generation > first.generation)
         settings(expected)
         open(expected)
-        stale()
+        stale?.invoke()
         checkSelection(expected)
         clickExact("取消")
         checkPage(expected)
