@@ -150,56 +150,62 @@ class XiaxiaStudioTest {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val active = runStorage { sessions.initialize() }
         val services = active.repository.campusServicesRepository
+        val before = runStorage { services.preferencesFlow.first().xiaxia }
         val saved = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
-        runStorage { services.setXiaxiaMix(saved, sessions.captureXiaxiaMixWriteToken(active)) }
 
         var subscriptions = 0
         val retryStarted = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        // 只在真实档案流首份数据到达时抛错。第二次订阅暂停交付，区分重试中和已恢复。
-        val source = services.preferencesFlow.onStart { subscriptions++ }.map { prefs ->
-            if (subscriptions == 1) {
-                assertEquals(saved, prefs.xiaxia)
-                throw IOException("模拟档案偏好流首读失败")
+        try {
+            runStorage { services.setXiaxiaMix(saved, sessions.captureXiaxiaMixWriteToken(active)) }
+            // 只在真实档案流首份数据到达时抛错。第二次订阅暂停交付，区分重试中和已恢复。
+            val source = services.preferencesFlow.onStart { subscriptions++ }.map { prefs ->
+                if (subscriptions == 1) {
+                    assertEquals(saved, prefs.xiaxia)
+                    throw IOException("模拟档案偏好流首读失败")
+                }
+                retryStarted.complete(Unit)
+                release.await()
+                prefs
             }
-            retryStarted.complete(Unit)
-            release.await()
-            prefs
-        }
-        val factory = viewModelFactory { initializer { SettingsThemeViewModel(active, sessions, source) } }
-        compose.setContent {
-            CampusPreviewHarness(reduceMotion = true) {
-                val key = SettingsThemeViewModel.key(active)
-                val owner = rememberSettingsSessionViewModelStoreOwner(key)
-                // 在同一会话容器中预先装配故障流，错误提示、重试和打开动作全走正式路由。
-                viewModel<SettingsThemeViewModel>(viewModelStoreOwner = owner, key = key, factory = factory)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    SettingsThemeRouteSection(active.repository, {}, { null }, {}, owner)
+            val factory = viewModelFactory { initializer { SettingsThemeViewModel(active, sessions, source) } }
+            compose.setContent {
+                CampusPreviewHarness(reduceMotion = true) {
+                    val key = SettingsThemeViewModel.key(active)
+                    val owner = rememberSettingsSessionViewModelStoreOwner(key)
+                    // 在同一会话容器中预先装配故障流，错误提示、重试和打开动作全走正式路由。
+                    viewModel<SettingsThemeViewModel>(viewModelStoreOwner = owner, key = key, factory = factory)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        SettingsThemeRouteSection(active.repository, {}, { null }, {}, owner)
+                    }
                 }
             }
-        }
-        val failure = "档案偏好读取失败，点此重试"
-        compose.waitUntil(10_000L) { compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty() }
-        compose.runOnIdle { assertEquals(1, subscriptions) }
-        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
-        compose.onNodeWithText(failure).performScrollTo().performClick()
-        compose.waitUntil(10_000L) { retryStarted.isCompleted }
-        compose.onNodeWithText(failure).assertDoesNotExist()
-        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
-        compose.onNodeWithTag("xiaxia_apply").assertDoesNotExist()
-        release.complete(Unit)
-        compose.waitUntil(10_000L) { compose.onAllNodesWithText("墨晶 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("xiaxia_open").assertIsEnabled()
+            val failure = "档案偏好读取失败，点此重试"
+            compose.waitUntil(10_000L) { compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle { assertEquals(1, subscriptions) }
+            compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
+            compose.onNodeWithText(failure).performScrollTo().performClick()
+            runStorage { retryStarted.await() }
+            compose.onNodeWithText(failure).assertDoesNotExist()
+            compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
+            compose.onNodeWithTag("xiaxia_apply").assertDoesNotExist()
+            release.complete(Unit)
+            compose.waitUntil(10_000L) { compose.onAllNodesWithText("墨晶 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("xiaxia_open").assertIsEnabled()
 
-        // 恢复后仍持续收集同一档案，打开时从会话屏障取回最新搭配。
-        val updated = saved.copy(skin = XiaxiaSkin.Y2K)
-        runStorage { services.setXiaxiaMix(updated, sessions.captureXiaxiaMixWriteToken(active)) }
-        compose.waitUntil(10_000L) { compose.onAllNodesWithText("千禧银光 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
-        compose.runOnIdle { assertEquals(2, subscriptions) }
-        compose.onNodeWithTag("xiaxia_open").performScrollTo().performClick()
-        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
-        compose.onNodeWithTag("xiaxia_skin_Y2K").assertIsSelected()
+            // 恢复后仍持续收集同一档案，打开时从会话屏障取回最新搭配。
+            val updated = saved.copy(skin = XiaxiaSkin.Y2K)
+            runStorage { services.setXiaxiaMix(updated, sessions.captureXiaxiaMixWriteToken(active)) }
+            compose.waitUntil(10_000L) { compose.onAllNodesWithText("千禧银光 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle { assertEquals(2, subscriptions) }
+            compose.onNodeWithTag("xiaxia_open").performScrollTo().performClick()
+            compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
+            compose.onNodeWithTag("xiaxia_skin_Y2K").assertIsSelected()
+        } finally {
+            release.complete(Unit)
+            runStorage { services.setXiaxiaMix(before, sessions.captureXiaxiaMixWriteToken(active)) }
+        }
     }
 
     @Test fun retryFirstReadThenIgnoreDuplicateOpenUntilSnapshotArrives() {
