@@ -82,6 +82,33 @@ import cn.edu.haut.campus.feature.settings.root.data.ui.toSecondaryCampusViewSta
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlin.math.abs
 
+/** 名称和带单位的读数与屏幕文案共用，读屏调节继续使用原滑杆的实际范围。 */
+@Composable
+private fun ThemeSettingSlider(
+    label: String,
+    displayValue: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    labelModifier: Modifier = Modifier
+) {
+    Text(
+        text = stringResource(R.string.settings_sec_theme_slider_label, label, displayValue),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = labelModifier
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        modifier = Modifier.semantics {
+            contentDescription = label
+            stateDescription = displayValue
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ThemePaletteAndCardLayoutSection(
@@ -680,12 +707,9 @@ internal fun ThemePaletteAndCardLayoutSection(
 
                         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_card_opacity, (localCardAlpha * 100).toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_card_opacity),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_percent, (localCardAlpha * 100).toInt()),
                             value = ThemeVisualDefaults.clampGlassOpacity(localCardAlpha),
                             onValueChange = {
                                 localCardAlpha = it
@@ -694,12 +718,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                             valueRange = ThemeVisualDefaults.MIN_GLASS_OPACITY..ThemeVisualDefaults.MAX_GLASS_OPACITY
                         )
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_blur_radius, localWallpaperBlur.toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_blur_radius),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_dp, localWallpaperBlur.toInt()),
                             value = ThemeVisualDefaults.clampBlurRadiusDp(localWallpaperBlur),
                             onValueChange = {
                                 localWallpaperBlur = it
@@ -708,12 +729,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                             valueRange = ThemeVisualDefaults.MIN_BLUR_RADIUS_DP..ThemeVisualDefaults.MAX_BLUR_RADIUS_DP
                         )
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_bg_opacity, (localWallpaperAlpha * 100).toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_bg_opacity),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_percent, (localWallpaperAlpha * 100).toInt()),
                             value = localWallpaperAlpha.coerceIn(0.05f, 1.0f),
                             onValueChange = {
                                 localWallpaperAlpha = it
@@ -871,13 +889,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                             .clip(CircleShape)
                             .background(Brush.horizontalGradient(CategoryColorTokens.HueSpectrumStops))
                     )
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_hue, hue.toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = SpacingTokens.Sm)
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_hue),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_degrees, hue.toInt()),
+                        labelModifier = Modifier.padding(top = SpacingTokens.Sm),
                         value = hue.coerceIn(0f, 360f),
                         onValueChange = {
                             hue = it
@@ -887,12 +902,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                         valueRange = 0f..360f
                     )
 
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_saturation, (saturation * 100).toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_saturation),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_percent, (saturation * 100).toInt()),
                         value = saturation.coerceIn(0.05f, 1f),
                         onValueChange = {
                             saturation = it
@@ -902,12 +914,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                         valueRange = 0.05f..1f
                     )
 
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_brightness, (brightness * 100).toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_brightness),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_percent, (brightness * 100).toInt()),
                         value = brightness.coerceIn(0.20f, 1f),
                         onValueChange = {
                             brightness = it
