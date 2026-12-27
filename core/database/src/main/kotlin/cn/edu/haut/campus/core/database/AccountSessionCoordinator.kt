@@ -127,6 +127,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 }
                 repository.initializeForSession()
                 val session = ActiveSession(profile.id, active.generation, repository, profile.school(), profile.label)
+                repository.bindActiveSession(session)
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
                 val restored = publishReady(session, hasSavedProfile)
@@ -212,6 +213,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
                     repository.campusServicesRepository.preferencesFlow.first()
                 }
                 val session = ActiveSession(profile.id, generation, repository, profile.school(), profile.label)
+                repository.bindActiveSession(session)
                 registry.withTransaction { dao.saveActive(ActiveProfileEntity(profileId = profile.id, generation = generation)) }
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)

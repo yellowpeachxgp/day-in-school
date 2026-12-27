@@ -96,6 +96,10 @@ class CampusRepository internal constructor(
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
         override val activeSessionGeneration: Long?
             get() = this@CampusRepository.activeSessionGeneration
+        override val activeSessionOwner: Any?
+            get() = this@CampusRepository.activeSessionOwner
+                ?: this@CampusRepository.fallbackSessionOwner
+                    ?.takeIf { this@CampusRepository.isSessionActive }
         override val wiper: ProfileDataWiper
             get() = this@CampusRepository.profileDataWiper
 
@@ -239,6 +243,10 @@ class CampusRepository internal constructor(
 
     @Volatile
     private var activeSessionGeneration: Long? = null
+    @Volatile
+    private var activeSessionOwner: Any? = null
+    @Volatile
+    private var fallbackSessionOwner: Any? = null
 
     val isSessionActive: Boolean
         get() = activeSessionGeneration != null
@@ -256,11 +264,22 @@ class CampusRepository internal constructor(
 
     internal fun activateSession(generation: Long) {
         require(generation > 0) { "账号会话世代无效" }
+        fallbackSessionOwner = Any()
+        activeSessionOwner = null
         activeSessionGeneration = generation
+    }
+
+    /** 会话协调器在创建 ActiveSession 后绑定其对象身份，拒绝同世代的旧句柄。 */
+    internal fun bindActiveSession(session: ActiveSession) {
+        check(session.repository === this) { "账号会话与仓储不匹配" }
+        check(session.generation == activeSessionGeneration) { "账号会话世代不匹配" }
+        activeSessionOwner = session
     }
 
     internal fun deactivateSession() {
         activeSessionGeneration = null
+        activeSessionOwner = null
+        fallbackSessionOwner = null
     }
 
     internal suspend fun initializeForSession() {

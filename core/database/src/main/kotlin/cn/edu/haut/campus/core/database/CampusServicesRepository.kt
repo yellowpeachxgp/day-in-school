@@ -114,7 +114,18 @@ class CampusServicesRepository internal constructor(
 
     suspend fun setThemeMode(mode: String) = appPreferencesStore.setThemeMode(mode)
 
-    suspend fun setXiaxiaMix(mix: XiaxiaMix) = appPreferencesStore.setXiaxiaMix(mix)
+    fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken {
+        val owner = checkNotNull(runtimePort.activeSessionOwner) { "账号会话尚未就绪" }
+        val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换，请在当前账号重新操作" }
+        val wipe = runtimePort.wiper.wipeState.value
+        check(wipe.allowsAccess) { "档案正在清除，请稍后重试" }
+        return XiaxiaMixWriteToken(owner, sessionGeneration, wipe.generation)
+    }
+
+    suspend fun setXiaxiaMix(
+        mix: XiaxiaMix,
+        token: XiaxiaMixWriteToken = captureXiaxiaMixWriteToken()
+    ) = appPreferencesStore.setXiaxiaMix(mix, token)
 
     suspend fun setUiDesignStyle(styleKey: String) =
         appPreferencesStore.setUiDesignStyle(styleKey)

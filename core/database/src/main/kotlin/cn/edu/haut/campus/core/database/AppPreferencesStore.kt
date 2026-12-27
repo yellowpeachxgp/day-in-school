@@ -254,12 +254,15 @@ internal class AppPreferencesStore(
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
     }
 
-    suspend fun setXiaxiaMix(mix: XiaxiaMix) {
-        val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换，请在当前账号重新操作" }
-        val wipeGeneration = runtimePort.wiper.wipeState.value.generation
-        val written = runtimePort.wiper.withProfileDataAccess(wipeGeneration, requireConfiguration = false) {
-            check(runtimePort.activeSessionGeneration == sessionGeneration) { "账号已切换，请在当前账号重新操作" }
+    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) {
+        check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
+        check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
+        val written = runtimePort.wiper.withProfileDataAccess(token.wipeGeneration, requireConfiguration = false) {
+            check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
+            check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
             preferences.edit { prefs ->
+                check(runtimePort.activeSessionOwner === token.sessionOwner) { "账号会话已重建，请在当前账号重新操作" }
+                check(runtimePort.activeSessionGeneration == token.sessionGeneration) { "账号已切换，请在当前账号重新操作" }
                 if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
                 else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
             }

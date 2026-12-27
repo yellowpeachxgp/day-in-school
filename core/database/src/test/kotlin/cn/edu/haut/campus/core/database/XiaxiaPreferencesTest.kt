@@ -11,38 +11,161 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlin.test.assertFailsWith
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class XiaxiaPreferencesTest {
-    @Test fun xiaxiaWriteRejectsInactiveSessionAndWipeWindow() = runBlocking {
+    private suspend fun assertSessionWriteRejected(block: suspend () -> Unit) {
+        assertFailsWith<IllegalStateException> {
+            runBlocking { block() }
+        }
+    }
+
+    @Test fun normalNewRequestSucceedsWithCurrentFrozenToken() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val fixture = RepairTestFixture.create(context, "prof_mix_barrier")
-        val mix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"))
-        val enteredWipe = CompletableDeferred<Unit>()
-        val releaseWipe = CompletableDeferred<Unit>()
+        val fixture = RepairTestFixture.create(context, "prof_mix_normal_write")
         try {
             val services = fixture.repository.campusServicesRepository
-            services.setXiaxiaMix(mix)
-
-            fixture.repository.deactivateSession()
-            assertFailsWith<IllegalStateException> { services.setXiaxiaMix(XiaxiaMix()) }
+            val mix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
+            val token = services.captureXiaxiaMixWriteToken()
+            services.setXiaxiaMix(mix, token)
             assertEquals(mix, services.preferencesFlow.first().xiaxia)
-
-            fixture.repository.activateSession(2L)
-            fixture.repository.profileDataWiper.registerBeforeWipeHook("xiaxia_test_barrier") {
-                enteredWipe.complete(Unit)
-                releaseWipe.await()
-            }
-            val wipe = async { fixture.repository.profileDataWiper.wipeAllPersonalData() }
-            enteredWipe.await()
-
-            assertFailsWith<IllegalStateException> { services.setXiaxiaMix(XiaxiaMix()) }
-            releaseWipe.complete(Unit)
-            wipe.await()
-            assertEquals(XiaxiaMix(), services.preferencesFlow.first().xiaxia)
         } finally {
-            releaseWipe.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    @Test fun delayedOldResetAfterWipeCannotDeleteFreshMix() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = RepairTestFixture.create(context, "prof_mix_delayed_reset")
+        val oldMix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"))
+        val freshMix = XiaxiaMix(XiaxiaSkin.Y2K, MotionKit.SPRING, mapOf(MotionSlot.BUTTON to "14-button-burst"))
+        val oldToken = fixture.repository.campusServicesRepository.captureXiaxiaMixWriteToken()
+        val requestFrozen = CompletableDeferred<Unit>()
+        val releaseOldRequest = CompletableDeferred<Unit>()
+        try {
+            val services = fixture.repository.campusServicesRepository
+            services.setXiaxiaMix(oldMix, oldToken)
+            val oldReset = async {
+                requestFrozen.complete(Unit)
+                releaseOldRequest.await()
+                runCatching { services.setXiaxiaMix(XiaxiaMix(), oldToken) }
+            }
+            requestFrozen.await()
+            fixture.repository.profileDataWiper.wipeAllPersonalData()
+            services.setXiaxiaMix(freshMix)
+            releaseOldRequest.complete(Unit)
+            assertTrue(oldReset.await().isFailure)
+            assertEquals(freshMix, services.preferencesFlow.first().xiaxia)
+        } finally {
+            releaseOldRequest.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    @Test fun wipeStatesRejectFrozenWriteToken() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = RepairTestFixture.create(context, "prof_mix_wipe_states")
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val token = services.captureXiaxiaMixWriteToken()
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            fixture.repository.profileDataWiper.registerBeforeWipeHook("xiaxia_wiping_state") {
+                entered.complete(Unit)
+                release.await()
+            }
+            val wiping = async { runCatching { fixture.repository.profileDataWiper.wipeAllPersonalData() } }
+            entered.await()
+            assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
+            release.complete(Unit)
+            assertTrue(wiping.await().isSuccess)
+
+            val failedFixture = RepairTestFixture.create(context, "prof_mix_failed_state")
+            try {
+                val failedServices = failedFixture.repository.campusServicesRepository
+                val failedToken = failedServices.captureXiaxiaMixWriteToken()
+                failedFixture.repository.profileDataWiper.registerBeforeWipeHook("xiaxia_failed_state") {
+                    error("确定性失败注入")
+                }
+                assertTrue(runCatching { failedFixture.repository.profileDataWiper.wipeAllPersonalData() }.isFailure)
+                assertEquals(ProfileDataWipePhase.FAILED, failedFixture.repository.profileDataWiper.wipeState.value.phase)
+                assertSessionWriteRejected {
+                    failedServices.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), failedToken)
+                }
+            } finally {
+                failedFixture.close()
+            }
+
+            val cancelledFixture = RepairTestFixture.create(context, "prof_mix_cancelled_state")
+            val cancelRelease = CompletableDeferred<Unit>()
+            try {
+                val cancelledServices = cancelledFixture.repository.campusServicesRepository
+                val cancelledToken = cancelledServices.captureXiaxiaMixWriteToken()
+                val cancelEntered = CompletableDeferred<Unit>()
+                cancelledFixture.repository.profileDataWiper.registerBeforeWipeHook("xiaxia_cancelled_state") {
+                    cancelEntered.complete(Unit)
+                    cancelRelease.await()
+                }
+                val cancelled = launch {
+                    runCatching { cancelledFixture.repository.profileDataWiper.wipeAllPersonalData() }
+                }
+                cancelEntered.await()
+                cancelled.cancel()
+                cancelRelease.complete(Unit)
+                cancelled.join()
+                assertEquals(ProfileDataWipePhase.CANCELLED, cancelledFixture.repository.profileDataWiper.wipeState.value.phase)
+                assertSessionWriteRejected {
+                    cancelledServices.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), cancelledToken)
+                }
+            } finally {
+                cancelRelease.complete(Unit)
+                cancelledFixture.close()
+            }
+        } finally {
+            release.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    @Test fun sameGenerationRebuiltActiveSessionRejectsOldWriteHandle() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = RepairTestFixture.create(context, "prof_mix_rebuilt_session")
+        val services = fixture.repository.campusServicesRepository
+        val saved = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
+        val replacement = XiaxiaMix(XiaxiaSkin.Y2K, MotionKit.SPRING)
+        try {
+            val first = ActiveSession(
+                fixture.profile.id, 1L, fixture.repository, fixture.profile.school(), fixture.profile.label
+            )
+            fixture.repository.bindActiveSession(first)
+            services.setXiaxiaMix(saved)
+            val oldToken = services.captureXiaxiaMixWriteToken()
+
+            val rebuilt = ActiveSession(
+                fixture.profile.id, 1L, fixture.repository, fixture.profile.school(), fixture.profile.label
+            )
+            fixture.repository.bindActiveSession(rebuilt)
+
+            assertSessionWriteRejected { services.setXiaxiaMix(replacement, oldToken) }
+            assertEquals(saved, services.preferencesFlow.first().xiaxia)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test fun xiaxiaWriteRejectsInactiveSession() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = RepairTestFixture.create(context, "prof_mix_inactive")
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val token = services.captureXiaxiaMixWriteToken()
+            fixture.repository.deactivateSession()
+            assertSessionWriteRejected {
+                services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token)
+            }
+        } finally {
             fixture.close()
         }
     }

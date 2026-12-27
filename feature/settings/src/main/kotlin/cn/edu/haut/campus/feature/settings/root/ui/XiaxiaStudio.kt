@@ -41,8 +41,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun XiaxiaStudioEntry(
     saved: XiaxiaMix,
-    onApply: suspend (XiaxiaMix) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onApply: suspend (XiaxiaMix) -> Unit
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     XPeachWell(modifier = Modifier.fillMaxWidth()) {

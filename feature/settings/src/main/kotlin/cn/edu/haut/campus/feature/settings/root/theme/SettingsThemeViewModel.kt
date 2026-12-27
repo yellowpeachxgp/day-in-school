@@ -31,7 +31,8 @@ class SettingsThemeViewModel(
 
     override suspend fun setXiaxiaMix(mix: XiaxiaMix) {
         check(isSessionValidForEmission()) { "账号已切换，请在当前账号重新操作" }
-        repository.campusServicesRepository.setXiaxiaMix(mix)
+        val token = repository.campusServicesRepository.captureXiaxiaMixWriteToken()
+        repository.campusServicesRepository.setXiaxiaMix(mix, token)
     }
     override suspend fun setThemeMode(mode: String) = repository.campusServicesRepository.setThemeMode(mode)
     override suspend fun setUiDesignStyle(styleKey: String) = repository.campusServicesRepository.setUiDesignStyle(styleKey)

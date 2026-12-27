@@ -210,7 +210,7 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
-            XiaxiaStudioEntry(prefs.xiaxia, onApplyXiaxia, enabled = xiaxiaReady)
+            XiaxiaStudioEntry(prefs.xiaxia, enabled = xiaxiaReady, onApply = onApplyXiaxia)
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0. 界面风格选择
