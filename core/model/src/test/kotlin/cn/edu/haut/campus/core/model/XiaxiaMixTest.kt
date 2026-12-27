@@ -29,6 +29,27 @@ class XiaxiaMixTest {
         assertNull(custom.copy(overrides = mapOf(MotionSlot.CARD to XiaxiaMix.ORIGINAL)).effect(MotionSlot.CARD))
     }
 
+    @Test fun encodingKeepsOnlyOriginalAndKnownEffectsInTheirOwnSlot() {
+        val mix = XiaxiaMix(
+            skin = XiaxiaSkin.INK, kit = MotionKit.LIGHT, reduced = true, keepPalette = true,
+            overrides = mapOf(
+                MotionSlot.NAV to "37-nav-flip",
+                MotionSlot.CARD to XiaxiaMix.ORIGINAL,
+                MotionSlot.BUTTON to "37-nav-flip",
+                MotionSlot.INPUT to "未知",
+                MotionSlot.COUNT to "无效;NAV=original"
+            )
+        )
+        val encoded = mix.encode()
+        assertEquals("1;INK;LIGHT;1;1;CARD=original;NAV=37-nav-flip", encoded)
+        val restored = XiaxiaMix.decode(encoded)
+        assertEquals(mix.copy(overrides = mapOf(
+            MotionSlot.CARD to XiaxiaMix.ORIGINAL, MotionSlot.NAV to "37-nav-flip"
+        )), restored)
+        assertEquals(mix.copy(overrides = emptyMap()).effect(MotionSlot.BUTTON), restored.effect(MotionSlot.BUTTON))
+        assertNull(restored.effect(MotionSlot.CARD))
+    }
+
     @Test fun malformedOrMovedItemsNeverRunInAnotherSlot() {
         assertEquals(XiaxiaMix(), XiaxiaMix.decode(null))
         assertEquals(XiaxiaMix(), XiaxiaMix.decode("2;INK;LIGHT;1;1"))

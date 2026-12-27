@@ -437,14 +437,59 @@ class XiaxiaPreferencesTest {
         }
     }
 
+    // 从文件副本读取原始键，避免内存缓存或解码过滤掩盖实际写入。
+    private suspend fun RepairTestFixture.reopenRawMix(): String? {
+        val copy = File.createTempFile("cis_mix_", ".preferences_pb")
+        val job = SupervisorJob()
+        try {
+            copyPreferencesForRestart(copy)
+            val reopened = PreferenceDataStoreFactory.create(scope = CoroutineScope(job + Dispatchers.IO)) { copy }
+            return reopened.data.first()[CampusRepositoryPrefKeys.XIAXIA_MIX]
+        } finally {
+            job.cancelAndJoin()
+            copy.delete()
+        }
+    }
+
+    @Test fun mixedOverridesPersistOnlyValidSelections() = runBlocking {
+        val fixture = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_mix_filtered")
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val mix = XiaxiaMix(overrides = mapOf(
+                MotionSlot.CARD to "14-wire-impact",
+                MotionSlot.INPUT to "未知",
+                MotionSlot.NAV to "37-nav-flip",
+                MotionSlot.BUTTON to XiaxiaMix.ORIGINAL
+            ))
+            services.setXiaxiaMix(mix, fixture.freeze(fixture.initialSession))
+            assertEquals("1;BASE;ORIGINAL;0;0;BUTTON=original;NAV=37-nav-flip", fixture.reopenRawMix())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test fun invalidOverridesCannotPreventRemovalOfDefaultMix() = runBlocking {
+        val fixture = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_mix_filtered_reset")
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val original = XiaxiaMix(overrides = mapOf(MotionSlot.BUTTON to XiaxiaMix.ORIGINAL))
+            services.setXiaxiaMix(original, fixture.freeze(fixture.initialSession))
+            assertEquals("1;BASE;ORIGINAL;0;0;BUTTON=original", fixture.reopenRawMix())
+            val invalid = XiaxiaMix(overrides = mapOf(MotionSlot.BUTTON to "37-nav-flip", MotionSlot.NAV to "未知"))
+            services.setXiaxiaMix(invalid, fixture.freeze(fixture.initialSession))
+            assertNull(fixture.reopenRawMix())
+            assertEquals(XiaxiaMix(), services.preferencesFlow.first().xiaxia)
+        } finally {
+            fixture.close()
+        }
+    }
+
     @Test fun profileStorageReopensWithoutMixingLegacySettings() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val first = RepairTestFixture.create(context, "prof_mix_first")
         val second = RepairTestFixture.create(context, "prof_mix_other")
         val source = first.repository.campusServicesRepository
         val other = second.repository.campusServicesRepository
-        val copy = File.createTempFile("cis_mix_", ".preferences_pb")
-        val job = SupervisorJob()
         try {
             val mix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"), true)
             assertEquals(XiaxiaMix(), source.preferencesFlow.first().xiaxia)
@@ -454,10 +499,7 @@ class XiaxiaPreferencesTest {
             source.applyCuratedThemePreset("FRESH_BREEZE", "MINT_BREEZE")
             assertEquals(mix, source.preferencesFlow.first().xiaxia)
             assertEquals(XiaxiaMix(), other.preferencesFlow.first().xiaxia)
-            // 将已经写盘的偏好重新交给全新的文件存储实例读取，不沿用内存流。
-            first.copyPreferencesForRestart(copy)
-            val reopened = PreferenceDataStoreFactory.create(scope = CoroutineScope(job + Dispatchers.IO)) { copy }
-            assertEquals(mix, XiaxiaMix.decode(reopened.data.first()[CampusRepositoryPrefKeys.XIAXIA_MIX]))
+            assertEquals(mix, XiaxiaMix.decode(first.reopenRawMix()))
             other.setXiaxiaMix(mix, second.freeze(second.initialSession))
             first.repository.profileDataWiper.wipeAllPersonalData()
             assertEquals(XiaxiaMix(), source.preferencesFlow.first().xiaxia)
@@ -465,8 +507,6 @@ class XiaxiaPreferencesTest {
             other.setXiaxiaMix(XiaxiaMix(), second.freeze(second.initialSession))
             assertNull(second.dataStore.data.first()[CampusRepositoryPrefKeys.XIAXIA_MIX])
         } finally {
-            job.cancelAndJoin()
-            copy.delete()
             first.close()
             second.close()
         }
