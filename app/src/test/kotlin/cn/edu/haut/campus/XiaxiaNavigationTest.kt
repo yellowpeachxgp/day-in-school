@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
@@ -102,8 +103,10 @@ class XiaxiaNavigationTest {
         for (quiet in listOf(false,true)) for (fx in styles) {
             compose.runOnIdle { id = fx.id; selected = 0; reduced = quiet }
             compose.mainClock.advanceTimeBy(950)
-            compose.onNodeWithContentDescription(labels[2]).performClick()
-            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithContentDescription(labels[2]).performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle { assertEquals(fx.id, 2, selected) }
+            // 给宿主重组和语义树各留一帧，再取动画前段。此时选框仍未到达第三项。
+            compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithContentDescription(labels[0]).assertIsNotSelected()
             compose.onNodeWithContentDescription(labels[1]).assertIsNotSelected()
             compose.onNodeWithContentDescription(labels[2]).assertIsSelected()
