@@ -37,6 +37,19 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
+/** 将可视卡片相对视口中心的距离归一化，保证不同宽度下的变形以中心为零点。 */
+internal fun deckCardFocus(
+    itemOffset: Int,
+    itemSize: Int,
+    viewportStart: Int,
+    viewportEnd: Int
+): Float {
+    val viewportCenter = (viewportStart + viewportEnd) / 2f
+    val viewportHalf = ((viewportEnd - viewportStart) / 2f).coerceAtLeast(1f)
+    val itemCenter = itemOffset + itemSize / 2f
+    return ((itemCenter - viewportCenter) / viewportHalf).coerceIn(-1.25f, 1.25f)
+}
+
 /** 墨晶卡槽用于挑选要编辑的真实首页卡片。拖动只改变选择，不触发排序或显隐。 */
 @Composable
 fun XiaxiaDeck(
@@ -113,7 +126,12 @@ fun XiaxiaDeck(
                                 val layout = state.layoutInfo
                                 val current = layout.visibleItemsInfo.firstOrNull { it.key == id }
                                 if (current != null) {
-                                    val x = (current.offset + current.size*.5f)/layout.viewportEndOffset.coerceAtLeast(1)-.5f
+                                    val x = deckCardFocus(
+                                        itemOffset = current.offset,
+                                        itemSize = current.size,
+                                        viewportStart = layout.viewportStartOffset,
+                                        viewportEnd = layout.viewportEndOffset
+                                    )
                                     when (fx.number) {
                                         1 -> { rotationZ = x*14; translationY += abs(x)*22.dp.toPx() }
                                         2 -> rotationY = -35*x

@@ -319,6 +319,17 @@ class XiaxiaRenderingTest {
         compose.runOnIdle { assertEquals(listOf("天气", "待办"), actions) }
     }
 
+    @Test fun inkDeckCardMotionUsesTheViewportCenterAsItsZeroPoint() {
+        assertEquals(0f, deckCardFocus(88, 128, 0, 304), .001f)
+        assertTrue(deckCardFocus(4, 128, 0, 304) < 0f)
+        assertTrue(deckCardFocus(260, 128, 0, 304) > 0f)
+        assertEquals(
+            deckCardFocus(88, 128, 0, 304),
+            deckCardFocus(112, 128, 24, 328),
+            .001f
+        )
+    }
+
     @Test fun storyboardsDrawDistinctTimelinesAndRingRespondsToCamera() {
         val bitmap = Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap.asImageBitmap())
