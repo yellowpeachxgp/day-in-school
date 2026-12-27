@@ -29,19 +29,20 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+internal const val XiaxiaSavedFeedback = "已保存当前档案的界面与动效搭配"
+
 /** 打开新草稿时先撤下上次的搭配回执。冻结或写入失败都不能沿用旧成功提示。 */
 internal suspend fun freezeXiaxiaWithFeedback(
     currentFeedback: () -> String?,
     onFeedback: (String?) -> Unit,
     freeze: suspend () -> XiaxiaStudioEdit
 ): XiaxiaStudioEdit {
-    val saved = "已保存当前档案的界面与动效搭配"
-    if (currentFeedback() == saved) onFeedback(null)
+    if (currentFeedback() == XiaxiaSavedFeedback) onFeedback(null)
     val edit = freeze()
     return XiaxiaStudioEdit(edit.saved) { mix ->
         edit.apply(mix)
         currentCoroutineContext().ensureActive()
-        onFeedback(saved)
+        onFeedback(XiaxiaSavedFeedback)
     }
 }
 
