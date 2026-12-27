@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings.hub.ui
 
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaRefreshColumn
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaRefreshResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -141,15 +142,19 @@ internal fun CampusCommunityScreenContent(
     var editingClubItem by remember(catalog.clubs) { mutableStateOf<CampusClubItem?>(null) }
     var isRefreshingCloud by remember { mutableStateOf(false) }
 
+    var refreshResult by remember { mutableStateOf<XiaxiaRefreshResult?>(null) }
+
     suspend fun refreshDirectory(manual: Boolean) {
         if (isRefreshingCloud) return
         isRefreshingCloud = true
         try {
             val updated = actions.refreshCampusCommunityContent().getOrThrow()
+            if (manual) refreshResult = XiaxiaRefreshResult(true)
             if (manual) feedbackText = "已更新目录，社团 " + updated.clubs.size + " 个、竞赛 " + updated.competitions.size + " 项。"
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (manual) refreshResult = XiaxiaRefreshResult(false)
             val reason = when (error) {
                 is java.net.SocketTimeoutException -> "目录刷新超时"
                 is java.io.IOException -> "当前无法连接目录服务"
@@ -202,6 +207,7 @@ internal fun CampusCommunityScreenContent(
 
         XiaxiaRefreshColumn(
             refreshing = isRefreshingCloud,
+            result = refreshResult,
             onRefresh = triggerRefresh,
             modifier = Modifier
                 .fillMaxSize()

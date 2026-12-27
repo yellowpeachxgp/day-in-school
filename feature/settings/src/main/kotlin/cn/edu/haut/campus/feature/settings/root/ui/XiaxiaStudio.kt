@@ -379,16 +379,18 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
 private fun RefreshSample(effect: XiaxiaEffect?) {
     var refreshes by remember(effect) { mutableIntStateOf(0) }
     var busy by remember(effect) { mutableStateOf(false) }
+    var result by remember(effect) { mutableStateOf<XiaxiaRefreshResult?>(null) }
     val refresh = { if (!busy) { refreshes++; busy = true } }
     LaunchedEffect(busy) {
         if (busy) {
-            kotlinx.coroutines.delay(700)
+            kotlinx.coroutines.delay(1050)
+            result = XiaxiaRefreshResult(true)
             busy = false
         }
     }
     Box(Modifier.fillMaxWidth().height(SizeTokens.RefreshPreviewHeight).testTag("xiaxia_pull")) {
         XiaxiaRefreshColumn(busy, refresh, Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            Arrangement.Center) {
+            Arrangement.Center, result) {
             Text(if (effect == null) "点按试用刷新" else "下拉后松手试用刷新",
                 style = MaterialTheme.typography.bodyMedium)
             TextButton(refresh, enabled = !busy, modifier = Modifier.testTag("xiaxia_refresh")) {
