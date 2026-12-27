@@ -104,7 +104,7 @@ internal fun XiaxiaStudioEntry(
     val edit = editor ?: return
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    val close = { if (!saving) editor = null }
+    val close = { if (!saving && editor === edit) editor = null }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         XiaxiaStudio(edit.saved, saving, error, close) { draft ->
             if (!saving && editor === edit) {
