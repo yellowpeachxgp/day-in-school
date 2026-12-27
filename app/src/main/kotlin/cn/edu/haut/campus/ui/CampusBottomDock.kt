@@ -200,7 +200,7 @@ fun XPeachBottomDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(SpacingTokens.Xs)
-                    .navigationGesture(tabs.size, { isPressing = it }, { dragFraction = it }) { index ->
+                    .navigationGesture(tabs.size, selectedIndex, { isPressing = it }, { dragFraction = it }) { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnSelectTab(tabs[index])
                     }

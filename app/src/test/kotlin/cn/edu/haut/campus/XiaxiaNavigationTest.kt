@@ -94,13 +94,16 @@ class XiaxiaNavigationTest {
             root.performTouchInput { down(to); down(1,from); up(1); up(0) }
             root.performTouchInput { down(to); moveTo(to.copy(y = to.y + 50.dp.toPx())); up() }
             compose.runOnIdle { assertTrue("$id $direction 取消操作 $choices", choices.isEmpty()) }
+            root.performTouchInput { swipe(from,from + (to-from)*.32f,200) }
+            compose.runOnIdle { assertTrue("$id $direction 短拖重选 $choices",choices.isEmpty()) }
             root.performTouchInput { swipe(from,to,240) }
             tab(1).assertIsSelected()
             compose.runOnIdle { assertEquals("$id $direction",listOf(1),choices) }
             root.performTouchInput { click(from) }
             tab(0).assertIsSelected()
             tab(2).performClick().assertIsSelected()
-            compose.runOnIdle { assertEquals("$id $direction",listOf(1,0,2),choices) }
+            tab(2).performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals("$id $direction",listOf(1,0,2,2),choices) }
         }
     }
 
@@ -139,10 +142,11 @@ class XiaxiaNavigationTest {
                 }
             }
         }
-        val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         for (fx in listOf("33-slider-range","18-mono-slider","33-slider-snap","34-knob-gear")) {
             compose.runOnIdle { style = fx; writes.clear() }
-            sliders.assertCountEquals(2)
+            compose.waitForIdle()
+            val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            assertEquals("$fx 引导页滑杆数量",2,sliders.fetchSemanticsNodes().size)
             sliders[0].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(.61f) }
             sliders[0].assertRangeInfoEquals(ProgressBarRangeInfo(.61f,ThemeVisualDefaults.WALLPAPER_CARD_ALPHA_RANGE))
             sliders[1].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(12.5f) }

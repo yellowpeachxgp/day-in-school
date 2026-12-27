@@ -703,7 +703,7 @@ fun <T> XPeachSegmentedTabs(
                 }
             )
             .padding(SpacingTokens.Compact)
-            .navigationGesture(options.size, { isPressing = it }, { dragFraction = it }) { index ->
+            .navigationGesture(options.size, selectedIdx, { isPressing = it }, { dragFraction = it }) { index ->
                 latestOptions.getOrNull(index)?.let(latestOnSelect)
             }
     ) {

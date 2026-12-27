@@ -17,11 +17,13 @@ import kotlin.math.roundToInt
 @Composable
 fun Modifier.navigationGesture(
     count: Int,
+    selectedIndex: Int,
     onPress: (Boolean) -> Unit,
     onPosition: (Float?) -> Unit,
     onSelect: (Int) -> Unit
 ): Modifier {
     if (count <= 0) return this
+    val selected by rememberUpdatedState(selectedIndex)
     val press by rememberUpdatedState(onPress)
     val position by rememberUpdatedState(onPosition)
     val select by rememberUpdatedState(onSelect)
@@ -33,7 +35,7 @@ fun Modifier.navigationGesture(
             fun slot(x: Float) = (if (rtl) width-x else x) * count / width
             val initial = slot(down.position.x).toInt().coerceIn(0, count-1)
             var hovered = initial
-            var sent: Int? = null
+            var sent = selected
             var dragging = false
             press(true)
             try {
@@ -50,7 +52,7 @@ fun Modifier.navigationGesture(
                             point.consume()
                             val final = if (dragging) (slot(point.position.x) - .5f).roundToInt()
                                 .coerceIn(0, count-1) else initial
-                            if (final != sent) select(final)
+                            if (!dragging || final != sent) select(final)
                         }
                         break
                     }
@@ -61,8 +63,10 @@ fun Modifier.navigationGesture(
                         val next = fraction.roundToInt()
                         if (next != hovered) {
                             hovered = next
-                            sent = next
-                            select(next)
+                            if (next != sent) {
+                                sent = next
+                                select(next)
+                            }
                         }
                     }
                 }
