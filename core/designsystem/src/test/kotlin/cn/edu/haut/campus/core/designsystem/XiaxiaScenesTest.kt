@@ -161,4 +161,91 @@ class XiaxiaScenesTest {
                 androidx.compose.ui.semantics.ProgressBarRangeInfo(p,0f..1f))
         }
     }
+
+    @Test fun buttonsAnimateAtThePressWithoutMovingTargetsOrAddingActions() {
+        val effects = XiaxiaCatalog.all.filter { it.issue == 29 }
+        val frames = effects.map { fx ->
+            val series = times.map { t ->
+                signature(156,48) {
+                    drawButtonScene(fx,t,androidx.compose.ui.geometry.Offset(38f,21f),3,DefaultLightColorScheme)
+                }
+            }
+            assertEquals(fx.id,3,series.distinct().size)
+            series
+        }
+        assertEquals(10,frames.distinct().size)
+        var id by mutableStateOf(effects.first().id)
+        var enabled by mutableStateOf(true)
+        var quiet by mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = quiet) {
+                XiaxiaSampleTheme(XiaxiaMix(overrides = mapOf(MotionSlot.BUTTON to id))) {
+                    Column(Modifier.padding(12.dp)) {
+                        cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton(
+                            "试用", { clicks++ }, Modifier.fillMaxWidth().testTag("action"), enabled)
+                    }
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("action")
+        val initial = button.fetchSemanticsNode().boundsInRoot
+        for (fx in effects) for (reduced in listOf(false,true)) {
+            compose.runOnIdle { id = fx.id; quiet = reduced; enabled = true; clicks = 0 }
+            button.performTouchInput { down(percentOffset(.1f,.5f)) }
+            compose.mainClock.advanceTimeBy(600)
+            assertEquals(fx.id,initial,button.fetchSemanticsNode().boundsInRoot)
+            button.performTouchInput { cancel() }
+            compose.runOnIdle { assertEquals(fx.id,0,clicks) }
+            button.performTouchInput {
+                down(percentOffset(.9f,.5f))
+                advanceEventTime(160)
+                up()
+                click(center)
+            }
+            button.performClick()
+            compose.runOnIdle { assertEquals(fx.id,3,clicks); enabled = false }
+            button.assertIsNotEnabled().performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(fx.id,3,clicks) }
+        }
+    }
+
+    @Test fun lightMotionSheet() = sheet(false)
+    @Test fun darkMotionSheet() = sheet(true)
+
+    private fun sheet(dark: Boolean) {
+        fun issue(number: Int) = XiaxiaCatalog.all.filter { it.issue == number }
+        val pulls = issue(36)
+        val switches = issue(26)
+        val tracks = issue(27)
+        val buttons = issue(29)
+        compose.setContent {
+            CampusPreviewHarness(darkTheme = dark,reduceMotion = true) {
+                val colors = MaterialTheme.colorScheme
+                Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Text(if (dark) "刷新中 · 开启 · 进度 · 松手" else "下拉 · 关闭 · 进度 · 按下",
+                        style = MaterialTheme.typography.titleLarge)
+                    repeat(10) { i ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Canvas(Modifier.size(68.dp)) {
+                                drawPullScene(pulls[i],if (dark) 1f else .8f,dark,.39f,colors)
+                            }
+                            Canvas(Modifier.width(52.dp).height(32.dp)) {
+                                drawSwitchScene(switches[i],if (dark) 1f else 0f,colors)
+                            }
+                            Canvas(Modifier.weight(1f).height(12.dp)) {
+                                drawProgressScene(tracks[i],if (dark) .81f else .54f,.53f,colors)
+                            }
+                            Canvas(Modifier.width(76.dp).height(48.dp)) {
+                                drawRoundRect(colors.primaryContainer,cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height*.3f))
+                                drawButtonScene(buttons[i],if (dark) .63f else .26f,center,3,colors)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage()
+    }
 }

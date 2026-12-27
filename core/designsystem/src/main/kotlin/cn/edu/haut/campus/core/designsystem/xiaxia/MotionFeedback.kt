@@ -32,11 +32,15 @@ fun activeEffect(slot: MotionSlot): XiaxiaEffect? =
 fun Modifier.xiaxiaPress(source: InteractionSource, slot: MotionSlot = MotionSlot.BUTTON): Modifier {
     val effect = activeEffect(slot) ?: return this
     val phase = remember(effect, source) { Animatable(1f) }
+    var streak by remember(effect, source) { mutableIntStateOf(0) }
     var anchor by remember(source) { mutableStateOf(Offset.Unspecified) }
     LaunchedEffect(source, effect) {
         source.interactions.filterIsInstance<PressInteraction>().collectLatest { event ->
             when (event) {
                 is PressInteraction.Press -> {
+                    if (effect.id == "29-button-balloon") {
+                        streak = if (phase.value < 1f) (streak + 1).coerceAtMost(4) else 1
+                    }
                     anchor = event.pressPosition
                     phase.snapTo(0f)
                     phase.animateTo(.28f, tween(105))
@@ -45,6 +49,12 @@ fun Modifier.xiaxiaPress(source: InteractionSource, slot: MotionSlot = MotionSlo
                 is PressInteraction.Cancel -> phase.snapTo(1f)
                 else -> Unit
             }
+        }
+    }
+    if (effect.issue == 29) {
+        val colors = MaterialTheme.colorScheme
+        return drawWithContent {
+            drawButtonResponse(effect, phase.value, if (anchor.isSpecified) anchor else center, streak, colors)
         }
     }
     return feedback(effect, { phase.value }, { anchor })
@@ -87,7 +97,7 @@ internal fun Modifier.feedback(
         val delta = anchor().let { if (it.isSpecified) it.x / size.width.coerceAtLeast(1f) - .5f else .35f }
         when (fx.path) {
             PRESS -> { scaleX = 1f-.05f*p; scaleY = 1f-.11f*p }
-            TRACK -> { translationX = (if (fx.id == "29-button-dodge") -18 else 12).dp.toPx()*delta*p; rotationZ = 3*wobble }
+            TRACK -> { translationX = 12.dp.toPx()*delta*p; rotationZ = 3*wobble }
             ZOOM -> { scaleX = 1f+.056f*p; scaleY = scaleX }
             PULL -> { translationX = 18.dp.toPx()*delta*p; scaleX = 1f+.07f*p }
             GATHER -> { scaleX = 1f-.09f*p; scaleY = scaleX; rotationZ = -4*wobble }
