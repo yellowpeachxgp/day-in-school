@@ -134,12 +134,29 @@ internal fun XiaxiaSkin.typography() = if (this == BASE) CampusTypography else C
     )
 }
 
+/** 先确定配色来源，再叠加宿主的玻璃参数。只调透明度时无需重算整套夏夏配色。 */
+@Composable
+internal fun XiaxiaMix.rememberColorScheme(
+    base: ColorScheme,
+    dark: Boolean,
+    hasActiveBackdrop: Boolean,
+    cardTemplateAlpha: Float
+): ColorScheme {
+    val colors = remember(base, dark, skin, keepPalette) { scheme(base, dark) }
+    return remember(colors, hasActiveBackdrop, cardTemplateAlpha) {
+        applyGlassBackdropToScheme(colors, hasActiveBackdrop, cardTemplateAlpha)
+    }
+}
+
 /** 只预览局部材质，不改变窗口、导航栏、壁纸缓存或档案。 */
 @Composable
 fun XiaxiaSampleTheme(mix: XiaxiaMix, content: @Composable () -> Unit) {
-    val dark = LocalIsDarkTheme.current
-    val base = LocalBaseScheme.current ?: MaterialTheme.colorScheme
-    val scheme = remember(mix.skin, mix.keepPalette, dark, base) { mix.scheme(base, dark) }
+    val scheme = mix.rememberColorScheme(
+        base = LocalBaseScheme.current ?: MaterialTheme.colorScheme,
+        dark = LocalIsDarkTheme.current,
+        hasActiveBackdrop = LocalHasActiveBackdrop.current,
+        cardTemplateAlpha = LocalGlassCardAlpha.current
+    )
     CompositionLocalProvider(
         LocalXiaxia provides mix,
         LocalReducedMotion provides ((LocalSystemMotionOff.current ?: LocalReducedMotion.current) || mix.reduced)

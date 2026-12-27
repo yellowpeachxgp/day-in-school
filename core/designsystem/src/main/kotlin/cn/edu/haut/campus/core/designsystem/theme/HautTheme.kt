@@ -158,10 +158,9 @@ fun HautCampusTheme(
             uiDesignStyle = effectiveDesignStyle
         )
     }
-    val colorScheme = applyGlassBackdropToScheme(
-        scheme = remember(rawScheme, effectiveDark, xiaxia.skin, xiaxia.keepPalette) {
-            xiaxia.scheme(rawScheme, effectiveDark)
-        },
+    val colorScheme = xiaxia.rememberColorScheme(
+        base = rawScheme,
+        dark = effectiveDark,
         hasActiveBackdrop = hasActiveBackdrop,
         cardTemplateAlpha = safeCardAlpha
     )
