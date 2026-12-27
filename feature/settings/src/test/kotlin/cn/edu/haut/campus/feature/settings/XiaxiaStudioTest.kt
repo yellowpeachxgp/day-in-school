@@ -271,9 +271,9 @@ class XiaxiaStudioTest {
         val release = CompletableDeferred<Unit>()
         val factory = viewModelFactory {
             initializer {
-                SettingsThemeViewModel(active, sessions, services.preferencesFlow) { expected, replacement, current ->
+                SettingsThemeViewModel(active, sessions, services.preferencesFlow) { wipe, expected, replacement, current ->
                     if (queued && entered.complete(Unit)) release.await()
-                    services.commitHomeCardLayout(expected, replacement, current)
+                    services.commitHomeCardLayout(wipe, expected, replacement, current)
                 }
             }
         }
@@ -350,9 +350,9 @@ class XiaxiaStudioTest {
             // 保持同一帧的摘要，第二次点击真实进入事务并因原值不符被拒绝。
             val factory = viewModelFactory {
                 initializer {
-                    SettingsThemeViewModel(active, sessions, flowOf(source)) { expected, replacement, current ->
+                    SettingsThemeViewModel(active, sessions, flowOf(source)) { wipe, expected, replacement, current ->
                         jobs += currentCoroutineContext().job
-                        val saved = conflict && services.commitHomeCardLayout(expected, replacement, current)
+                        val saved = conflict && services.commitHomeCardLayout(wipe, expected, replacement, current)
                         if (jobs.size == 1 && result != LayoutResult.CONFLICT) {
                             entered.complete(Unit)
                             // 模拟已经进入底层的写入，即使宿主离开，仍可能晚到异常或拒绝。
@@ -542,8 +542,9 @@ class XiaxiaStudioTest {
             // 另一入口已提交后，旧布局即使仍在排队也不能保存或重置。
             runStorage {
                 val stale = HomeCardLayout(order, hidden, wide)
-                assertFalse(services.commitHomeCardLayout(stale, stale) { true })
-                assertFalse(services.commitHomeCardLayout(stale, null) { true })
+                val wipe = checkNotNull(model.uiState.value.layoutWipeState)
+                assertFalse(services.commitHomeCardLayout(wipe, stale, stale) { true })
+                assertFalse(services.commitHomeCardLayout(wipe, stale, null) { true })
             }
             assertStored(moved)
             compose.onNodeWithText("恢复默认").performScrollTo().performClick()

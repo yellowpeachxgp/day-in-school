@@ -184,6 +184,7 @@ fun SettingsThemeRouteSection(
         }
         ThemePaletteAndCardLayoutSection(
                 prefs = state.prefs,
+                layoutWipeGeneration = state.layoutWipeState?.generation,
                 preferencesLoaded = state.preferencesLoaded,
                 retryPreferences = if (state.preferencesReadFailed) viewModel::retryPreferences else null,
                 openXiaxiaEdit = {

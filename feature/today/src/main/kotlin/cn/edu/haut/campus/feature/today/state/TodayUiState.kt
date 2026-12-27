@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.today.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
@@ -90,6 +91,7 @@ data class TodayUiState(
     val preferencesLoaded: Boolean = false,
     val preferencesReadFailed: Boolean = false,
     val preferencesReadEpoch: Long = 0L,
+    val layoutWipeState: ProfileDataWipeState? = null,
     val activeFocusSession: FocusSessionDomain? = null,
     val completedFocusSessions: List<FocusSessionDomain> = emptyList(),
     val onlineRooms: List<UtilityOnlineRoomDomain> = emptyList(),

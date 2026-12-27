@@ -8,6 +8,8 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.HomeCardLayout
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
+import cn.edu.haut.campus.core.database.withHomeCardWipeState
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
@@ -27,7 +29,7 @@ class SettingsThemeViewModel internal constructor(
     private val session: ActiveSession,
     private val sessions: AccountSessionCoordinator,
     private val preferencesFlow: Flow<AppPreferencesState>,
-    private val writeLayout: suspend (HomeCardLayout, HomeCardLayout?, () -> Boolean) -> Boolean =
+    private val writeLayout: suspend (ProfileDataWipeState, HomeCardLayout, HomeCardLayout?, () -> Boolean) -> Boolean =
         session.repository.campusServicesRepository::commitHomeCardLayout
 ) : ProfileSessionScopedViewModel(session.repository, sessions.states), SettingsThemeUiAction {
     constructor(session: ActiveSession, sessions: AccountSessionCoordinator) :
@@ -42,16 +44,19 @@ class SettingsThemeViewModel internal constructor(
     }
 
     private fun observePreferences() {
-        val source = preferencesFlow.catch { failure ->
+        val source = preferencesFlow.withHomeCardWipeState(repository.profileDataWiper).catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             if (isSessionValidForEmission()) {
                 mutableUiState.update {
-                    it.copy(preferencesLoaded = false, preferencesReadFailed = true, readEpoch = it.readEpoch + 1)
+                    it.copy(preferencesLoaded = false, layoutWipeState = null, preferencesReadFailed = true, readEpoch = it.readEpoch + 1)
                 }
             }
         }
-        launchSessionCollect(source) { prefs ->
-            mutableUiState.update { it.copy(prefs = prefs, preferencesLoaded = true, preferencesReadFailed = false) }
+        launchSessionCollect(source) { frame ->
+            mutableUiState.update {
+                if (frame == null) it.copy(preferencesLoaded = false, layoutWipeState = null)
+                else it.copy(prefs = frame.first, preferencesLoaded = true, preferencesReadFailed = false, layoutWipeState = frame.second)
+            }
         }
     }
 
@@ -97,15 +102,18 @@ class SettingsThemeViewModel internal constructor(
     private fun matchesLayoutSource(source: SettingsThemeUiState, expected: HomeCardLayout?): Boolean {
         val latest = uiState.value
         return source.preferencesLoaded && latest.preferencesLoaded && source.readEpoch == latest.readEpoch &&
+            source.layoutWipeState === latest.layoutWipeState &&
+            source.layoutWipeState === repository.profileDataWiper.wipeState.value &&
             (expected == null || HomeCardLayout(latest.prefs) == expected) &&
             isSessionValidForEmission() && sessions.currentSnapshot() === session
     }
 
     override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean {
+        val wipe = source.layoutWipeState ?: return false
         val expected = HomeCardLayout(source.prefs)
         fun current() = matchesLayoutSource(source, expected)
         if (!current()) return false
-        val committed = writeLayout(expected, replacement, ::current)
+        val committed = writeLayout(wipe, expected, replacement, ::current)
         return committed && acceptsLayoutFeedback(source)
     }
 

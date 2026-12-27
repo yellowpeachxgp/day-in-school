@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,7 @@ internal fun ThemePaletteAndCardLayoutSection(
     onResetCardLayout: () -> Unit,
     openXiaxiaEdit: suspend () -> XiaxiaStudioEdit = { XiaxiaStudioEdit(prefs.xiaxia) {} },
     preferencesLoaded: Boolean = true,
+    layoutWipeGeneration: Long? = null,
     retryPreferences: (() -> Unit)? = null,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
@@ -1007,7 +1009,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                 }
                 return@XPeachCard
             }
-            var expandCardManager by remember { mutableStateOf(false) }
+            var expandCardManager by remember(layoutWipeGeneration) { mutableStateOf(false) }
             val totalCards = HomeCardModule.defaultOrderIds.size
             val visibleCount = (totalCards - prefs.hiddenHomeCards.size).coerceAtLeast(0)
             FlowRow(
@@ -1044,7 +1046,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                 )
             }
 
-            ReducedAnimatedVisibility(visible = expandCardManager) {
+            val cardManager: @Composable () -> Unit = {
                 val currentOrder = remember(prefs.homeCardOrder) {
                     HomeCardModule.normalizeOrderIds(prefs.homeCardOrder)
                 }
@@ -1194,6 +1196,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                         Text(stringResource(R.string.settings_sec_action_reset_default))
                     }
                 }
+            }
+            // 即使两帧之间已经清除完毕，也要丢弃旧编辑区及其退出动画中的点击。
+            key(layoutWipeGeneration) {
+                ReducedAnimatedVisibility(visible = expandCardManager) { cardManager() }
             }
         }
     }

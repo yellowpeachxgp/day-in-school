@@ -467,14 +467,37 @@ internal class AppPreferencesStore(
         hidden: Set<String>,
         fullWidth: Set<String>
     ) {
-        commitHomeCardLayout(null, HomeCardLayout(order, hidden, fullWidth)) { true }
+        editHomeCardLayout(null, HomeCardLayout(order, hidden, fullWidth)) { true }
     }
 
     suspend fun resetHomeCardLayout() {
-        commitHomeCardLayout(null, null) { true }
+        editHomeCardLayout(null, null) { true }
     }
 
     suspend fun commitHomeCardLayout(
+        wipe: ProfileDataWipeState,
+        expected: HomeCardLayout,
+        replacement: HomeCardLayout?,
+        isCurrent: () -> Boolean
+    ): Boolean {
+        val wiper = runtimePort.wiper
+        if (!wipe.allowsAccess || wiper.wipeState.value !== wipe || !isCurrent()) return false
+        val caller = currentCoroutineContext()
+        val saved = wiper.withProfileDataAccess(wipe.generation, requireConfiguration = false) {
+            // 只在屏障内等待本地事务，不能因调用者取消而提前释放屏障。排队期间取消仍须拒绝。
+            caller.ensureActive()
+            withContext(NonCancellable) {
+                editHomeCardLayout(expected, replacement) {
+                    caller.ensureActive()
+                    isCurrent()
+                }
+            }
+        }
+        caller.ensureActive()
+        return saved == true
+    }
+
+    private suspend fun editHomeCardLayout(
         expected: HomeCardLayout?,
         replacement: HomeCardLayout?,
         isCurrent: () -> Boolean
@@ -483,6 +506,7 @@ internal class AppPreferencesStore(
         preferences.edit { prefs ->
             // 读取与写入必须在同一笔事务内，防止从另一页更新后被旧点击覆盖。
             if (!isCurrent() || (expected != null && prefs.homeCardLayout() != expected)) return@edit
+            if (prefs[wipePhaseKey]?.let { it != ProfileDataWipePhase.SUCCEEDED.name } == true) return@edit
             if (replacement == null) {
                 prefs.remove(CampusRepositoryPrefKeys.HOME_CARD_ORDER)
                 prefs.remove(CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS)

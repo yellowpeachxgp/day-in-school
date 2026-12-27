@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.withHomeCardWipeState
 import cn.edu.haut.campus.core.database.ParcelSyncStatus
 import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.refreshParcels
@@ -111,20 +112,25 @@ class TodayViewModel internal constructor(
     }
 
     private fun observePreferences() {
-        val flow = repository.campusServicesRepository.preferencesFlow.catch { failure ->
+        val source = repository.campusServicesRepository.preferencesFlow.withHomeCardWipeState(repository.profileDataWiper)
+        val flow = source.catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             if (isCurrentSession()) {
                 _uiState.update {
                     it.copy(
                         preferencesLoaded = false,
+                        layoutWipeState = null,
                         preferencesReadFailed = true,
                         preferencesReadEpoch = it.preferencesReadEpoch + 1
                     )
                 }
             }
         }
-        collect(flow) { prefs ->
-            _uiState.update { it.copy(prefs = prefs, preferencesLoaded = true, preferencesReadFailed = false) }
+        collect(flow) { frame ->
+            _uiState.update {
+                if (frame == null) it.copy(preferencesLoaded = false, layoutWipeState = null)
+                else it.copy(prefs = frame.first, preferencesLoaded = true, preferencesReadFailed = false, layoutWipeState = frame.second)
+            }
         }
     }
 
@@ -187,7 +193,9 @@ class TodayViewModel internal constructor(
             TodayUiAction.DismissCardLayoutFeedback -> _uiState.update { it.copy(cardLayoutFeedback = null) }
             is TodayUiAction.CommitHomeCardLayout -> {
                 val attempt = layoutAttempt.incrementAndGet()
-                fun current() = isCurrentSession() && action.edit.matches(uiState.value)
+                val wipe = action.edit.wipe
+                fun current() = isCurrentSession() && wipe === repository.profileDataWiper.wipeState.value &&
+                    action.edit.matches(uiState.value)
                 fun finish(message: String?) {
                     _uiState.update {
                         if (attempt == layoutAttempt.get() && isCurrentSession()) it.copy(cardLayoutFeedback = message)
@@ -195,11 +203,11 @@ class TodayViewModel internal constructor(
                     }
                 }
                 val conflict = "卡片布局未保存，原布局已失效，请重新打开编辑"
-                if (!current()) return finish(conflict)
+                if (wipe == null || !current()) return finish(conflict)
                 launchOperation {
                     val committed = try {
                         repository.campusServicesRepository.commitHomeCardLayout(
-                            action.edit.expected, action.replacement, ::current
+                            wipe, action.edit.expected, action.replacement, ::current
                         )
                     } catch (_: java.io.IOException) {
                         return@launchOperation finish("卡片布局未保存，请重新打开编辑后重试")

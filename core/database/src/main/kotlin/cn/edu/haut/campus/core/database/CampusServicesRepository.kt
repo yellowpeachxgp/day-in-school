@@ -10,13 +10,24 @@ import cn.edu.haut.campus.core.model.FocusSessionDomain
 import cn.edu.haut.campus.core.model.UtilityMeterDomain
 import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
 import cn.edu.haut.campus.core.model.UtilityReadingDomain
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 只冻结编辑所依赖的三个布局字段，其他偏好变化不应导致编辑冲突。 */
 data class HomeCardLayout(val order: List<String>, val hidden: Set<String>, val fullWidth: Set<String>) {
     constructor(prefs: AppPreferencesState) : this(prefs.homeCardOrder, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
+}
+
+/** 先绑定擦除状态，再订阅偏好。清除后重新读取，避免给旧帧补上新的代次。 */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun Flow<AppPreferencesState>.withHomeCardWipeState(
+    wiper: ProfileDataWiper
+): Flow<Pair<AppPreferencesState, ProfileDataWipeState>?> = wiper.wipeState.transformLatest { wipe ->
+    if (!wipe.allowsAccess) emit(null)
+    else this@withHomeCardWipeState.collect { emit(it to wipe) }
 }
 
 /**
@@ -191,10 +202,11 @@ class CampusServicesRepository internal constructor(
 
     /** replacement 为空表示恢复默认。排队结束后仍须确认来源页面和存储基线有效。 */
     suspend fun commitHomeCardLayout(
+        wipe: ProfileDataWipeState,
         expected: HomeCardLayout,
         replacement: HomeCardLayout?,
         isCurrent: () -> Boolean
-    ): Boolean = appPreferencesStore.commitHomeCardLayout(expected, replacement, isCurrent)
+    ): Boolean = appPreferencesStore.commitHomeCardLayout(wipe, expected, replacement, isCurrent)
 
     suspend fun getActiveThemeAccentArgb(): Int = appPreferencesStore.getActiveThemeAccentArgb()
 

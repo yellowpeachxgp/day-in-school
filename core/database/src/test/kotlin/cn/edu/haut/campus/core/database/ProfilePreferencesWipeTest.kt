@@ -61,12 +61,13 @@ class ProfilePreferencesWipeTest {
     fun layoutWipeRejectsIncompletePersistedPhaseEvenWithIdleMemory() = runBlocking {
         fixture.awaitInitialCleanup()
         val layout = HomeCardLayout(services.preferencesFlow.first())
+        val wipe = wiper.wipeState.value
         val phase = stringPreferencesKey("profile_data_wipe_phase_v1")
         for (blocked in listOf(ProfileDataWipePhase.WIPING, ProfileDataWipePhase.FAILED, ProfileDataWipePhase.CANCELLED)) {
             fixture.dataStore.edit { it[phase] = blocked.name }
             assertTrue(wiper.wipeState.value.allowsAccess)
-            assertFalse("未完成清除时不能恢复默认", services.commitHomeCardLayout(layout, null) { true })
-            assertFalse(services.commitHomeCardLayout(layout, layout.copy(order = layout.order.reversed())) { true })
+            assertFalse("未完成清除时不能恢复默认", services.commitHomeCardLayout(wipe, layout, null) { true })
+            assertFalse(services.commitHomeCardLayout(wipe, layout, layout.copy(order = layout.order.reversed())) { true })
             assertEquals(layout, HomeCardLayout(services.preferencesFlow.first()))
         }
     }
