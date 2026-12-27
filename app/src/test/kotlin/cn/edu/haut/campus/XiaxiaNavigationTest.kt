@@ -4,6 +4,13 @@ import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.model.ThemeVisualDefaults
+import cn.edu.haut.campus.ui.onboarding.OnboardingVisualThemeStudioStep
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -110,6 +117,39 @@ class XiaxiaNavigationTest {
             compose.onNodeWithContentDescription(labels[0]).assertIsNotSelected()
             compose.onNodeWithContentDescription(labels[1]).assertIsNotSelected()
             compose.onNodeWithContentDescription(labels[2]).assertIsSelected()
+        }
+    }
+
+    @Test fun onboardingSlidersKeepSeparateGlassParametersAcrossSingleValueStyles() {
+        val writes = mutableListOf<Triple<Float?,Float?,Float?>>()
+        var style by mutableStateOf("33-slider-range")
+        compose.setContent {
+            key(style) {
+                val mix = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to style))
+                HautCampusTheme(xiaxia = mix) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        OnboardingVisualThemeStudioStep(
+                            prefs = AppPreferencesState(customWallpaperPath = "示例壁纸", xiaxia = mix),
+                            onSelectDesignStyle = {}, onSyncDesktopWallpaper = {}, onExtractDesktopColors = {},
+                            onPickGalleryWallpaper = {}, onClearWallpaper = {}, onSelectThemeMode = {},
+                            onToggleDynamicColor = {}, onSelectPalette = { _,_ -> },
+                            onUpdateGlassParams = { a,b,c -> writes.add(Triple(a,b,c)) }
+                        )
+                    }
+                }
+            }
+        }
+        val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        for (fx in listOf("33-slider-range","18-mono-slider","33-slider-snap","34-knob-gear")) {
+            compose.runOnIdle { style = fx; writes.clear() }
+            sliders.assertCountEquals(2)
+            sliders[0].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(.61f) }
+            sliders[0].assertRangeInfoEquals(ProgressBarRangeInfo(.61f,ThemeVisualDefaults.WALLPAPER_CARD_ALPHA_RANGE))
+            sliders[1].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(12.5f) }
+            sliders[1].assertRangeInfoEquals(ProgressBarRangeInfo(12.5f,ThemeVisualDefaults.WALLPAPER_BLUR_DP_RANGE))
+            compose.runOnIdle {
+                assertEquals(fx,listOf(Triple(null,null,.61f),Triple(null,12.5f,null)),writes)
+            }
         }
     }
 }
