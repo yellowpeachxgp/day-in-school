@@ -99,6 +99,7 @@ internal fun ThemePaletteAndCardLayoutSection(
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
     onApplyXiaxia: suspend (XiaxiaMix) -> Unit = {},
+    xiaxiaReady: Boolean = true,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val largeFont = isSecondaryLargeFontScale()
@@ -209,7 +210,7 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
-            XiaxiaStudioEntry(prefs.xiaxia, onApplyXiaxia)
+            XiaxiaStudioEntry(prefs.xiaxia, onApplyXiaxia, enabled = xiaxiaReady)
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0. 界面风格选择
@@ -285,7 +286,11 @@ internal fun ThemePaletteAndCardLayoutSection(
                                 Text(
                                     text = style.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )

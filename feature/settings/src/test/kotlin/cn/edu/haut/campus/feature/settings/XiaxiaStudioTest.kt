@@ -34,6 +34,17 @@ class XiaxiaStudioTest {
         compose.onNodeWithTag("xiaxia_$name").performClick()
     }
 
+    @Test fun studioEntryStaysClosedUntilPreferencesHaveLoaded() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudioEntry(XiaxiaMix(XiaxiaSkin.INK), onApply = {}, enabled = false)
+            }
+        }
+
+        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
+    }
+
     @Test fun previewCancelSearchOverrideApplyAndReset() {
         var current by mutableStateOf(XiaxiaMix())
         var writes = 0

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
@@ -30,14 +31,15 @@ fun SettingsThemeRouteSection(
     onRefreshWidgets: () -> Unit,
     viewModelStoreOwner: ViewModelStoreOwner
 ) {
+    val context = LocalContext.current
+    val sessionStates = remember(context) { AccountSessionCoordinator.getInstance(context).states }
     val viewModel: SettingsThemeViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         key = "settings-theme-" + repository.profileId + "-" + repository.sessionGeneration,
-        factory = SettingsThemeViewModel.factory(repository)
+        factory = SettingsThemeViewModel.factory(repository, sessionStates)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val prefs = state.prefs
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     // 外部回调只能消费启动时冻结的世代，缺失时丢弃，不能按返回时的档案重新申请。
@@ -106,6 +108,7 @@ fun SettingsThemeRouteSection(
 
             ThemePaletteAndCardLayoutSection(
                 prefs = prefs,
+                xiaxiaReady = state.preferencesLoaded,
                 onApplyXiaxia = { mix ->
                     viewModel.setXiaxiaMix(mix)
                     onFeedback("已保存当前档案的界面与动效搭配")

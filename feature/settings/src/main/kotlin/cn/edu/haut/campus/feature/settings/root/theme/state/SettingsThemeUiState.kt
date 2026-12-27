@@ -8,5 +8,6 @@ import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 @Immutable
 data class SettingsThemeUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
-    val prefs: AppPreferencesState = AppPreferencesState()
+    val prefs: AppPreferencesState = AppPreferencesState(),
+    val preferencesLoaded: Boolean = false
 )

@@ -39,7 +39,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun XiaxiaStudioEntry(saved: XiaxiaMix, onApply: suspend (XiaxiaMix) -> Unit) {
+internal fun XiaxiaStudioEntry(
+    saved: XiaxiaMix,
+    onApply: suspend (XiaxiaMix) -> Unit,
+    enabled: Boolean = true
+) {
     var open by rememberSaveable { mutableStateOf(false) }
     XPeachWell(modifier = Modifier.fillMaxWidth()) {
         Text("夏夏 · 界面与动效", style = MaterialTheme.typography.titleSmall)
@@ -52,7 +56,12 @@ internal fun XiaxiaStudioEntry(saved: XiaxiaMix, onApply: suspend (XiaxiaMix) ->
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(Space.Md))
-        CampusPrimaryButton("自由搭配", { open = true }, Modifier.fillMaxWidth().testTag("xiaxia_open"))
+        CampusPrimaryButton(
+            "自由搭配",
+            { open = true },
+            Modifier.fillMaxWidth().testTag("xiaxia_open"),
+            enabled = enabled
+        )
     }
     if (open) {
         var saving by remember { mutableStateOf(false) }

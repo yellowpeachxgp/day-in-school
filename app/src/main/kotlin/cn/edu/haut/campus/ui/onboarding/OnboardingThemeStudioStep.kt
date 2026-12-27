@@ -506,7 +506,11 @@ private fun DesignStyleOptionCard(
         Text(
             text = style.subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             maxLines = if (isLargeFont) 4 else 2,
             overflow = TextOverflow.Ellipsis
         )

@@ -96,6 +96,8 @@ class CampusRepository internal constructor(
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
         override val activeSessionGeneration: Long?
             get() = this@CampusRepository.activeSessionGeneration
+        override val wiper: ProfileDataWiper
+            get() = this@CampusRepository.profileDataWiper
 
         override suspend fun migrateLegacyAcademicCredentialsIfNeeded() =
             syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()

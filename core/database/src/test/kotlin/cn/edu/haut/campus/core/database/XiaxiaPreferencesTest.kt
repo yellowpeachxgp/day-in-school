@@ -15,6 +15,38 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class XiaxiaPreferencesTest {
+    @Test fun xiaxiaWriteRejectsInactiveSessionAndWipeWindow() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = RepairTestFixture.create(context, "prof_mix_barrier")
+        val mix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"))
+        val enteredWipe = CompletableDeferred<Unit>()
+        val releaseWipe = CompletableDeferred<Unit>()
+        try {
+            val services = fixture.repository.campusServicesRepository
+            services.setXiaxiaMix(mix)
+
+            fixture.repository.deactivateSession()
+            assertFailsWith<IllegalStateException> { services.setXiaxiaMix(XiaxiaMix()) }
+            assertEquals(mix, services.preferencesFlow.first().xiaxia)
+
+            fixture.repository.activateSession(2L)
+            fixture.repository.profileDataWiper.registerBeforeWipeHook("xiaxia_test_barrier") {
+                enteredWipe.complete(Unit)
+                releaseWipe.await()
+            }
+            val wipe = async { fixture.repository.profileDataWiper.wipeAllPersonalData() }
+            enteredWipe.await()
+
+            assertFailsWith<IllegalStateException> { services.setXiaxiaMix(XiaxiaMix()) }
+            releaseWipe.complete(Unit)
+            wipe.await()
+            assertEquals(XiaxiaMix(), services.preferencesFlow.first().xiaxia)
+        } finally {
+            releaseWipe.complete(Unit)
+            fixture.close()
+        }
+    }
+
     @Test fun profileStorageReopensWithoutMixingLegacySettings() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val first = RepairTestFixture.create(context, "prof_mix_first")

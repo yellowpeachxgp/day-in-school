@@ -255,10 +255,16 @@ internal class AppPreferencesStore(
     }
 
     suspend fun setXiaxiaMix(mix: XiaxiaMix) {
-        preferences.edit { prefs ->
-            if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
-            else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+        val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换，请在当前账号重新操作" }
+        val wipeGeneration = runtimePort.wiper.wipeState.value.generation
+        val written = runtimePort.wiper.withProfileDataAccess(wipeGeneration, requireConfiguration = false) {
+            check(runtimePort.activeSessionGeneration == sessionGeneration) { "账号已切换，请在当前账号重新操作" }
+            preferences.edit { prefs ->
+                if (mix == XiaxiaMix()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
+                else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = mix.encode()
+            }
         }
+        check(written != null) { "档案正在清除，请稍后重试" }
     }
 
     suspend fun setUiDesignStyle(styleKey: String) {
