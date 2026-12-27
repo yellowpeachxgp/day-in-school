@@ -203,8 +203,7 @@ class XiaxiaRenderingTest {
         for ((index, effect) in listOf("33-slider-range", "18-mono-slider").withIndex()) {
             compose.runOnIdle { id = effect; value = .5f }
             compose.onAllNodes(
-                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,
-                    androidx.compose.ui.semantics.Role.Slider)
+                SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)
             ).assertCountEquals(1)
             compose.onNodeWithTag("singleRangeSlider").assertRangeInfoEquals(
                 androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f)
