@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
@@ -33,6 +34,11 @@ internal fun Modifier.xiaxiaSwitch(checked: Boolean, enabled: Boolean): Modifier
         if (reduced) snap() else if (fx.path == MotionPath.BOUNCE) spring(.48f, 480f) else tween(fx.duration),
         label = "开关位置"
     )
+    if (fx.issue == 26) {
+        return graphicsLayer { alpha = if (enabled) 1f else .42f }.drawWithContent {
+            drawSwitchScene(fx, if (reduced) target else value.value, scheme)
+        }
+    }
     return drawWithContent {
         val t = if (reduced) target else value.value
         val p = t.coerceIn(0f, 1f)
@@ -59,10 +65,6 @@ internal fun Modifier.xiaxiaSwitch(checked: Boolean, enabled: Boolean): Modifier
             drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.48f), Color.Transparent, dark.copy(.22f)), y, y+h),
                 Offset(left,y), Size(width,h), CornerRadius(form))
         }
-        if (fx.id == "26-switch-lamp") {
-            drawLine(dark.copy(opacity), at, at+Offset(0f, h*(.52f+.2f*bulge)), 1.dp.toPx())
-            drawCircle(accent.copy(opacity), h*.09f, at+Offset(0f, h*(.52f+.2f*bulge)))
-        }
         val rx = r * when (fx.path) {
             MotionPath.FLIP -> 1f-.65f*bulge
             MotionPath.BOUNCE, MotionPath.STRETCH -> 1f+.4f*bulge
@@ -71,7 +73,7 @@ internal fun Modifier.xiaxiaSwitch(checked: Boolean, enabled: Boolean): Modifier
         val ry = r * if (fx.path == MotionPath.BOUNCE || fx.path == MotionPath.PRESS) 1f-.32f*bulge else 1f
         rotate(if (fx.path == MotionPath.ROCK) 36*bulge else 0f, at) {
             drawRoundRect(knob.copy(alpha = opacity), at-Offset(rx,ry), Size(2*rx,2*ry), CornerRadius(form))
-            if (fx.id != "26-switch-apple") drawMark(fx, at, r*.78f, p, if (checked) track else scheme.surface.copy(opacity))
+            drawMark(fx, at, r*.78f, p, if (checked) track else scheme.surface.copy(opacity))
         }
     }
 }

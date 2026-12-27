@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.asImageBitmap
@@ -65,6 +66,49 @@ class XiaxiaScenesTest {
                 running
             }
             assertEquals(10,frames.distinct().size)
+        }
+    }
+
+    @Test fun switchFramesAreDistinctAndKeepOneActionOnRowsAndDirectSwitches() {
+        val switches = XiaxiaCatalog.all.filter { it.issue == 26 }
+        for (colors in listOf(DefaultLightColorScheme,DefaultDarkColorScheme)) {
+            val frames = switches.map { fx ->
+                val series = listOf(0f,.45f,1f).map { t -> signature(52,32) { drawSwitchScene(fx,t,colors) } }
+                assertEquals(fx.id,3,series.distinct().size)
+                series
+            }
+            assertEquals(10,frames.distinct().size)
+        }
+        var id by mutableStateOf(switches.first().id)
+        var checked by mutableStateOf(false)
+        var enabled by mutableStateOf(true)
+        var quiet by mutableStateOf(false)
+        var changes = 0
+        val update: (Boolean) -> Unit = { changes++; checked = it }
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = quiet) {
+                XiaxiaSampleTheme(XiaxiaMix(overrides = mapOf(MotionSlot.SWITCH to id))) {
+                    Column {
+                        XPeachSwitch(checked,update,Modifier.testTag("direct"),enabled)
+                        XPeachSwitchRow("显示天气",checked,update,Modifier.testTag("row"),enabled = enabled)
+                    }
+                }
+            }
+        }
+        val direct = compose.onNodeWithTag("direct")
+        val row = compose.onNodeWithTag("row")
+        for (fx in switches) for (reduced in listOf(false,true)) {
+            compose.runOnIdle { id = fx.id; enabled = true; changes = 0; quiet = reduced }
+            direct.assertIsOff().performTouchInput { down(center); cancel() }
+            row.assertIsOff().performTouchInput { down(center); cancel() }
+            compose.runOnIdle { assertEquals(fx.id,0,changes) }
+            direct.performTouchInput { click(center) }
+            row.assertIsOn().performClick()
+            direct.assertIsOff()
+            compose.runOnIdle { assertEquals(fx.id,2,changes); enabled = false }
+            direct.assertIsNotEnabled().performTouchInput { click(center) }
+            row.assertIsNotEnabled().performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(fx.id,2,changes) }
         }
     }
 }
