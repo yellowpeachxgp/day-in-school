@@ -29,14 +29,20 @@ class XiaxiaPreferencesTest {
             session.takeIf { repository.isSessionActive && repository.sessionGeneration == it.generation }
         }
 
-    private suspend fun assertSessionWriteRejected(block: suspend () -> Unit) {
+    // 生产入口使用 check 拒绝请求。仅匹配本用例的拒绝原因，保留其它异常的原始堆栈。
+    private val wrongOwner = "账号已切换，请重新打开自由搭配"
+    private val sessionChanged = "账号会话已变更，请重新打开自由搭配"
+    private val wipeUnavailable = "档案正在清除，请稍后重试"
+    private val wipeRejected = "档案已清除或暂不可用，请重新打开自由搭配"
+
+    private suspend fun assertRejected(expected: String, block: suspend () -> Unit) {
         try {
             block()
-            fail("旧请求不应被接纳")
+            fail("应拒绝请求，预期提示为「$expected」")
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IllegalStateException) {
-            // 仅接受明确拒绝，不能把取消、超时或存储异常当作通过。
+        } catch (rejected: IllegalStateException) {
+            if (rejected.message != expected) throw rejected
         }
     }
 
@@ -59,26 +65,34 @@ class XiaxiaPreferencesTest {
         val fixture = RepairTestFixture.create(context, "prof_mix_delayed_reset")
         val oldMix = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"))
         val freshMix = XiaxiaMix(XiaxiaSkin.Y2K, MotionKit.SPRING, mapOf(MotionSlot.BUTTON to "14-wire-impact"))
-        val oldToken = fixture.freeze(fixture.initialSession)
-        val requestFrozen = CompletableDeferred<Unit>()
-        val releaseOldRequest = CompletableDeferred<Unit>()
         try {
+            fixture.awaitInitialCleanup()
             val services = fixture.repository.campusServicesRepository
-            services.setXiaxiaMix(oldMix, oldToken)
-            val oldReset = async {
-                requestFrozen.complete(Unit)
-                releaseOldRequest.await()
-                assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(), oldToken) }
-                assertSessionWriteRejected { services.setXiaxiaMix(oldMix, oldToken) }
+            val wiper = fixture.repository.profileDataWiper
+            withTimeout(30_000L) {
+                // 前后都已成功清除，档案和会话实例也相同，只能由擦除世代识别迟到请求。
+                wiper.wipeAllPersonalData()
+                val before = wiper.wipeState.value
+                assertEquals(ProfileDataWipePhase.SUCCEEDED, before.phase)
+                services.setXiaxiaMix(oldMix, fixture.freeze(fixture.initialSession))
+                val oldToken = fixture.freeze(fixture.initialSession)
+                val releaseOldRequest = CompletableDeferred<Unit>()
+                val delayed = async(start = CoroutineStart.UNDISPATCHED) {
+                    releaseOldRequest.await()
+                    assertRejected(wipeRejected) { services.setXiaxiaMix(XiaxiaMix(), oldToken) }
+                    assertEquals(freshMix, services.preferencesFlow.first().xiaxia)
+                    assertRejected(wipeRejected) { services.setXiaxiaMix(oldMix, oldToken) }
+                }
+                wiper.wipeAllPersonalData()
+                assertEquals(before.copy(generation = before.generation + 1L), wiper.wipeState.value)
+                val freshToken = fixture.freeze(fixture.initialSession)
+                assertSame(oldToken.session, freshToken.session)
+                services.setXiaxiaMix(freshMix, freshToken)
+                releaseOldRequest.complete(Unit)
+                delayed.await()
+                assertEquals(freshMix, services.preferencesFlow.first().xiaxia)
             }
-            requestFrozen.await()
-            fixture.repository.profileDataWiper.wipeAllPersonalData()
-            services.setXiaxiaMix(freshMix, fixture.freeze(fixture.initialSession))
-            releaseOldRequest.complete(Unit)
-            oldReset.await()
-            assertEquals(freshMix, services.preferencesFlow.first().xiaxia)
         } finally {
-            releaseOldRequest.complete(Unit)
             fixture.close()
         }
     }
@@ -98,8 +112,8 @@ class XiaxiaPreferencesTest {
             val wiping = async { fixture.repository.profileDataWiper.wipeAllPersonalData() }
             withTimeout(10_000L) { entered.await() }
             assertEquals(ProfileDataWipePhase.WIPING, fixture.repository.profileDataWiper.wipeState.value.phase)
-            assertSessionWriteRejected { fixture.freeze(fixture.initialSession) }
-            assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
+            assertRejected(wipeUnavailable) { fixture.freeze(fixture.initialSession) }
+            assertRejected(wipeRejected) { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
             release.complete(Unit)
             wiping.await()
 
@@ -112,8 +126,8 @@ class XiaxiaPreferencesTest {
                 }
                 assertTrue(runCatching { failedFixture.repository.profileDataWiper.wipeAllPersonalData() }.isFailure)
                 assertEquals(ProfileDataWipePhase.FAILED, failedFixture.repository.profileDataWiper.wipeState.value.phase)
-                assertSessionWriteRejected { failedFixture.freeze(failedFixture.initialSession) }
-                assertSessionWriteRejected {
+                assertRejected(wipeUnavailable) { failedFixture.freeze(failedFixture.initialSession) }
+                assertRejected(wipeRejected) {
                     failedServices.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), failedToken)
                 }
             } finally {
@@ -134,8 +148,8 @@ class XiaxiaPreferencesTest {
                 withTimeout(10_000L) { cancelEntered.await() }
                 cancelled.cancelAndJoin()
                 assertEquals(ProfileDataWipePhase.CANCELLED, cancelledFixture.repository.profileDataWiper.wipeState.value.phase)
-                assertSessionWriteRejected { cancelledFixture.freeze(cancelledFixture.initialSession) }
-                assertSessionWriteRejected {
+                assertRejected(wipeUnavailable) { cancelledFixture.freeze(cancelledFixture.initialSession) }
+                assertRejected(wipeRejected) {
                     cancelledServices.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), cancelledToken)
                 }
             } finally {
@@ -163,8 +177,8 @@ class XiaxiaPreferencesTest {
             assertNotSame(first, rebuilt)
             sessionMutex.withLock { fixture.repository.bindActiveSession(rebuilt) }
 
-            assertSessionWriteRejected { fixture.freeze(first) }
-            assertSessionWriteRejected { services.setXiaxiaMix(replacement, oldToken) }
+            assertRejected(wrongOwner) { fixture.freeze(first) }
+            assertRejected(wrongOwner) { services.setXiaxiaMix(replacement, oldToken) }
             assertEquals(saved, services.preferencesFlow.first().xiaxia)
             services.setXiaxiaMix(replacement, fixture.freeze(rebuilt))
             assertEquals(replacement, services.preferencesFlow.first().xiaxia)
@@ -180,12 +194,12 @@ class XiaxiaPreferencesTest {
             val services = fixture.repository.campusServicesRepository
             val token = fixture.freeze(fixture.initialSession)
             fixture.repository.deactivateSession()
-            assertSessionWriteRejected { fixture.freeze(fixture.initialSession) }
-            assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
+            assertRejected(wrongOwner) { fixture.freeze(fixture.initialSession) }
+            assertRejected(sessionChanged) { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
             // 只有数字世代而没有活动会话实例时同样不能授权。
             fixture.repository.activateSession(fixture.initialSession.generation)
-            assertSessionWriteRejected { fixture.freeze(fixture.initialSession) }
-            assertSessionWriteRejected {
+            assertRejected(wrongOwner) { fixture.freeze(fixture.initialSession) }
+            assertRejected(wrongOwner) {
                 services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token)
             }
         } finally {
@@ -217,9 +231,9 @@ class XiaxiaPreferencesTest {
             val other = sessions.switchProfile(otherProfile.id)
             try {
                 val otherServices = other.repository.campusServicesRepository
-                assertSessionWriteRejected { sessions.captureXiaxiaMixWriteToken(first) }
-                assertSessionWriteRejected { services.setXiaxiaMix(replacement, oldToken) }
-                assertSessionWriteRejected { otherServices.setXiaxiaMix(replacement, oldToken) }
+                assertRejected(wrongOwner) { sessions.captureXiaxiaMixWriteToken(first) }
+                assertRejected(sessionChanged) { services.setXiaxiaMix(replacement, oldToken) }
+                assertRejected(sessionChanged) { otherServices.setXiaxiaMix(replacement, oldToken) }
                 assertEquals(XiaxiaMix(), otherServices.preferencesFlow.first().xiaxia)
                 otherServices.setXiaxiaMix(replacement, sessions.captureXiaxiaMixWriteToken(other))
             } finally {
@@ -229,8 +243,8 @@ class XiaxiaPreferencesTest {
             assertSame(first.repository, back.repository)
             assertNotSame(first, back)
             assertNotEquals(first.generation, back.generation)
-            assertSessionWriteRejected { sessions.captureXiaxiaMixWriteToken(first) }
-            assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(), oldToken) }
+            assertRejected(wrongOwner) { sessions.captureXiaxiaMixWriteToken(first) }
+            assertRejected(sessionChanged) { services.setXiaxiaMix(XiaxiaMix(), oldToken) }
             assertEquals(saved, services.preferencesFlow.first().xiaxia)
             services.setXiaxiaMix(replacement, sessions.captureXiaxiaMixWriteToken(back))
             assertEquals(replacement, services.preferencesFlow.first().xiaxia)
@@ -252,7 +266,7 @@ class XiaxiaPreferencesTest {
             val token = fixture.freeze(fixture.initialSession)
             val queued = sessionMutex.withLock {
                 val pending = async(start = CoroutineStart.UNDISPATCHED) {
-                    assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
+                    assertRejected(sessionChanged) { services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), token) }
                 }
                 assertFalse(pending.isCompleted)
                 fixture.repository.deactivateSession()
@@ -294,35 +308,95 @@ class XiaxiaPreferencesTest {
             }
         )
         try {
+            fixture.awaitInitialCleanup()
             val services = fixture.repository.campusServicesRepository
             val token = fixture.freeze(fixture.initialSession)
             var reportedSuccess = false
-            val saving = launch {
-                services.setXiaxiaMix(mix, token)
-                reportedSuccess = true
-            }
-            withTimeout(10_000L) { transformed.await() }
-            val revoke = async(start = CoroutineStart.UNDISPATCHED) {
-                sessionMutex.withLock {
-                    assertTrue("撤销必须排在实际写入返回之后", committed.isCompleted)
-                    fixture.repository.deactivateSession()
+            withTimeout(30_000L) {
+                val saving = launch {
+                    services.setXiaxiaMix(mix, token)
+                    reportedSuccess = true
                 }
+                val revoke = try {
+                    transformed.await()
+                    val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                        sessionMutex.withLock {
+                            assertTrue("撤销必须排在实际写入返回之后", committed.isCompleted)
+                            fixture.repository.deactivateSession()
+                        }
+                    }
+                    assertFalse(pending.isCompleted)
+                    saving.cancel()
+                    yield()
+                    assertTrue(fixture.repository.isSessionActive)
+                    assertFalse(pending.isCompleted)
+                    pending
+                } finally {
+                    release.complete(Unit)
+                }
+                saving.join()
+                revoke.await()
+                assertTrue(saving.isCancelled)
             }
-            assertFalse(revoke.isCompleted)
-            saving.cancel()
-            yield()
-            assertTrue(fixture.repository.isSessionActive)
-            assertFalse(revoke.isCompleted)
-            release.complete(Unit)
-            saving.join()
-            revoke.await()
-            assertTrue(saving.isCancelled)
             assertFalse(reportedSuccess)
             assertFalse(fixture.repository.isSessionActive)
             assertEquals(mix.encode(), fixture.dataStore.data.first()[key])
-            assertSessionWriteRejected { services.setXiaxiaMix(XiaxiaMix(), token) }
+            assertRejected(sessionChanged) { services.setXiaxiaMix(XiaxiaMix(), token) }
         } finally {
-            release.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    @Test fun wipeWaitsForEditReturnThenInvalidatesTheEntryToken() = runBlocking {
+        val stored = CompletableDeferred<Unit>()
+        val allowReturn = CompletableDeferred<Unit>()
+        val key = CampusRepositoryPrefKeys.XIAXIA_MIX
+        val mix = XiaxiaMix(XiaxiaSkin.INK)
+        val fixture = RepairTestFixture.create(
+            RuntimeEnvironment.getApplication(), "prof_mix_wipe_after_commit",
+            decoratePreferences = { persisted ->
+                object : DataStore<Preferences> by persisted {
+                    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                        val result = persisted.updateData(transform)
+                        // 底层写队列已放行，外层 edit 尚未返回。只拦住首次搭配写入。
+                        if (result[key] == mix.encode() && stored.complete(Unit)) allowReturn.await()
+                        return result
+                    }
+                }
+            }
+        )
+        try {
+            fixture.awaitInitialCleanup()
+            val services = fixture.repository.campusServicesRepository
+            val wiper = fixture.repository.profileDataWiper
+            val start = wiper.wipeState.value
+            val entry = fixture.freeze(fixture.initialSession)
+            withTimeout(30_000L) {
+                val save = async { services.setXiaxiaMix(mix, entry) }
+                val wipe = try {
+                    stored.await()
+                    assertEquals(mix.encode(), fixture.dataStore.data.first()[key])
+                    assertFalse(save.isCompleted)
+                    val pending = async(start = CoroutineStart.UNDISPATCHED) { wiper.wipeAllPersonalData() }
+                    assertEquals("编辑返回前不可推进擦除世代", start, wiper.wipeState.value)
+                    assertFalse(pending.isCompleted)
+                    pending
+                } finally {
+                    // 即使断言失败，也释放不可取消的本地编辑，再由外层作用域收拢子任务。
+                    allowReturn.complete(Unit)
+                }
+                save.await()
+                wipe.await()
+            }
+            assertEquals(start.generation + 1L, wiper.wipeState.value.generation)
+            assertEquals(ProfileDataWipePhase.SUCCEEDED, wiper.wipeState.value.phase)
+            assertNull(fixture.dataStore.data.first()[key])
+            assertRejected(wipeRejected) { services.setXiaxiaMix(mix, entry) }
+            assertNull(fixture.dataStore.data.first()[key])
+            val fresh = XiaxiaMix(XiaxiaSkin.Y2K)
+            services.setXiaxiaMix(fresh, fixture.freeze(fixture.initialSession))
+            assertEquals(fresh, services.preferencesFlow.first().xiaxia)
+        } finally {
             fixture.close()
         }
     }

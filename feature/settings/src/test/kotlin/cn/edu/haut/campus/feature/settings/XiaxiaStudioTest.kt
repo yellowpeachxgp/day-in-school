@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.*
+import cn.edu.haut.campus.feature.settings.root.theme.freezeXiaxiaWithFeedback
 import cn.edu.haut.campus.feature.settings.root.theme.preview.SettingsThemePreviewFixtures
 import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
@@ -169,6 +170,90 @@ class XiaxiaStudioTest {
             assertEquals(2, writes)
             assertEquals(XiaxiaMix(), current)
         }
+    }
+
+    @Test fun failedSaveThenCloseDoesNotRestorePreviousSuccessBanner() {
+        var feedback by mutableStateOf<String?>(null)
+        var current by mutableStateOf(XiaxiaMix())
+        var writes = 0
+        var successes = 0
+        var available = true
+        val saved = "已保存当前档案的界面与动效搭配"
+        val unrelated = "已恢复默认首页卡片布局"
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                SettingsRootScaffold(
+                    showSystemSettingsMenu = true,
+                    hasExternalBack = false,
+                    activeSchoolName = "示例学校",
+                    activeProfileLabel = "示例档案",
+                    versionText = "测试版",
+                    teachingWeek = null,
+                    feedbackText = feedback,
+                    onNavigateBack = {},
+                    onOpenSystemSettings = {},
+                    onNavigateToImporter = {},
+                    onShowImportHistory = {},
+                    onDismissFeedback = { feedback = null },
+                    profileHomeContent = {},
+                    systemSettingsContent = {
+                        XiaxiaStudioEntry(current) {
+                            freezeXiaxiaWithFeedback(
+                                currentFeedback = { feedback },
+                                onFeedback = { message ->
+                                    feedback = message
+                                    if (message != null) successes++
+                                }
+                            ) {
+                                check(available) { "模拟档案不可用" }
+                                val apply: suspend (XiaxiaMix) -> Unit = { mix ->
+                                    if (++writes == 2) throw java.io.IOException("模拟保存失败")
+                                    current = mix
+                                }
+                                apply
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        tap("open")
+        tap("skin_INK")
+        tap("apply")
+        compose.onNodeWithText(saved).assertExists()
+
+        // 保留首次成功横幅，直接再打开、改动、保存失败并关闭。
+        tap("open")
+        compose.onNodeWithText("恢复原有").performClick()
+        tap("apply")
+        compose.onNodeWithText("保存失败", substring = true).assertExists()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
+        compose.onNodeWithTag("settings_root_feedback_card").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(2, writes)
+            assertEquals(1, successes)
+            assertEquals(XiaxiaSkin.INK, current.skin)
+            feedback = unrelated
+        }
+
+        tap("open")
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText(unrelated).assertExists()
+        tap("open")
+        compose.onNodeWithText("恢复原有").performClick()
+        tap("apply")
+        compose.onNodeWithText(saved).assertExists()
+        compose.runOnIdle {
+            assertEquals(3, writes)
+            assertEquals(2, successes)
+            assertEquals(XiaxiaMix(), current)
+            available = false
+        }
+        tap("open")
+        compose.onNodeWithText("档案暂不可用", substring = true).assertExists()
+        compose.onNodeWithTag("settings_root_feedback_card").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(3, writes) }
     }
 
     @Test fun failedSaveKeepsDraftAndAllowsRetry() {

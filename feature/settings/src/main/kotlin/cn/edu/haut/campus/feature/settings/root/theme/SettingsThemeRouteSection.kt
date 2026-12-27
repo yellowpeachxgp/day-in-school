@@ -26,11 +26,27 @@ import cn.edu.haut.campus.core.model.XiaxiaMix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** 打开新草稿时先撤下上次的搭配回执。冻结或写入失败都不能沿用旧成功提示。 */
+internal fun freezeXiaxiaWithFeedback(
+    currentFeedback: () -> String?,
+    onFeedback: (String?) -> Unit,
+    freeze: () -> (suspend (XiaxiaMix) -> Unit)
+): suspend (XiaxiaMix) -> Unit {
+    val saved = "已保存当前档案的界面与动效搭配"
+    if (currentFeedback() == saved) onFeedback(null)
+    val apply = freeze()
+    return { mix ->
+        apply(mix)
+        onFeedback(saved)
+    }
+}
+
 /** 设置「主题与外观」分区 Route：平台壁纸权限/图片选择在此装配，UI 保持纯渲染。 */
 @Composable
 fun SettingsThemeRouteSection(
     repository: CampusRepository,
-    onFeedback: (String) -> Unit,
+    onFeedback: (String?) -> Unit,
+    currentFeedback: () -> String?,
     onRefreshWidgets: () -> Unit,
     viewModelStoreOwner: ViewModelStoreOwner
 ) {
@@ -117,12 +133,11 @@ fun SettingsThemeRouteSection(
                 prefs = state.prefs,
                 xiaxiaReady = state.preferencesLoaded,
                 freezeXiaxiaApply = {
-                    val token = viewModel.captureXiaxiaMixWriteToken()
-                    val apply: suspend (XiaxiaMix) -> Unit = { mix ->
-                        viewModel.setXiaxiaMix(mix, token)
-                        onFeedback("已保存当前档案的界面与动效搭配")
+                    freezeXiaxiaWithFeedback(currentFeedback, onFeedback) {
+                        val token = viewModel.captureXiaxiaMixWriteToken()
+                        val apply: suspend (XiaxiaMix) -> Unit = { mix -> viewModel.setXiaxiaMix(mix, token) }
+                        apply
                     }
-                    apply
                 },
                 onSelectThemeMode = { mode ->
                     scope.launch { viewModel.setThemeMode(mode) }

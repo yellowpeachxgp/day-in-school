@@ -242,6 +242,7 @@ fun SettingsScreen(
             SettingsThemeRouteSection(
                 repository = repository,
                 onFeedback = { feedbackText = it },
+                currentFeedback = { feedbackText },
                 onRefreshWidgets = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) },
                 viewModelStoreOwner = rootViewModelStoreOwner
             )
