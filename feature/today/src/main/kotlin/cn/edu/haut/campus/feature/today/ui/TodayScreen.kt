@@ -81,6 +81,7 @@ import cn.edu.haut.campus.core.model.ClassStatus
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.feature.today.R
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
+import cn.edu.haut.campus.feature.today.state.TodayCardEdit
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.state.TodayWriteKind
@@ -190,7 +191,7 @@ private fun TodayLegacyContent(
     var selectedOccurrenceForDetail by interactionState.selectedOccurrenceForDetail
     var showTermSwitcherDialog by interactionState.showTermSwitcherDialog
     var showWeeks by remember(term?.id) { mutableStateOf(false) }
-    var showCardCustomizerDialog by interactionState.showCardCustomizerDialog
+    var cardEdit by interactionState.cardEdit
     var showDiningDialog by interactionState.showDiningDialog
     var diningShuffleOffset by interactionState.diningShuffleOffset
     var dismissedMealBlockKey by interactionState.dismissedMealBlockKey
@@ -912,7 +913,7 @@ private fun TodayLegacyContent(
                 competitionsCount = prefs.campusCommunityCatalog.competitions.size,
                 mealRecommendation = mealRecommendation,
                 onOpenDiningDialog = { showDiningDialog = true },
-                onOpenCustomizer = if (state.preferencesLoaded) ({ showCardCustomizerDialog = true }) else null,
+                onOpenCustomizer = if (state.preferencesLoaded) ({ cardEdit = TodayCardEdit(state) }) else null,
                 onRetryPreferences = if (state.preferencesReadFailed) {
                     { onAction(TodayUiAction.RetryPreferences) }
                 } else null,
@@ -938,14 +939,15 @@ private fun TodayLegacyContent(
         }
     }
 
-    if (showCardCustomizerDialog) {
-        val baseline = remember { HomeCardLayout(prefs) }
-        if (!state.preferencesLoaded || baseline != HomeCardLayout(prefs)) {
-            LaunchedEffect(Unit) { showCardCustomizerDialog = false }
+    cardEdit?.let { edit ->
+        val baseline = edit.expected
+        if (!edit.matches(state)) {
+            LaunchedEffect(edit) { if (cardEdit === edit) cardEdit = null }
         } else {
             fun commit(replacement: HomeCardLayout?) {
-                onAction(TodayUiAction.CommitHomeCardLayout(baseline, replacement))
-                showCardCustomizerDialog = false
+                if (cardEdit !== edit) return
+                onAction(TodayUiAction.CommitHomeCardLayout(edit, replacement))
+                cardEdit = null
             }
             HomeCardLayoutCustomizerDialog(
                 currentOrder = baseline.order,
@@ -953,7 +955,7 @@ private fun TodayLegacyContent(
                 currentFullWidth = baseline.fullWidth,
                 onSave = { order, hidden, wide -> commit(HomeCardLayout(order, hidden, wide)) },
                 onResetDefault = { commit(null) },
-                onDismiss = { showCardCustomizerDialog = false }
+                onDismiss = { if (cardEdit === edit) cardEdit = null }
             )
         }
     }

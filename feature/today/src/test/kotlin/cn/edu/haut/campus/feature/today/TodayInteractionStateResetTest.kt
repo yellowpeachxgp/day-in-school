@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.today
 
 import androidx.compose.runtime.SideEffect
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import cn.edu.haut.campus.feature.today.state.TodayCardEdit
+import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.ui.TodayInteractionState
 import cn.edu.haut.campus.feature.today.ui.rememberTodayInteractionState
 import java.time.ZonedDateTime
@@ -36,7 +38,7 @@ class TodayInteractionStateResetTest {
         mutated.currentNow.value = initialNow.plusHours(3)
         mutated.selectedDate.value = initialNow.toLocalDate().plusDays(4)
         mutated.showTermSwitcherDialog.value = true
-        mutated.showCardCustomizerDialog.value = true
+        mutated.cardEdit.value = TodayCardEdit(TodayUiState(preferencesLoaded = true))
         mutated.showDiningDialog.value = true
         mutated.diningShuffleOffset.intValue = 7
         mutated.dismissedMealBlockKey.value = "preview-dismissed-block"
@@ -54,7 +56,7 @@ class TodayInteractionStateResetTest {
         assertEquals(initialNow.toLocalDate(), reset.selectedDate.value)
         assertNull(reset.selectedOccurrenceForDetail.value)
         assertFalse(reset.showTermSwitcherDialog.value)
-        assertFalse(reset.showCardCustomizerDialog.value)
+        assertNull(reset.cardEdit.value)
         assertFalse(reset.showDiningDialog.value)
         assertEquals(0, reset.diningShuffleOffset.intValue)
         assertNull(reset.dismissedMealBlockKey.value)

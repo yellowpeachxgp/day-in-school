@@ -89,6 +89,7 @@ data class TodayUiState(
     val prefs: AppPreferencesState = AppPreferencesState(),
     val preferencesLoaded: Boolean = false,
     val preferencesReadFailed: Boolean = false,
+    val preferencesReadEpoch: Long = 0L,
     val activeFocusSession: FocusSessionDomain? = null,
     val completedFocusSessions: List<FocusSessionDomain> = emptyList(),
     val onlineRooms: List<UtilityOnlineRoomDomain> = emptyList(),

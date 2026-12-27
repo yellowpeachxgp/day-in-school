@@ -7,6 +7,15 @@ import cn.edu.haut.campus.core.model.SnoozeChoice
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
 import java.time.LocalDate
 
+/** 从打开编辑器的那一帧起冻结读取代次和布局，不保留整份页面状态。 */
+class TodayCardEdit(source: TodayUiState) {
+    val expected = HomeCardLayout(source.prefs)
+    private val epoch = source.preferencesReadEpoch.takeIf { source.preferencesLoaded }
+
+    fun matches(state: TodayUiState): Boolean =
+        state.preferencesLoaded && epoch == state.preferencesReadEpoch && expected == HomeCardLayout(state.prefs)
+}
+
 /** 今日页用户意图。UI 只发送动作，不直接触碰 Repository、平台单例或导航回调。 */
 sealed interface TodayUiAction {
     data object SyncAcademic : TodayUiAction
@@ -33,7 +42,7 @@ sealed interface TodayUiAction {
     data class StopSeatDelegation(val plan: LibraryBookingPlanEntity) : TodayUiAction
     data object DismissSeatStopFeedback : TodayUiAction
 
-    data class CommitHomeCardLayout(val expected: HomeCardLayout, val replacement: HomeCardLayout?) : TodayUiAction
+    data class CommitHomeCardLayout(val edit: TodayCardEdit, val replacement: HomeCardLayout?) : TodayUiAction
     data object RetryPreferences : TodayUiAction
 
     data class SetMealRecommendEnabled(val enabled: Boolean) : TodayUiAction

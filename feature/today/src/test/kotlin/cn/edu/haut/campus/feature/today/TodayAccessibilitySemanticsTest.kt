@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -97,6 +98,26 @@ class TodayAccessibilitySemanticsTest {
         composeRule.runOnIdle { state = initial.copy(preferencesLoaded = true) }
         composeRule.onNodeWithText("编辑").performScrollTo().performClick()
         composeRule.onNodeWithText("卡片管理").assertExists()
+    }
+
+    @Test
+    fun cardEditorCannotSurviveConflatedSameValueRetry() {
+        var state by mutableStateOf(TodayUiState(status = TodayScreenStatus.CONTENT, preferencesLoaded = true))
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        fun open() = composeRule.onNodeWithText("编辑").performScrollTo().performClick()
+        open()
+        val oldSave = composeRule.onNodeWithText("保存").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        // 失败和同值重试都发生在两帧之间，界面只见到新的读取代次。
+        composeRule.runOnIdle { state = state.copy(preferencesReadEpoch = 1) }
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        open()
+        composeRule.runOnIdle { oldSave() }
+        composeRule.onNodeWithText("卡片管理").assertExists()
+        composeRule.onNodeWithText("恢复默认").performScrollTo().performClick()
+        val commit = actions.single() as TodayUiAction.CommitHomeCardLayout
+        assertTrue(commit.edit.matches(state))
+        assertEquals(null, commit.replacement)
     }
 
     @Test

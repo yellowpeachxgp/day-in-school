@@ -3,7 +3,6 @@ package cn.edu.haut.campus.feature.today
 import androidx.lifecycle.ViewModel
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.today.state.withTerms
-import cn.edu.haut.campus.core.database.HomeCardLayout
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -114,7 +113,13 @@ class TodayViewModel internal constructor(
         val flow = repository.campusServicesRepository.preferencesFlow.catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             if (isCurrentSession()) {
-                _uiState.update { it.copy(preferencesLoaded = false, preferencesReadFailed = true) }
+                _uiState.update {
+                    it.copy(
+                        preferencesLoaded = false,
+                        preferencesReadFailed = true,
+                        preferencesReadEpoch = it.preferencesReadEpoch + 1
+                    )
+                }
             }
         }
         collect(flow) { prefs ->
@@ -175,15 +180,12 @@ class TodayViewModel internal constructor(
                 observePreferences()
             }
             is TodayUiAction.CommitHomeCardLayout -> {
-                fun current(): Boolean {
-                    val state = uiState.value
-                    return isCurrentSession() && state.preferencesLoaded && HomeCardLayout(state.prefs) == action.expected
-                }
+                fun current() = isCurrentSession() && action.edit.matches(uiState.value)
                 if (!current()) return
                 launchOperation {
                     val committed = try {
                         repository.campusServicesRepository.commitHomeCardLayout(
-                            action.expected, action.replacement, ::current
+                            action.edit.expected, action.replacement, ::current
                         )
                     } catch (_: java.io.IOException) {
                         false

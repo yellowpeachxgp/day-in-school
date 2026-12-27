@@ -24,6 +24,7 @@ import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.reminder.ScheduleOutcome
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
+import cn.edu.haut.campus.feature.today.state.TodayCardEdit
 import java.io.File
 import java.io.IOException
 import java.time.DayOfWeek
@@ -193,7 +194,7 @@ class TodayViewModelDurableWriteTest {
                 assertFalse(original == defaults)
                 val changed = original.copy(hidden = setOf(original.order.first()))
                 val replacement = if (reset) null else changed
-                val old = TodayUiAction.CommitHomeCardLayout(original, replacement)
+                val old = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), replacement)
                 // 仅等待这次点击新建的作业，避免靠延时猜测旧写入有没有完成。
                 fun click(action: TodayUiAction) = vm.readScope().coroutineContext.job.run {
                     val existing = children.toSet()
@@ -213,7 +214,7 @@ class TodayViewModelDurableWriteTest {
                 release.complete(Unit)
                 (if (queued) pending else click(old)).forEach { it.join() }
                 assertEquals("旧操作不得在同值重读后生效", original, HomeCardLayout(services.preferencesFlow.first()))
-                click(TodayUiAction.CommitHomeCardLayout(original, replacement)).forEach { it.join() }
+                click(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(retry), replacement)).forEach { it.join() }
                 assertEquals("新编辑仍可提交", replacement ?: defaults, HomeCardLayout(services.preferencesFlow.first()))
             }
         } finally {
