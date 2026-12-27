@@ -189,14 +189,19 @@ private fun StudioContent(
         focus.clearFocus()
         scope.launch { list.scrollToItem(0) }
     }
-    fun change(mix: XiaxiaMix) {
-        if (!saving) encoded = mix.encode()
+    // 保存时仅冻结编辑。语义动作也必须先过检查，不能先换分类、清焦点或滚动。
+    val editable by rememberUpdatedState(!saving)
+    fun change(mix: XiaxiaMix, afterChange: () -> Unit = {}) {
+        if (!editable) return
+        encoded = mix.encode()
+        afterChange()
     }
     fun choose(item: XiaxiaEffect) {
-        slot = item.slot
-        change(draft.copy(overrides = draft.overrides + (slot to item.id)))
-        if (compact || scrollSample(slot, item)) top()
-        else focus.clearFocus()
+        change(draft.copy(overrides = draft.overrides + (item.slot to item.id))) {
+            slot = item.slot
+            if (compact || scrollSample(slot, item)) top()
+            else focus.clearFocus()
+        }
     }
     val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -225,13 +230,12 @@ private fun StudioContent(
             when (page) {
                 0 -> {
                     item {
-                        StudioToggle("沿用原配色", draft.keepPalette) { change(draft.copy(keepPalette = it)) }
+                        StudioToggle("沿用原配色", draft.keepPalette, editable) { change(draft.copy(keepPalette = it)) }
                         Hint("保留原有壁纸。关闭沿用后，夏夏风格会使用自己的配色。")
                     }
                     items(XiaxiaSkin.entries, key = { it.name }) { skin ->
-                        Option(skin.title, skin.description, draft.skin == skin, "skin_${skin.name}", {
-                            change(draft.copy(skin = skin))
-                            if (compact) top()
+                        Option(skin.title, skin.description, draft.skin == skin, "skin_${skin.name}", editable, {
+                            change(draft.copy(skin = skin)) { if (compact) top() }
                         }) {
                             XiaxiaSampleTheme(draft.copy(skin = skin, keepPalette = false)) {
                                 Box(Modifier.size(SizeTokens.Size32).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium))
@@ -241,10 +245,10 @@ private fun StudioContent(
                 }
                 1 -> {
                     item {
-                        StudioToggle("减少动态效果", draft.reduced) { change(draft.copy(reduced = it)) }
+                        StudioToggle("减少动态效果", draft.reduced, editable) { change(draft.copy(reduced = it)) }
                         Hint("跟随系统的移除动画设置。切换套系会保留单独搭配的控件。")
                         if (draft.overrides.isNotEmpty()) {
-                            TextButton({ change(draft.copy(overrides = emptyMap())) }) {
+                            TextButton({ change(draft.copy(overrides = emptyMap())) }, enabled = editable) {
                                 Text("让 ${draft.overrides.size} 项单独搭配重新跟随套系")
                             }
                         }
@@ -254,9 +258,8 @@ private fun StudioContent(
                         else listOf(MotionSlot.BUTTON, MotionSlot.NAV, MotionSlot.LOADING).joinToString(" · ") {
                             draft.copy(kit = kit, overrides = emptyMap()).effect(it)!!.title
                         }
-                        Option(kit.title, detail, draft.kit == kit, "kit_${kit.name}", {
-                            change(draft.copy(kit = kit))
-                            if (compact) top()
+                        Option(kit.title, detail, draft.kit == kit, "kit_${kit.name}", editable, {
+                            change(draft.copy(kit = kit)) { if (compact) top() }
                         })
                     }
                 }
@@ -286,12 +289,12 @@ private fun StudioContent(
                     }
                     if (search.isBlank()) {
                         item {
-                            Option("跟随套系", draft.kit.title, slot !in draft.overrides, "inherit", {
+                            Option("跟随套系", draft.kit.title, slot !in draft.overrides, "inherit", editable, {
                                 change(draft.copy(overrides = draft.overrides - slot))
                             })
                         }
                         item {
-                            Option("使用原有动效", "只对${slot.title}生效", draft.overrides[slot] == XiaxiaMix.ORIGINAL, "original", {
+                            Option("使用原有动效", "只对${slot.title}生效", draft.overrides[slot] == XiaxiaMix.ORIGINAL, "original", editable, {
                                 change(draft.copy(overrides = draft.overrides + (slot to XiaxiaMix.ORIGINAL)))
                             })
                         }
@@ -299,7 +302,7 @@ private fun StudioContent(
                     items(choices, key = { it.id }) { fx ->
                         val kind = if (fx.upstreamInteractive) "交互改编" else "分镜改编"
                         Option(fx.title, "${fx.slot.title} · 第${fx.issue}期 · $kind",
-                            draft.overrides[fx.slot] == fx.id, fx.id, { choose(fx) })
+                            draft.overrides[fx.slot] == fx.id, fx.id, editable, { choose(fx) })
                     }
                     if (choices.isEmpty()) item { Hint("没有找到匹配项，可试试“弹跳”或“第37期”。") }
                 }
@@ -310,10 +313,11 @@ private fun StudioContent(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Row(Modifier.fillMaxWidth().padding(vertical = Space.Sm), verticalAlignment = Alignment.CenterVertically) {
             TextButton({
-                change(XiaxiaMix())
-                search = ""
-                top()
-            }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("恢复原有") }
+                change(XiaxiaMix()) {
+                    search = ""
+                    top()
+                }
+            }, enabled = editable, modifier = Modifier.weight(1f)) { Text("恢复原有") }
             CampusPrimaryButton(
                 if (saving) "保存中" else "应用搭配", { onApply(draft) },
                 Modifier.weight(1.4f).testTag("xiaxia_apply"), enabled = !saving
@@ -323,8 +327,8 @@ private fun StudioContent(
 }
 
 @Composable
-private fun StudioToggle(title: String, checked: Boolean, change: (Boolean) -> Unit) {
-    XPeachSwitchRow(title = title, checked = checked, onCheckedChange = change)
+private fun StudioToggle(title: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    XPeachSwitchRow(title = title, checked = checked, enabled = enabled, onCheckedChange = change)
 }
 
 @Composable
@@ -335,14 +339,14 @@ private fun Hint(text: String) {
 
 @Composable
 private fun Option(
-    name: String, detail: String, selected: Boolean, tag: String, choose: () -> Unit,
+    name: String, detail: String, selected: Boolean, tag: String, enabled: Boolean, choose: () -> Unit,
     swatch: @Composable (() -> Unit)? = null
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(RadiusTokens.Control))
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
             .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-            .testTag("xiaxia_$tag").selectable(selected, role = Role.RadioButton, onClick = choose)
+            .testTag("xiaxia_$tag").selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = choose)
             .padding(horizontal = Space.Lg, vertical = Space.Md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Lg)
     ) {
@@ -351,7 +355,7 @@ private fun Option(
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Hint(detail)
         }
-        RadioButton(selected, null)
+        RadioButton(selected, null, enabled = enabled)
     }
 }
 
