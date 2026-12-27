@@ -2,6 +2,9 @@ package cn.edu.haut.campus.feature.settings
 
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,21 +12,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.*
+import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
+import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeViewModel
 import cn.edu.haut.campus.feature.settings.root.theme.freezeXiaxiaWithFeedback
 import cn.edu.haut.campus.feature.settings.root.theme.preview.SettingsThemePreviewFixtures
 import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEdit
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEntry
+import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -132,6 +144,62 @@ class XiaxiaStudioTest {
         tap("open")
         compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
         compose.runOnIdle { assertEquals(1, captures) }
+    }
+
+    @Test fun retryFirstReadResubscribesToProfileFlowAndRestoresStudio() {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val saved = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
+        runStorage { services.setXiaxiaMix(saved, sessions.captureXiaxiaMixWriteToken(active)) }
+
+        var subscriptions = 0
+        val retryStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        // 只在真实档案流首份数据到达时抛错。第二次订阅暂停交付，区分重试中和已恢复。
+        val source = services.preferencesFlow.onStart { subscriptions++ }.map { prefs ->
+            if (subscriptions == 1) {
+                assertEquals(saved, prefs.xiaxia)
+                throw IOException("模拟档案偏好流首读失败")
+            }
+            retryStarted.complete(Unit)
+            release.await()
+            prefs
+        }
+        val factory = viewModelFactory { initializer { SettingsThemeViewModel(active, sessions, source) } }
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                val key = SettingsThemeViewModel.key(active)
+                val owner = rememberSettingsSessionViewModelStoreOwner(key)
+                // 在同一会话容器中预先装配故障流，错误提示、重试和打开动作全走正式路由。
+                viewModel<SettingsThemeViewModel>(viewModelStoreOwner = owner, key = key, factory = factory)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    SettingsThemeRouteSection(active.repository, {}, { null }, {}, owner)
+                }
+            }
+        }
+        val failure = "档案偏好读取失败，点此重试"
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { assertEquals(1, subscriptions) }
+        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
+        compose.onNodeWithText(failure).performScrollTo().performClick()
+        compose.waitUntil(10_000L) { retryStarted.isCompleted }
+        compose.onNodeWithText(failure).assertDoesNotExist()
+        compose.onNodeWithTag("xiaxia_open").assertIsNotEnabled()
+        compose.onNodeWithTag("xiaxia_apply").assertDoesNotExist()
+        release.complete(Unit)
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText("墨晶 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("xiaxia_open").assertIsEnabled()
+
+        // 恢复后仍持续收集同一档案，打开时从会话屏障取回最新搭配。
+        val updated = saved.copy(skin = XiaxiaSkin.Y2K)
+        runStorage { services.setXiaxiaMix(updated, sessions.captureXiaxiaMixWriteToken(active)) }
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText("千禧银光 · 流光玻璃").fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { assertEquals(2, subscriptions) }
+        compose.onNodeWithTag("xiaxia_open").performScrollTo().performClick()
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
+        compose.onNodeWithTag("xiaxia_skin_Y2K").assertIsSelected()
     }
 
     @Test fun retryFirstReadThenIgnoreDuplicateOpenUntilSnapshotArrives() {

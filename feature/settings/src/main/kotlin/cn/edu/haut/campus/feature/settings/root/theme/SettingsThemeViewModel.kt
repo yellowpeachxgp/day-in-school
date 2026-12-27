@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
@@ -13,6 +14,7 @@ import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiActio
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,10 +22,14 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 
 /** 主题与外观分区状态 holder；只聚合偏好并委托分区写动作。 */
-class SettingsThemeViewModel(
+class SettingsThemeViewModel internal constructor(
     private val session: ActiveSession,
-    private val sessions: AccountSessionCoordinator
+    private val sessions: AccountSessionCoordinator,
+    private val preferencesFlow: Flow<AppPreferencesState>
 ) : ProfileSessionScopedViewModel(session.repository, sessions.states), SettingsThemeUiAction {
+    constructor(session: ActiveSession, sessions: AccountSessionCoordinator) :
+        this(session, sessions, session.repository.campusServicesRepository.preferencesFlow)
+
     private val repository = session.repository
     private val mutableUiState = MutableStateFlow(SettingsThemeUiState())
     val uiState: StateFlow<SettingsThemeUiState> = mutableUiState.asStateFlow()
@@ -33,7 +39,7 @@ class SettingsThemeViewModel(
     }
 
     private fun observePreferences() {
-        val source = repository.campusServicesRepository.preferencesFlow.catch { failure ->
+        val source = preferencesFlow.catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             if (isSessionValidForEmission()) {
                 mutableUiState.update { it.copy(preferencesLoaded = false, preferencesReadFailed = true) }
@@ -88,6 +94,9 @@ class SettingsThemeViewModel(
     }
 
     companion object {
+        internal fun key(active: ActiveSession): String =
+            "settings-theme-" + active.profileId + "-" + active.generation + "-" + System.identityHashCode(active)
+
         fun factory(
             session: ActiveSession,
             sessions: AccountSessionCoordinator

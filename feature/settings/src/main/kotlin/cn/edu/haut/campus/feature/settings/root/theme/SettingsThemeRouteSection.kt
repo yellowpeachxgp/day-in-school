@@ -60,7 +60,7 @@ fun SettingsThemeRouteSection(
     if (active.repository !== repository) return
     val viewModel: SettingsThemeViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
-        key = "settings-theme-" + active.profileId + "-" + active.generation + "-" + System.identityHashCode(active),
+        key = SettingsThemeViewModel.key(active),
         factory = SettingsThemeViewModel.factory(active, sessions)
     )
     val scope = rememberCoroutineScope()
