@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,10 +28,13 @@ import kotlin.math.*
 @Composable
 fun StoryboardSample(fx: XiaxiaEffect) {
     val reduced = LocalReducedMotion.current
-    var t by remember(fx) { mutableFloatStateOf(if (reduced) .5f else 0f) }
-    var playing by remember(fx, reduced) { mutableStateOf(!reduced) }
+    var t by rememberSaveable(fx.id) { mutableFloatStateOf(if (reduced) .5f else 0f) }
+    // 只在首次打开时自动播放。离页后停在最后一帧，手动拖回起点也不例外。
+    var viewed by rememberSaveable(fx.id) { mutableStateOf(false) }
+    var playing by remember(fx, reduced) { mutableStateOf(!reduced && !viewed) }
     val ink = MaterialTheme.colorScheme.primary
     LaunchedEffect(fx, playing, reduced) {
+        viewed = true
         if (playing && !reduced) {
             val start = if (t >= 1f) 0f else t
             animate(start, 1f, animationSpec = tween((fx.sourceMillis * (1f-start)).roundToInt().coerceAtLeast(1), easing = LinearEasing)) { v, _ -> t = v }

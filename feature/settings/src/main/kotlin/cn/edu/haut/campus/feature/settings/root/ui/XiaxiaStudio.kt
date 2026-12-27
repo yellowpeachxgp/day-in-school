@@ -168,9 +168,11 @@ private fun StudioContent(
         return large || target == MotionSlot.INPUT || availableHeight < if (tall) 700f else 560f
     }
     val compact = scrollSample(sampleSlot, active)
+    // 同类分镜也有各自的时间线。刷新次数、玻璃环视角只跟随本次编辑中的对应样式。
     val sampleKey = when (sampleSlot) {
-        MotionSlot.COUNT, MotionSlot.LIKE, MotionSlot.SLIDER -> "${sampleSlot.name}/${active?.id}"
-        else -> sampleSlot?.name ?: "overview"
+        MotionSlot.COUNT, MotionSlot.LIKE, MotionSlot.SLIDER, MotionSlot.REFRESH, MotionSlot.LOADING ->
+            "${sampleSlot.name}/${active?.id}"
+        else -> active?.takeUnless { it.upstreamInteractive }?.id ?: sampleSlot?.name ?: "overview"
     }
     val sample: @Composable () -> Unit = {
         samples.SaveableStateProvider(sampleKey) { StudioSample(draft, sampleSlot) }
@@ -427,13 +429,14 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
 
 @Composable
 private fun RefreshSample(effect: XiaxiaEffect?) {
-    var refreshes by remember(effect) { mutableIntStateOf(0) }
+    var refreshes by rememberSaveable(effect?.id) { mutableIntStateOf(0) }
     var busy by remember(effect) { mutableStateOf(false) }
     var result by remember(effect) { mutableStateOf<XiaxiaRefreshResult?>(null) }
-    val refresh = { if (!busy) { refreshes++; busy = true } }
-    LaunchedEffect(busy) {
+    val refresh = { busy = true }
+    LaunchedEffect(effect, busy) {
         if (busy) {
             kotlinx.coroutines.delay(1050)
+            refreshes++
             result = XiaxiaRefreshResult(true)
             busy = false
         }

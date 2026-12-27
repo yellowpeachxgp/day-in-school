@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -108,10 +109,10 @@ internal class GlassRing(private val slices: Int = 24, private val sides: Int = 
 @Composable
 fun GlassRingSample() {
     val mesh = remember { GlassRing(48, 16) }
-    var yaw by remember { mutableFloatStateOf(.55f) }
-    var pitch by remember { mutableFloatStateOf(.45f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var material by remember { mutableIntStateOf(0) }
+    var yaw by rememberSaveable { mutableFloatStateOf(.55f) }
+    var pitch by rememberSaveable { mutableFloatStateOf(.45f) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var material by rememberSaveable { mutableIntStateOf(0) }
     val palette = MaterialTheme.colorScheme
     val base = when (material) {
         0 -> Color(0xFF443BB6)
