@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -241,6 +242,119 @@ class XiaxiaStudioTest {
         suite.assertIsSelected()
         themeOption("白桃乌龙", Role.RadioButton).assertIsSelected()
         assertEquals(1, refreshes())
+    }
+
+    @Test fun cardLayoutWaitsForFirstRead() = checkCardLayoutRead(CardRead.WAITING)
+    @Test fun cardLayoutSurvivesReadFailure() = checkCardLayoutRead(CardRead.FAILED)
+    @Test fun cardLayoutWaitsForRetry() = checkCardLayoutRead(CardRead.RETRY)
+    @Test fun cardLayoutRejectsOldEditorAfterFailure() = checkCardLayoutRead(CardRead.OPEN)
+
+    private enum class CardRead { WAITING, FAILED, RETRY, OPEN }
+
+    private fun checkCardLayoutRead(phase: CardRead) {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val before = runStorage { services.preferencesFlow.first() }
+        val order = HomeCardModule.defaultOrderIds.reversed()
+        val hidden = setOf(HomeCardModule.EXAM_SUMMARY.id)
+        val wide = setOf(HomeCardModule.STUDY_FOCUS.id)
+        val first = HomeCardModule.fromId(order.first())!!.title
+        val failure = "档案偏好读取失败，点此重试"
+        val feedback = mutableListOf<String>()
+        val waiting = CompletableDeferred<Unit>()
+        val retrying = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var subscriptions = 0
+        lateinit var model: SettingsThemeViewModel
+        fun saveLayout() = runStorage { services.updateHomeCardLayout(order, hidden, wide) }
+        fun assertStored(expected: List<String> = order) {
+            val actual = runStorage { services.preferencesFlow.first() }
+            assertEquals(expected, actual.homeCardOrder)
+            assertEquals(hidden, actual.hiddenHomeCards)
+            assertEquals(wide, actual.fullWidthHomeCards)
+        }
+        fun open() = compose.onNodeWithText("调整卡片").performScrollTo().performClick()
+        fun down(title: String) = compose.onNodeWithContentDescription("下移 $title")
+        try {
+            if (phase != CardRead.OPEN) saveLayout()
+            // 首读与重试分别挂起。已展开的场景则让下一次真实写入触发订阅错误。
+            val source = services.preferencesFlow.onStart { subscriptions++ }.map { prefs ->
+                if (subscriptions == 1) {
+                    waiting.complete(Unit)
+                    when {
+                        phase == CardRead.WAITING -> release.await()
+                        phase != CardRead.OPEN || prefs.homeCardOrder == order -> throw IOException("模拟读取失败")
+                    }
+                } else {
+                    retrying.complete(Unit)
+                    release.await()
+                }
+                prefs
+            }
+            val factory = viewModelFactory { initializer { SettingsThemeViewModel(active, sessions, source) } }
+            compose.setContent {
+                CampusPreviewHarness(reduceMotion = true) {
+                    val key = SettingsThemeViewModel.key(active)
+                    val owner = rememberSettingsSessionViewModelStoreOwner(key)
+                    model = viewModel(viewModelStoreOwner = owner, key = key, factory = factory)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        SettingsThemeRouteSection(
+                            active.repository, { if (it != null) feedback += it }, { feedback.lastOrNull() }, {}, owner
+                        )
+                    }
+                }
+            }
+            runStorage { waiting.await() }
+            val oldAction = if (phase == CardRead.OPEN) {
+                compose.waitUntil(10_000L) { model.uiState.value.preferencesLoaded }
+                open()
+                val click = down("近期考试").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                saveLayout()
+                click
+            } else null
+            if (phase != CardRead.WAITING) awaitThemeText(failure)
+            fun retry() {
+                compose.onNodeWithText(failure).performScrollTo().performClick()
+                runStorage { retrying.await() }
+                compose.onNodeWithText(failure).assertDoesNotExist()
+            }
+            if (phase == CardRead.RETRY) retry()
+
+            // 旧页面如仍允许操作，走真实点击并等保存回执，直接回读档案确认是否被覆盖。
+            if (oldAction == null && compose.onAllNodesWithText("调整卡片").fetchSemanticsNodes().isNotEmpty()) {
+                open()
+                down("近期考试").performScrollTo().performClick()
+                compose.waitUntil(10_000L) { feedback.isNotEmpty() }
+            }
+            assertStored()
+            compose.onNodeWithText("调整卡片").assertDoesNotExist()
+            compose.onNodeWithText("恢复默认").assertDoesNotExist()
+            down("近期考试").assertDoesNotExist()
+            if (oldAction != null) compose.runOnIdle { oldAction() }
+            runStorage {
+                model.updateHomeCardLayout(emptyList(), emptySet(), emptySet())
+                model.resetHomeCardLayout()
+            }
+            compose.waitForIdle()
+            assertStored()
+            assertTrue(feedback.isEmpty())
+
+            if (phase == CardRead.FAILED || phase == CardRead.OPEN) retry()
+            release.complete(Unit)
+            awaitThemeText("调整卡片")
+            open()
+            compose.onNodeWithText("1. $first").assertExists()
+            down(first).performScrollTo().performClick()
+            compose.waitUntil(10_000L) { feedback.isNotEmpty() }
+            assertEquals(listOf("已更新首页卡片布局"), feedback)
+            assertStored(order.toMutableList().apply { add(1, removeAt(0)) })
+        } finally {
+            release.complete(Unit)
+            runStorage {
+                services.updateHomeCardLayout(before.homeCardOrder, before.hiddenHomeCards, before.fullWidthHomeCards)
+            }
+        }
     }
 
     @Test fun retryFirstReadResubscribesToProfileFlowAndRestoresStudio() {
