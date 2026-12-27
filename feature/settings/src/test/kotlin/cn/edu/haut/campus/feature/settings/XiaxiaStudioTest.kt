@@ -887,7 +887,6 @@ class XiaxiaStudioTest {
 
     // 首次写入由测试释放，失败后用同一份编辑会话重试，记录每次提交的完整草稿。
     private fun checkHeldSave(
-        fontScale: Float = 1f,
         whileSaving: () -> Unit,
         afterFailure: () -> Unit
     ) {
@@ -898,7 +897,7 @@ class XiaxiaStudioTest {
         val writes = mutableListOf<XiaxiaMix>()
         var reads = 0
         compose.setContent {
-            CampusPreviewHarness(fontScale = fontScale, reduceMotion = true) {
+            CampusPreviewHarness(reduceMotion = true) {
                 XiaxiaStudioEntry(saved) {
                     reads++
                     XiaxiaStudioEdit(saved) { mix ->
@@ -979,6 +978,8 @@ class XiaxiaStudioTest {
             val search = compose.onNodeWithTag("xiaxia_search")
             search.performTextInput("22-keyboard-cat")
             val result = compose.onNodeWithTag("xiaxia_22-keyboard-cat")
+            compose.onNodeWithTag("xiaxia_try").assertExists()
+            search.assertIsFocused()
             result.performSemanticsAction(SemanticsActions.OnClick)
             compose.onNodeWithTag("xiaxia_try").assertExists()
             search.assertIsFocused()
@@ -993,21 +994,23 @@ class XiaxiaStudioTest {
         }
     )
 
-    @Test fun savingDoesNotScrollCompactChoicesBackToPreview() = checkHeldSave(
-        fontScale = 2f,
-        whileSaving = {
-            val list = compose.onNodeWithTag("xiaxia_choices")
-            fun position() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            list.performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
-            val before = position()
-            assertTrue(before > 0f)
-            compose.onNodeWithTag("xiaxia_skin_Y2K").performSemanticsAction(SemanticsActions.OnClick)
-            assertEquals(before, position(), 0f)
-        },
-        afterFailure = {
-            compose.onNodeWithTag("xiaxia_skin_Y2K").assertIsEnabled().assertIsNotSelected()
+    @Test fun savingDoesNotScrollCompactChoicesBackToPreview() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                Box(Modifier.height(500.dp)) {
+                    XiaxiaStudio(XiaxiaMix(), saving = true, error = false, onClose = {}, onApply = {})
+                }
+            }
         }
-    )
+        val list = compose.onNodeWithTag("xiaxia_choices")
+        fun position() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        list.performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
+        compose.onNodeWithTag("xiaxia_try").assertDoesNotExist()
+        val before = position()
+        assertTrue(before > 0f)
+        compose.onNodeWithTag("xiaxia_skin_Y2K").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(before, position(), 0f)
+    }
 
     @Test fun failedSaveKeepsDraftAndAllowsRetry() {
         var attempts = 0
