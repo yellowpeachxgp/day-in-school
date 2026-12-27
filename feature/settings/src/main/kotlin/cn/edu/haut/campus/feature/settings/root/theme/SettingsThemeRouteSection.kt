@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
@@ -147,11 +148,25 @@ fun SettingsThemeRouteSection(
 
     // 同档案、同数字世代也可能换宿主，首份偏好和未完成的弹窗须一起隔离。
     key(viewModel) {
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val state = viewModel.uiState.collectAsStateWithLifecycle().value
+        // 冻结产生点击的那一帧。协程真正执行时不能借用新一轮读取的就绪状态。
+        fun commitLayout(replacement: HomeCardLayout?) {
+            scope.launch {
+                try {
+                    if (viewModel.commitHomeCardLayout(state, replacement)) {
+                        onFeedback(if (replacement == null) "已恢复默认首页卡片布局" else "已更新首页卡片布局")
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: java.io.IOException) {
+                    onFeedback("卡片布局保存失败，请重试")
+                }
+            }
+        }
         ThemePaletteAndCardLayoutSection(
                 prefs = state.prefs,
-                xiaxiaReady = state.preferencesLoaded,
-                retryXiaxiaPreferences = if (state.preferencesReadFailed) viewModel::retryPreferences else null,
+                preferencesLoaded = state.preferencesLoaded,
+                retryPreferences = if (state.preferencesReadFailed) viewModel::retryPreferences else null,
                 openXiaxiaEdit = {
                     freezeXiaxiaWithFeedback(currentFeedback, onFeedback) {
                         val token = viewModel.captureXiaxiaMixWriteToken()
@@ -238,17 +253,9 @@ fun SettingsThemeRouteSection(
                     }
                 },
                 onUpdateCardLayout = { order, hidden, fullWidth ->
-                    scope.launch {
-                        viewModel.updateHomeCardLayout(order, hidden, fullWidth)
-                        onFeedback("已更新首页卡片布局")
-                    }
+                    commitLayout(HomeCardLayout(order, hidden, fullWidth))
                 },
-                onResetCardLayout = {
-                    scope.launch {
-                        viewModel.resetHomeCardLayout()
-                        onFeedback("已恢复默认首页卡片布局")
-                    }
-                }
+                onResetCardLayout = { commitLayout(null) }
         )
     }
 }

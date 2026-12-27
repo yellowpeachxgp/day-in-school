@@ -14,6 +14,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** 只冻结编辑所依赖的三个布局字段，其他偏好变化不应导致编辑冲突。 */
+data class HomeCardLayout(val order: List<String>, val hidden: Set<String>, val fullWidth: Set<String>) {
+    constructor(prefs: AppPreferencesState) : this(prefs.homeCardOrder, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
+}
+
 /**
  * W0-05 过渡期校园服务薄协调 Repository。
  * 本批逐步委托 AppPreferences/ReminderSettings/Utility/CampusContent/ExtensionPluginRegistry；
@@ -183,6 +188,13 @@ class CampusServicesRepository internal constructor(
     ) = appPreferencesStore.updateHomeCardLayout(order, hidden, fullWidth)
 
     suspend fun resetHomeCardLayout() = appPreferencesStore.resetHomeCardLayout()
+
+    /** replacement 为空表示恢复默认。排队结束后仍须确认来源页面和存储基线有效。 */
+    suspend fun commitHomeCardLayout(
+        expected: HomeCardLayout,
+        replacement: HomeCardLayout?,
+        isCurrent: () -> Boolean
+    ): Boolean = appPreferencesStore.commitHomeCardLayout(expected, replacement, isCurrent)
 
     suspend fun getActiveThemeAccentArgb(): Int = appPreferencesStore.getActiveThemeAccentArgb()
 

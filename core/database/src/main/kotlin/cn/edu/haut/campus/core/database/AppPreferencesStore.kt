@@ -74,6 +74,15 @@ internal class AppPreferencesStore(
         environment.notifyScheduleOrPolicyChanged(reason)
     }
 
+    private fun Preferences.homeCardLayout(): HomeCardLayout {
+        val rawWidth = this[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS]
+        return HomeCardLayout(
+            HomeCardModule.normalizeOrderIds(this[CampusRepositoryPrefKeys.HOME_CARD_ORDER]?.split(",").orEmpty()),
+            HomeCardModule.normalizeHiddenIds(decodeCsvSet(this[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS])),
+            HomeCardModule.normalizeFullWidthIds(rawWidth?.let(::decodeCsvSet))
+        )
+    }
+
     val preferencesFlow: Flow<AppPreferencesState> = preferences.data
         .onStart {
             migrateLegacyAcademicCredentialsIfNeeded()
@@ -97,26 +106,7 @@ internal class AppPreferencesStore(
             credentialResult == AcademicCredentialReadResult.ReauthenticationRequired ||
             (prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] != null && savedStudentId == null)
         val reminderConfig = extractReminderConfig(prefs)
-        val rawOrder = prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER]
-            ?.split(",")
-            ?.map { it.trim() }
-            .orEmpty()
-        val normalizedOrder = HomeCardModule.normalizeOrderIds(rawOrder)
-        val hiddenSet = HomeCardModule.normalizeHiddenIds(
-            prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS]
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                ?.toSet()
-                ?: emptySet()
-        )
-        val fullWidthSet = HomeCardModule.normalizeFullWidthIds(
-            prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS]
-                ?.let { raw ->
-                    if (raw == HomeCardModule.EMPTY_SET_SENTINEL) setOf(HomeCardModule.EMPTY_SET_SENTINEL)
-                    else raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
-                }
-        )
+        val layout = prefs.homeCardLayout()
 
         AppPreferencesState(
             gpaPrivacyShieldEnabled = prefs[CampusRepositoryPrefKeys.GPA_PRIVACY] ?: false,
@@ -149,9 +139,9 @@ internal class AppPreferencesStore(
                 ?.split(",")
                 ?.mapNotNull { it.trim().toLongOrNull() }
                 .orEmpty(),
-            homeCardOrder = normalizedOrder,
-            hiddenHomeCards = hiddenSet,
-            fullWidthHomeCards = fullWidthSet,
+            homeCardOrder = layout.order,
+            hiddenHomeCards = layout.hidden,
+            fullWidthHomeCards = layout.fullWidth,
             timelineZoomScale = ThemeVisualDefaults.clampTimelineZoomScale(
                 prefs[CampusRepositoryPrefKeys.TIMELINE_SCALE] ?: ThemeVisualDefaults.DEFAULT_TIMELINE_ZOOM_SCALE
             ),
@@ -477,22 +467,38 @@ internal class AppPreferencesStore(
         hidden: Set<String>,
         fullWidth: Set<String>
     ) {
-        val normalizedOrder = HomeCardModule.normalizeOrderIds(order)
-        val normalizedHidden = HomeCardModule.normalizeHiddenIds(hidden)
-        preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER] = normalizedOrder.joinToString(",")
-            prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS] = normalizedHidden.joinToString(",")
-            prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS] =
-                if (fullWidth.isEmpty()) HomeCardModule.EMPTY_SET_SENTINEL else fullWidth.joinToString(",")
-        }
+        commitHomeCardLayout(null, HomeCardLayout(order, hidden, fullWidth)) { true }
     }
 
     suspend fun resetHomeCardLayout() {
+        commitHomeCardLayout(null, null) { true }
+    }
+
+    suspend fun commitHomeCardLayout(
+        expected: HomeCardLayout?,
+        replacement: HomeCardLayout?,
+        isCurrent: () -> Boolean
+    ): Boolean {
+        var committed = false
         preferences.edit { prefs ->
-            prefs.remove(CampusRepositoryPrefKeys.HOME_CARD_ORDER)
-            prefs.remove(CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS)
-            prefs.remove(CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS)
+            // 读取与写入必须在同一笔事务内，防止从另一页更新后被旧点击覆盖。
+            if (!isCurrent() || (expected != null && prefs.homeCardLayout() != expected)) return@edit
+            if (replacement == null) {
+                prefs.remove(CampusRepositoryPrefKeys.HOME_CARD_ORDER)
+                prefs.remove(CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS)
+                prefs.remove(CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS)
+            } else {
+                prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER] =
+                    HomeCardModule.normalizeOrderIds(replacement.order).joinToString(",")
+                prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS] =
+                    HomeCardModule.normalizeHiddenIds(replacement.hidden).joinToString(",")
+                prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS] =
+                    if (replacement.fullWidth.isEmpty()) HomeCardModule.EMPTY_SET_SENTINEL
+                    else replacement.fullWidth.joinToString(",")
+            }
+            committed = true
         }
+        return committed
     }
 
     suspend fun getActiveThemeAccentArgb(): Int {

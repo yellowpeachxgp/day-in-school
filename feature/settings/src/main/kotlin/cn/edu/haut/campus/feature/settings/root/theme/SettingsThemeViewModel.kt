@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
@@ -85,9 +86,15 @@ class SettingsThemeViewModel internal constructor(
         repository.campusServicesRepository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
     override suspend fun resetWallpaperVisualParams() = repository.campusServicesRepository.resetWallpaperVisualParams()
     override suspend fun clearCustomWallpaperTheme() = repository.campusServicesRepository.clearCustomWallpaperTheme()
-    override suspend fun updateHomeCardLayout(order: List<String>, hidden: Set<String>, fullWidth: Set<String>) =
-        repository.campusServicesRepository.updateHomeCardLayout(order, hidden, fullWidth)
-    override suspend fun resetHomeCardLayout() = repository.campusServicesRepository.resetHomeCardLayout()
+    override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean {
+        fun current() = source.preferencesLoaded && uiState.value === source &&
+            isSessionValidForEmission() && sessions.currentSnapshot() === session
+        if (!current()) return false
+        val committed = repository.campusServicesRepository.commitHomeCardLayout(
+            HomeCardLayout(source.prefs), replacement, ::current
+        )
+        return committed && isSessionValidForEmission() && sessions.currentSnapshot() === session
+    }
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = SettingsThemeUiState()

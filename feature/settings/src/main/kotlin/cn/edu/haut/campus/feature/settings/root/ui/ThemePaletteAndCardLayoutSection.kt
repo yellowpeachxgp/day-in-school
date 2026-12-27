@@ -127,13 +127,12 @@ internal fun ThemePaletteAndCardLayoutSection(
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
     openXiaxiaEdit: suspend () -> XiaxiaStudioEdit = { XiaxiaStudioEdit(prefs.xiaxia) {} },
-    xiaxiaReady: Boolean = true,
-    retryXiaxiaPreferences: (() -> Unit)? = null,
+    preferencesLoaded: Boolean = true,
+    retryPreferences: (() -> Unit)? = null,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val largeFont = isSecondaryLargeFontScale()
     var expandCustomPalette by remember { mutableStateOf(prefs.themePaletteKey == "CUSTOM") }
-    var expandCardManager by remember { mutableStateOf(false) }
     var localWallpaperAlpha by remember(prefs.wallpaperAlpha) { mutableFloatStateOf(prefs.wallpaperAlpha) }
     var localWallpaperBlur by remember(prefs.wallpaperBlurDp) { mutableFloatStateOf(prefs.wallpaperBlurDp) }
     var localCardAlpha by remember(prefs.wallpaperCardAlpha) { mutableFloatStateOf(prefs.wallpaperCardAlpha) }
@@ -249,8 +248,8 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             XiaxiaStudioEntry(
                 prefs.xiaxia,
-                enabled = xiaxiaReady,
-                retryPreferences = retryXiaxiaPreferences,
+                enabled = preferencesLoaded,
+                retryPreferences = retryPreferences,
                 openEdit = openXiaxiaEdit
             )
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
@@ -999,7 +998,16 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             XPeachInsetDivider(verticalPadding = SpacingTokens.Regular)
 
-            // 4. 首页模块化卡片排序与显隐管理
+            // 4. 整个编辑区随读取失效立即退出组合，清除已展开的卡片和退出动画中的旧操作。
+            if (!preferencesLoaded) {
+                if (retryPreferences != null) {
+                    TextButton(onClick = retryPreferences) { Text("卡片布局读取失败，点此重试") }
+                } else {
+                    Text(stringResource(R.string.settings_sec_theme_loading_title))
+                }
+                return@XPeachCard
+            }
+            var expandCardManager by remember { mutableStateOf(false) }
             val totalCards = HomeCardModule.defaultOrderIds.size
             val visibleCount = (totalCards - prefs.hiddenHomeCards.size).coerceAtLeast(0)
             FlowRow(

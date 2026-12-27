@@ -34,6 +34,8 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import cn.edu.haut.campus.core.model.HomeCardModule
+import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
 import cn.edu.haut.campus.feature.today.preview.TodayStageNPreviewHarness
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
@@ -73,19 +75,28 @@ class TodayAccessibilitySemanticsTest {
 
     @Test
     fun cardLayoutBlocksBothEntrancesUntilPreferencesArrive() {
-        val initial = cn.edu.haut.campus.feature.today.state.TodayUiState(status = TodayScreenStatus.CONTENT)
+        val initial = TodayUiState(status = TodayScreenStatus.CONTENT)
         var state by mutableStateOf(initial)
-        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) }
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
         composeRule.onNodeWithText("常用功能").assertExists()
         composeRule.onNodeWithText("编辑").assertDoesNotExist()
-        val hidden = cn.edu.haut.campus.core.model.HomeCardModule.defaultOrderIds.toSet()
+        val hidden = HomeCardModule.defaultOrderIds.toSet()
         composeRule.runOnIdle { state = initial.copy(prefs = initial.prefs.copy(hiddenHomeCards = hidden)) }
         composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").assertDoesNotExist()
         composeRule.runOnIdle { state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT).copy(prefs = state.prefs) }
         composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").performScrollTo().performClick()
         composeRule.onNodeWithText("卡片管理").assertExists()
-        composeRule.runOnIdle { state = initial }
+        composeRule.runOnIdle { state = state.copy(preferencesLoaded = false, preferencesReadFailed = true) }
         composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").assertDoesNotExist()
+        composeRule.onNodeWithText("重试读取卡片布局").performScrollTo().performClick()
+        assertEquals(listOf(TodayUiAction.RetryPreferences), actions)
+        composeRule.runOnIdle { state = initial }
+        composeRule.onNodeWithText("编辑").assertDoesNotExist()
+        composeRule.runOnIdle { state = initial.copy(preferencesLoaded = true) }
+        composeRule.onNodeWithText("编辑").performScrollTo().performClick()
+        composeRule.onNodeWithText("卡片管理").assertExists()
     }
 
     @Test

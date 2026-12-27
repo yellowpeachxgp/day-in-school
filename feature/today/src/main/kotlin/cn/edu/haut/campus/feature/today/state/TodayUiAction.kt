@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.today.state
 
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.SnoozeChoice
@@ -32,12 +33,8 @@ sealed interface TodayUiAction {
     data class StopSeatDelegation(val plan: LibraryBookingPlanEntity) : TodayUiAction
     data object DismissSeatStopFeedback : TodayUiAction
 
-    data class SaveHomeCardLayout(
-        val order: List<String>,
-        val hidden: Set<String>,
-        val fullWidth: Set<String>
-    ) : TodayUiAction
-    data object ResetHomeCardLayout : TodayUiAction
+    data class CommitHomeCardLayout(val expected: HomeCardLayout, val replacement: HomeCardLayout?) : TodayUiAction
+    data object RetryPreferences : TodayUiAction
 
     data class SetMealRecommendEnabled(val enabled: Boolean) : TodayUiAction
     data class SaveCanteenDishReview(

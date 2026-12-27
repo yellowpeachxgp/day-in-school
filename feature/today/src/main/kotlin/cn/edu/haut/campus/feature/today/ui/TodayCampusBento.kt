@@ -103,7 +103,8 @@ internal fun TodayCampusBentoSection(
     competitionsCount: Int = PresetCampusCommunityCatalog.defaultCompetitions.size,
     mealRecommendation: ClassEndMealRecommendation,
     onOpenDiningDialog: () -> Unit,
-    onOpenCustomizer: () -> Unit,
+    onOpenCustomizer: (() -> Unit)?,
+    onRetryPreferences: (() -> Unit)?,
     onNavigateToGrades: () -> Unit,
     onNavigateToMapWithRoom: (String) -> Unit,
     onNavigateToFocus: () -> Unit,
@@ -124,11 +125,15 @@ internal fun TodayCampusBentoSection(
         title = stringResource(R.string.cis_today_section_common_features),
         modifier = Modifier.padding(horizontal = SpacingTokens.Xxs),
         trailing = {
-            XPeachFilterPill(
-                label = stringResource(R.string.cis_today_action_edit_cards),
-                selected = false,
-                onClick = onOpenCustomizer
-            )
+            when {
+                onOpenCustomizer != null -> XPeachFilterPill(
+                    label = stringResource(R.string.cis_today_action_edit_cards),
+                    selected = false,
+                    onClick = onOpenCustomizer
+                )
+                onRetryPreferences != null -> CampusTextButton("重试读取卡片布局", onRetryPreferences)
+                else -> Text("正在读取卡片布局", style = MaterialTheme.typography.bodySmall)
+            }
         }
     )
 
@@ -373,6 +378,7 @@ internal fun TodayCampusBentoSection(
         .mapNotNull { specsById[it] }
 
     if (visibleSpecs.isEmpty()) {
+        if (onOpenCustomizer == null) return
         XPeachWell(
             modifier = Modifier
                 .fillMaxWidth()

@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -333,8 +334,9 @@ class XiaxiaStudioTest {
             down("近期考试").assertDoesNotExist()
             if (oldAction != null) compose.runOnIdle { oldAction() }
             runStorage {
-                model.updateHomeCardLayout(emptyList(), emptySet(), emptySet())
-                model.resetHomeCardLayout()
+                val source = model.uiState.value
+                assertFalse(model.commitHomeCardLayout(source, HomeCardLayout(emptyList(), emptySet(), emptySet())))
+                assertFalse(model.commitHomeCardLayout(source, null))
             }
             compose.waitForIdle()
             assertStored()
@@ -348,7 +350,19 @@ class XiaxiaStudioTest {
             down(first).performScrollTo().performClick()
             compose.waitUntil(10_000L) { feedback.isNotEmpty() }
             assertEquals(listOf("已更新首页卡片布局"), feedback)
-            assertStored(order.toMutableList().apply { add(1, removeAt(0)) })
+            val moved = order.toMutableList().apply { add(1, removeAt(0)) }
+            assertStored(moved)
+            // 另一入口已提交后，旧布局即使仍在排队也不能保存或重置。
+            runStorage {
+                val stale = HomeCardLayout(order, hidden, wide)
+                assertFalse(services.commitHomeCardLayout(stale, stale) { true })
+                assertFalse(services.commitHomeCardLayout(stale, null) { true })
+            }
+            assertStored(moved)
+            compose.onNodeWithText("恢复默认").performScrollTo().performClick()
+            compose.waitUntil(10_000L) { feedback.size == 2 }
+            assertEquals("已恢复默认首页卡片布局", feedback.last())
+            assertEquals(HomeCardLayout(before), HomeCardLayout(runStorage { services.preferencesFlow.first() }))
         } finally {
             release.complete(Unit)
             runStorage {

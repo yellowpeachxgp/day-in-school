@@ -87,6 +87,8 @@ data class TodayUiState(
     val examSchedules: List<ExamScheduleItem> = emptyList(),
     val unscheduledCourses: List<UnscheduledAcademicCourseEntity> = emptyList(),
     val prefs: AppPreferencesState = AppPreferencesState(),
+    val preferencesLoaded: Boolean = false,
+    val preferencesReadFailed: Boolean = false,
     val activeFocusSession: FocusSessionDomain? = null,
     val completedFocusSessions: List<FocusSessionDomain> = emptyList(),
     val onlineRooms: List<UtilityOnlineRoomDomain> = emptyList(),

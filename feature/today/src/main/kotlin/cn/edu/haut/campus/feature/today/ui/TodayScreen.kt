@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.today.ui
 
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -911,7 +912,10 @@ private fun TodayLegacyContent(
                 competitionsCount = prefs.campusCommunityCatalog.competitions.size,
                 mealRecommendation = mealRecommendation,
                 onOpenDiningDialog = { showDiningDialog = true },
-                onOpenCustomizer = { showCardCustomizerDialog = true },
+                onOpenCustomizer = if (state.preferencesLoaded) ({ showCardCustomizerDialog = true }) else null,
+                onRetryPreferences = if (state.preferencesReadFailed) {
+                    { onAction(TodayUiAction.RetryPreferences) }
+                } else null,
                 onNavigateToGrades = onNavigateToGrades,
                 onNavigateToMapWithRoom = onNavigateToMapWithRoom,
                 onNavigateToFocus = onNavigateToFocus,
@@ -935,20 +939,23 @@ private fun TodayLegacyContent(
     }
 
     if (showCardCustomizerDialog) {
-        HomeCardLayoutCustomizerDialog(
-            currentOrder = prefs.homeCardOrder,
-            currentHidden = prefs.hiddenHomeCards,
-            currentFullWidth = prefs.fullWidthHomeCards,
-            onSave = { newOrder, newHidden, newFullWidth ->
-                onAction(TodayUiAction.SaveHomeCardLayout(newOrder, newHidden, newFullWidth))
+        val baseline = remember { HomeCardLayout(prefs) }
+        if (!state.preferencesLoaded || baseline != HomeCardLayout(prefs)) {
+            LaunchedEffect(Unit) { showCardCustomizerDialog = false }
+        } else {
+            fun commit(replacement: HomeCardLayout?) {
+                onAction(TodayUiAction.CommitHomeCardLayout(baseline, replacement))
                 showCardCustomizerDialog = false
-            },
-            onResetDefault = {
-                onAction(TodayUiAction.ResetHomeCardLayout)
-                showCardCustomizerDialog = false
-            },
-            onDismiss = { showCardCustomizerDialog = false }
-        )
+            }
+            HomeCardLayoutCustomizerDialog(
+                currentOrder = baseline.order,
+                currentHidden = baseline.hidden,
+                currentFullWidth = baseline.fullWidth,
+                onSave = { order, hidden, wide -> commit(HomeCardLayout(order, hidden, wide)) },
+                onResetDefault = { commit(null) },
+                onDismiss = { showCardCustomizerDialog = false }
+            )
+        }
     }
 
     if (supportsHautServices && showDiningDialog) {
