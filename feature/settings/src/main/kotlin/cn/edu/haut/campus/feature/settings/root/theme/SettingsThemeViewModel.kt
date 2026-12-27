@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.update
 class SettingsThemeViewModel internal constructor(
     private val session: ActiveSession,
     private val sessions: AccountSessionCoordinator,
-    private val preferencesFlow: Flow<AppPreferencesState>
+    private val preferencesFlow: Flow<AppPreferencesState>,
+    private val writeLayout: suspend (HomeCardLayout, HomeCardLayout?, () -> Boolean) -> Boolean =
+        session.repository.campusServicesRepository::commitHomeCardLayout
 ) : ProfileSessionScopedViewModel(session.repository, sessions.states), SettingsThemeUiAction {
     constructor(session: ActiveSession, sessions: AccountSessionCoordinator) :
         this(session, sessions, session.repository.campusServicesRepository.preferencesFlow)
@@ -96,9 +98,7 @@ class SettingsThemeViewModel internal constructor(
                 HomeCardLayout(latest.prefs) == expected && isSessionValidForEmission() && sessions.currentSnapshot() === session
         }
         if (!current()) return false
-        val committed = repository.campusServicesRepository.commitHomeCardLayout(
-            expected, replacement, ::current
-        )
+        val committed = writeLayout(expected, replacement, ::current)
         return committed && isSessionValidForEmission() && sessions.currentSnapshot() === session
     }
 

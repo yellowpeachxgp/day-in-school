@@ -24,6 +24,7 @@ import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.model.*
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeViewModel
@@ -37,6 +38,7 @@ import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import java.io.IOException
@@ -243,6 +245,106 @@ class XiaxiaStudioTest {
         suite.assertIsSelected()
         themeOption("白桃乌龙", Role.RadioButton).assertIsSelected()
         assertEquals(1, refreshes())
+    }
+
+    @Test fun layoutFeedbackReplacesPreviousSuccessOnConflict() = checkLayoutFeedback(LayoutResult.CONFLICT)
+    @Test fun layoutFeedbackIgnoresLateSuccessAfterConflict() = checkLayoutFeedback(LayoutResult.OVERLAP)
+    @Test fun layoutFeedbackReportsCurrentWriteError() = checkLayoutFeedback(LayoutResult.ERROR)
+    @Test fun layoutFeedbackDropsOldHostConflict() = checkLayoutFeedback(LayoutResult.HOST_CONFLICT)
+    @Test fun layoutFeedbackDropsOldHostError() = checkLayoutFeedback(LayoutResult.HOST_ERROR)
+    @Test fun layoutFeedbackDropsOldSessionConflict() = checkLayoutFeedback(LayoutResult.SESSION_CONFLICT)
+    @Test fun layoutFeedbackDropsOldSessionError() = checkLayoutFeedback(LayoutResult.SESSION_ERROR)
+
+    private enum class LayoutResult { CONFLICT, OVERLAP, ERROR, HOST_CONFLICT, HOST_ERROR, SESSION_CONFLICT, SESSION_ERROR }
+
+    private fun checkLayoutFeedback(result: LayoutResult) {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val before = runStorage { services.preferencesFlow.first() }
+        val release = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val jobs = mutableListOf<Job>()
+        var host by mutableIntStateOf(0)
+        val messages = mutableListOf<String?>()
+        val conflict = result == LayoutResult.CONFLICT || result == LayoutResult.OVERLAP
+        val switch = result == LayoutResult.SESSION_ERROR || result == LayoutResult.SESSION_CONFLICT
+        try {
+            val source = runStorage {
+                services.resetHomeCardLayout()
+                services.preferencesFlow.first()
+            }
+            // 保持同一帧的摘要，第二次点击真实进入事务并因原值不符被拒绝。
+            val factory = viewModelFactory {
+                initializer {
+                    SettingsThemeViewModel(active, sessions, flowOf(source)) { expected, replacement, current ->
+                        jobs += currentCoroutineContext().job
+                        val saved = conflict && services.commitHomeCardLayout(expected, replacement, current)
+                        if (jobs.size == 1 && result != LayoutResult.CONFLICT) {
+                            entered.complete(Unit)
+                            // 模拟已经进入底层的写入，即使宿主离开，仍可能晚到异常或拒绝。
+                            withContext(NonCancellable) { release.await() }
+                        }
+                        when (result) {
+                            LayoutResult.ERROR, LayoutResult.HOST_ERROR, LayoutResult.SESSION_ERROR ->
+                                throw IOException("模拟卡片布局保存失败")
+                            else -> saved
+                        }
+                    }
+                }
+            }
+            compose.setContent {
+                CampusPreviewHarness(reduceMotion = true) {
+                    val key = SettingsThemeViewModel.key(active)
+                    val owner = rememberSettingsSessionViewModelStoreOwner("$key-$host")
+                    viewModel<SettingsThemeViewModel>(viewModelStoreOwner = owner, key = key, factory = factory)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        SettingsThemeRouteSection(active.repository, { messages += it }, { messages.lastOrNull() }, {}, owner)
+                    }
+                }
+            }
+            awaitThemeText("调整卡片")
+            compose.onNodeWithText("调整卡片").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("下移 近期考试").performScrollTo().performClick()
+            if (result == LayoutResult.CONFLICT) {
+                compose.waitUntil(10_000L) { jobs.isNotEmpty() && jobs.first().isCompleted }
+                assertEquals("已更新首页卡片布局", messages.lastOrNull())
+            } else {
+                runStorage { entered.await() }
+            }
+            when {
+                conflict -> {
+                    compose.onNodeWithText("恢复默认").performScrollTo().performClick()
+                    compose.waitUntil(10_000L) { jobs.size == 2 && jobs.last().isCompleted }
+                }
+                switch -> runStorage {
+                    val next = sessions.createOfflineProfile(SchoolDirectory.hautProfile(), "模拟布局切换")
+                    sessions.switchProfile(next.id)
+                }
+                result != LayoutResult.ERROR -> compose.runOnIdle { host++ }
+            }
+            compose.waitForIdle()
+            release.complete(Unit)
+            runStorage { jobs.first().join() }
+            compose.waitForIdle()
+            when {
+                conflict -> {
+                    assertEquals("第二次恢复默认不能覆盖第一次修改", source.homeCardOrder[1],
+                        runStorage { services.preferencesFlow.first().homeCardOrder.first() })
+                    assertEquals("首页卡片布局已变化，本次操作未保存，请重新调整", messages.lastOrNull())
+                }
+                result == LayoutResult.ERROR -> assertEquals(listOf("卡片布局保存失败，请重试"), messages)
+                else -> assertTrue("旧宿主或已失效会话不应出现任何回执", messages.isEmpty())
+            }
+        } finally {
+            release.complete(Unit)
+            runStorage {
+                val current = if (switch) sessions.switchProfile(active.profileId) else active
+                current.repository.campusServicesRepository.updateHomeCardLayout(
+                    before.homeCardOrder, before.hiddenHomeCards, before.fullWidthHomeCards
+                )
+            }
+        }
     }
 
     @Test fun cardLayoutWaitsForFirstRead() = checkCardLayoutRead(CardRead.WAITING)
