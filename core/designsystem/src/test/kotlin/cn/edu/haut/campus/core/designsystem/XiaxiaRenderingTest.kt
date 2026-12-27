@@ -186,6 +186,38 @@ class XiaxiaRenderingTest {
         }
     }
 
+    @Test fun rangeInspiredTracksKeepOneSliderAndOneBusinessValue() {
+        var id by mutableStateOf("33-slider-range")
+        var value by mutableStateOf(.5f)
+        var finishes = 0
+        compose.setContent {
+            HautCampusTheme(xiaxia = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to id))) {
+                XiaxiaSlider(
+                    value = value,
+                    onValueChange = { value = it },
+                    modifier = Modifier.testTag("singleRangeSlider"),
+                    onValueChangeFinished = { finishes++ }
+                )
+            }
+        }
+        for ((index, effect) in listOf("33-slider-range", "18-mono-slider").withIndex()) {
+            compose.runOnIdle { id = effect; value = .5f }
+            compose.onAllNodes(
+                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,
+                    androidx.compose.ui.semantics.Role.Slider)
+            ).assertCountEquals(1)
+            compose.onNodeWithTag("singleRangeSlider").assertRangeInfoEquals(
+                androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f)
+            ).performTouchInput {
+                swipe(percentOffset(.08f, .5f), percentOffset(.92f, .5f), 220)
+            }
+            compose.runOnIdle {
+                assertTrue("$effect 仍应写入单值", value > .8f)
+                assertEquals((index + 1), finishes)
+            }
+        }
+    }
+
     @Test fun rotaryTapDragAndAccessibilityShareSteppedBusinessValues() {
         var id by mutableStateOf("34-knob-detent")
         var value by mutableStateOf(2f)

@@ -150,6 +150,32 @@ internal fun DrawScope.drawSliderTrack(
     drawLine(quiet, Offset(0f,y), Offset(w,y), thick, StrokeCap.Round)
     drawLine(active, Offset(0f,y), Offset(x,y), thick, StrokeCap.Round)
     when (path) {
+        // 当前校园控件没有双值范围业务。第 33 期保留原单值 Slider，双轨只表达视觉风格，
+        // 两条轨道共用同一个业务值和同一个滑块，避免凭动效新增第二个写入通道。
+        "33-slider-range" -> {
+            val lane = y * .23f
+            drawLine(quiet.copy(.72f), Offset(0f, y - lane), Offset(w, y - lane), thick * .62f, StrokeCap.Round)
+            drawLine(quiet.copy(.72f), Offset(0f, y + lane), Offset(w, y + lane), thick * .62f, StrokeCap.Round)
+            drawLine(tone, Offset(0f, y - lane), Offset(x, y - lane), thick * .62f, StrokeCap.Round)
+            drawLine(tone, Offset(0f, y + lane), Offset(x, y + lane), thick * .62f, StrokeCap.Round)
+            drawLine(tone.copy(.72f), Offset(x, y - lane), Offset(x, y + lane), thick * .48f, StrokeCap.Round)
+            repeat(n) { i ->
+                val tick = (i + .5f) / n
+                val mark = if (tick <= p) tone else quiet.copy(.52f)
+                drawLine(mark, Offset(w * tick, y - lane * 1.45f), Offset(w * tick, y + lane * 1.45f), thick * .3f)
+            }
+        }
+        // 第 18 期的单色范围筛选在当前页面仍是单值试用。方形刻度是装饰，语义节点仍只有一个。
+        "18-mono-slider" -> {
+            val mono = neutral.copy(.72f)
+            drawLine(mono, Offset(0f, y), Offset(w, y), thick * .72f, StrokeCap.Square)
+            drawLine(active, Offset(0f, y), Offset(x, y), thick * .72f, StrokeCap.Square)
+            repeat(n) { i ->
+                val tick = (i + .5f) / n
+                val mark = if (tick <= p) active else neutral.copy(.56f)
+                drawRect(mark, Offset(w * tick - thick * .18f, y - y * .72f), Size(thick * .36f, y * 1.44f))
+            }
+        }
         "28-volume-string", "33-slider-elastic", "33-slider-gravity" -> {
             val deflect = if (path == "33-slider-gravity") sin(p*TAU*.5f)*.86f else -lag*3.8f
             var last = Offset(0f,y)
