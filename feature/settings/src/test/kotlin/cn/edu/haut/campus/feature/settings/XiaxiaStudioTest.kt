@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -144,6 +146,101 @@ class XiaxiaStudioTest {
         tap("open")
         compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
         compose.runOnIdle { assertEquals(1, captures) }
+    }
+
+    private fun withInkThemeRoute(check: (ActiveSession, List<String>, () -> Int) -> Unit) {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val before = runStorage { services.preferencesFlow.first() }
+        val messages = mutableListOf<String>()
+        var refreshes = 0
+        try {
+            runStorage {
+                services.applyCuratedThemePreset("FRESH_BREEZE", "MINT_BREEZE")
+                services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), sessions.captureXiaxiaMixWriteToken(active))
+            }
+            compose.setContent {
+                CampusPreviewHarness(reduceMotion = true) {
+                    val owner = rememberSettingsSessionViewModelStoreOwner(SettingsThemeViewModel.key(active))
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        SettingsThemeRouteSection(
+                            active.repository, { if (it != null) messages += it }, { messages.lastOrNull() },
+                            { refreshes++ }, owner
+                        )
+                    }
+                }
+            }
+            awaitThemeText("墨晶 · ")
+            check(active, messages) { refreshes }
+        } finally {
+            runStorage {
+                services.applyCuratedThemePreset(before.uiDesignStyle, before.themePaletteKey)
+                services.setUseDynamicColor(before.useDynamicColor)
+                services.setXiaxiaMix(before.xiaxia, sessions.captureXiaxiaMixWriteToken(active))
+            }
+        }
+    }
+
+    private fun awaitThemeText(text: String) {
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun themeOption(label: String, role: Role) =
+        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
+
+    @Test fun overriddenPaletteKeepsSavedSelectionSeparateFromActiveColor() = withInkThemeRoute { active, messages, refreshes ->
+        val services = active.repository.campusServicesRepository
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val blue = themeOption("工大蓝", Role.RadioButton)
+        blue.performScrollTo().performClick()
+        compose.waitUntil(10_000L) { messages.isNotEmpty() }
+        assertEquals("HAUT_BLUE", runStorage { services.preferencesFlow.first().themePaletteKey })
+        assertEquals("已保存基础配色「工大蓝」，当前使用「墨晶」配色", messages.single())
+        awaitThemeText("已保存的基础配色为「工大蓝」")
+        blue.assertIsNotSelected().assert(hasStateDescription("已保存为基础配色，当前使用「墨晶」配色"))
+        compose.onNodeWithText("夏夏 · 墨晶配色").assertExists()
+        runStorage {
+            services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK, keepPalette = true), sessions.captureXiaxiaMixWriteToken(active))
+        }
+        awaitThemeText("清新森系 · 工大蓝")
+        blue.assertIsSelected()
+        compose.onNodeWithText("夏夏 · 墨晶配色").assertDoesNotExist()
+        runStorage { services.setXiaxiaMix(XiaxiaMix(), sessions.captureXiaxiaMixWriteToken(active)) }
+        awaitThemeText("原有外观 · ")
+        blue.assertIsSelected().performScrollTo().performClick()
+        compose.waitUntil(10_000L) { messages.size == 2 }
+        assertEquals("已切换为工大校徽深蓝 (#053968)", messages.last())
+        assertEquals(2, refreshes())
+    }
+
+    @Test fun overriddenSuiteAndDynamicColorReportSavedChoiceAndRestoreIt() = withInkThemeRoute { active, messages, refreshes ->
+        val services = active.repository.campusServicesRepository
+        val suite = themeOption("白桃乌龙", Role.Tab)
+        suite.performScrollTo().performClick()
+        compose.waitUntil(10_000L) { messages.isNotEmpty() }
+        val saved = runStorage { services.preferencesFlow.first() }
+        assertEquals("PEACH_OOLONG", saved.themePaletteKey)
+        assertEquals("CREAM_PASTEL", saved.uiDesignStyle)
+        assertEquals("已保存「白桃乌龙」套装，当前使用「墨晶」配色", messages.single())
+        awaitThemeText("已保存的基础配色为「白桃乌龙」")
+        suite.assertIsNotSelected().assert(hasStateDescription("已保存套装，当前使用「墨晶」配色"))
+        val dynamic = compose.onNodeWithContentDescription("系统动态取色")
+        dynamic.performScrollTo().performClick()
+        awaitThemeText("已保存的基础配色为「系统取色」")
+        dynamic.assertIsOn().assert(hasStateDescription("已开启，当前使用「墨晶」配色"))
+        assertTrue(runStorage { services.preferencesFlow.first().useDynamicColor })
+        assertEquals("已开启系统取色，当前使用「墨晶」配色", messages.last())
+        dynamic.performClick()
+        awaitThemeText("已保存的基础配色为「白桃乌龙」")
+        dynamic.assertIsOff()
+        assertEquals("已关闭系统取色，当前使用「墨晶」配色", messages.last())
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        runStorage { services.setXiaxiaMix(XiaxiaMix(), sessions.captureXiaxiaMixWriteToken(active)) }
+        awaitThemeText("奶油手账 · 白桃乌龙")
+        suite.assertIsSelected()
+        themeOption("白桃乌龙", Role.RadioButton).assertIsSelected()
+        assertEquals(1, refreshes())
     }
 
     @Test fun retryFirstReadResubscribesToProfileFlowAndRestoresStudio() {
