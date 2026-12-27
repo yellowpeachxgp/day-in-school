@@ -5,6 +5,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +55,42 @@ fun XiaxiaDeck(
     Text("横滑选择卡片，上拉或点按展开设置", style = MaterialTheme.typography.bodySmall)
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth().testTag("xiaxia_deck"),
+        modifier = Modifier.fillMaxWidth().testTag("xiaxia_deck").pointerInput(items) {
+            // LazyRow 负责真实滚动，松手后把视口中最接近中心的卡片设为选中项。
+            // 观察使用 Initial pass，不消费事件，保留子项点按、上拉和无障碍操作。
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var horizontal = false
+                var vertical = false
+                var cancelled = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.size != 1) {
+                        cancelled = true
+                        break
+                    }
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val delta = change.position - down.position
+                    if (!change.pressed) {
+                        if (horizontal && !cancelled) {
+                            val viewportCenter = (state.layoutInfo.viewportStartOffset +
+                                state.layoutInfo.viewportEndOffset) / 2
+                            val centered = state.layoutInfo.visibleItemsInfo
+                                .minByOrNull { item ->
+                                    kotlin.math.abs(item.offset + item.size / 2 - viewportCenter)
+                                }
+                                ?.key as? String
+                            centered?.let(action)
+                        }
+                        break
+                    }
+                    if (!horizontal && !vertical && delta.getDistance() > viewConfiguration.touchSlop) {
+                        horizontal = kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
+                        vertical = !horizontal
+                    }
+                }
+            }
+        },
         contentPadding = PaddingValues(top = 32.dp, bottom = 8.dp, start = 4.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {

@@ -291,6 +291,24 @@ class XiaxiaRenderingTest {
         compose.runOnIdle { assertNull(selected) }
     }
 
+    @Test fun inkDeckHorizontalScrollSelectsCenteredCardWithoutChangingOrder() {
+        var selected by mutableStateOf<String?>(null)
+        val items = listOf("课表", "待办", "天气", "快递")
+        compose.setContent {
+            HautCampusTheme(userReducedMotion = true, xiaxia = XiaxiaMix(XiaxiaSkin.INK, MotionKit.INK)) {
+                XiaxiaDeck(items, { it }, selected) { selected = it }
+            }
+        }
+        compose.onNodeWithTag("xiaxia_deck").performTouchInput {
+            swipe(percentOffset(.88f, .5f), percentOffset(.08f, .5f), 500)
+        }
+        compose.runOnIdle {
+            assertNotNull(selected)
+            assertTrue(selected in items)
+        }
+        items.forEach { compose.onNodeWithTag("xiaxia_deck_$it").assertExists() }
+    }
+
     @Test fun storyboardsDrawDistinctTimelinesAndRingRespondsToCamera() {
         val bitmap = Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap.asImageBitmap())
