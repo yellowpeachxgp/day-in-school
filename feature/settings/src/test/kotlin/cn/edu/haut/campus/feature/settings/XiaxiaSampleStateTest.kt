@@ -14,8 +14,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.model.MotionKit
 import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
 import org.junit.Assert.*
@@ -59,6 +61,44 @@ class XiaxiaSampleStateTest {
         node("page_2").performClick()
         node(tag).assertIsDisplayed()
         compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
+    @Test fun cardSampleIssue23UsesOnlyDeckActions() = checkCardDeck(
+        XiaxiaMix(overrides = mapOf(MotionSlot.CARD to "23-card-arc"))
+    )
+
+    @Test fun cardSampleInkKitUsesOnlyDeckActions() = checkCardDeck(XiaxiaMix(kit = MotionKit.INK))
+
+    @Test fun cardSampleInkSkinUsesOnlyDeckActions() = checkCardDeck(XiaxiaMix(skin = XiaxiaSkin.INK))
+
+    private fun checkCardDeck(mix: XiaxiaMix) {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) { StudioSample(mix, MotionSlot.CARD) }
+        }
+        node("deck").assertIsDisplayed()
+        compose.onAllNodes(
+            hasTestTag("xiaxia_deck") and hasAnyAncestor(hasClickAction()),
+            useUnmergedTree = true
+        ).assertCountEquals(0)
+        val first = node("deck_课表")
+        val next = node("deck_待办")
+        first.assertIsNotSelected().assert(hasStateDescription("已收起")).performClick()
+        first.assertIsSelected().assert(hasStateDescription("已展开"))
+        next.performClick()
+        first.assertIsNotSelected().assert(hasStateDescription("已收起"))
+        next.assertIsSelected().assert(hasStateDescription("已展开")).performClick()
+        next.assertIsNotSelected().assert(hasStateDescription("已收起"))
+    }
+
+    @Test fun cardSampleOriginalOverrideStillTogglesTheCard() {
+        val mix = XiaxiaMix(kit = MotionKit.INK, overrides = mapOf(MotionSlot.CARD to XiaxiaMix.ORIGINAL))
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) { StudioSample(mix, MotionSlot.CARD) }
+        }
+        node("deck").assertDoesNotExist()
+        compose.onNodeWithText("上午 · 高等数学").assertHasClickAction().performClick()
+        compose.onNodeWithText("下午 · 图书馆复习").assertHasClickAction().performClick()
+        compose.onNodeWithText("上午 · 高等数学").assertExists()
     }
 
     @Test fun reviewPlanSwitchInStudioOnlyUpdatesTheSample() {
