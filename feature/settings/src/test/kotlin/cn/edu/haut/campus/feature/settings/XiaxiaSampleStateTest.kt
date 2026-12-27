@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
 import org.junit.Assert.*
 import org.junit.Rule
@@ -57,6 +59,36 @@ class XiaxiaSampleStateTest {
         node("page_2").performClick()
         node(tag).assertIsDisplayed()
         compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
+    @Test fun reviewPlanSwitchInStudioOnlyUpdatesTheSample() {
+        show("26-switch-jelly")
+        checkReviewPlanSwitch()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
+    @Test fun reviewPlanSwitchInsideClickableCardTogglesOnce() {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                StudioSample(XiaxiaMix(), null)
+            }
+        }
+        checkReviewPlanSwitch()
+    }
+
+    private fun checkReviewPlanSwitch() {
+        val toggle = compose.onNodeWithContentDescription("试用复习计划")
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertIsOff().assert(hasStateDescription("未加入")).assertHasClickAction()
+        toggle.performClick()
+        toggle.assertIsOn().assert(hasStateDescription("已加入"))
+        compose.onNodeWithText("已加入复习计划").assertExists()
+        node("try").assertTextContains("移除计划")
+        toggle.performTouchInput { click() }
+        toggle.assertIsOff().assert(hasStateDescription("未加入"))
+        compose.onNodeWithText("今天的复习计划").assertExists()
+        node("try").assertTextContains("加入计划").performClick()
+        toggle.assertIsOn().assert(hasStateDescription("已加入"))
     }
 
     @Test fun onlyFinishedRefreshesSurviveAndClosingDiscardsThem() {
