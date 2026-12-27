@@ -99,8 +99,8 @@ internal fun DrawScope.drawPullScene(
             oval(-.28f,y,.79f,.61f,tone)
             for (s in intArrayOf(-1,1)) dot(-.28f+s*.16f,y-.035f,.055f,paper)
             dot(-.28f,y+.08f,.045f,gold)
-            line(-.15f,y+.25f,.22f,y-.47f)
-            line(.22f,y-.47f,.51f,y-.39f-.13f*lift)
+            line(.02f,y+.25f,.27f,y-.47f)
+            line(.27f,y-.47f,.51f,y-.39f-.13f*lift)
             val hook = y+.51f-.44f*lift
             line(.51f,y-.39f-.13f*lift,.51f,hook,ink,.035f)
             oval(.4f,hook,.43f,.24f,sky)

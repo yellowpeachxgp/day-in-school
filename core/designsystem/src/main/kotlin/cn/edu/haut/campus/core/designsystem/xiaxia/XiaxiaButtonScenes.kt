@@ -57,7 +57,7 @@ internal fun DrawScope.drawButtonScene(fx: XiaxiaEffect, t: Float, down: Offset,
     val h = size.height
     val accent = fx.tint(colors.primary).copy(fade)
     val ink = colors.onSurface.copy(fade)
-    val paper = colors.surface.copy(fade)
+    val paper = Color.White.copy(fade)
     val warm = Color(0xFFFFBD45).copy(fade)
     val x = down.x.coerceIn(r,w-r)
     val side = if (x<center.x) -1 else 1
@@ -90,6 +90,7 @@ internal fun DrawScope.drawButtonScene(fx: XiaxiaEffect, t: Float, down: Offset,
             val lens = Offset(x,(down.y.coerceIn(r,h-r)))
             val radius = r*(.68f+hit*.72f)
             drawCircle(Brush.radialGradient(listOf(Color.Transparent,paper.copy(.44f*fade)),lens,radius),radius,lens)
+            drawCircle(accent,radius,lens,style = Stroke(.072f*r))
             drawArc(paper,180f+180*t,116f,false,lens-Offset(radius,radius),Size(2*radius,2*radius),style = Stroke(.13f*r))
             drawCircle(accent,.15f*r,lens+radial(t*TAU,.79f*radius))
         }
@@ -100,7 +101,7 @@ internal fun DrawScope.drawButtonScene(fx: XiaxiaEffect, t: Float, down: Offset,
                 drawRect(paper,top,Size(1.36f*r,1.49f*r))
                 repeat(3) { i ->
                     val start = top+Offset(.23f*r,(.31f+.3f*i)*r)
-                    line(start,start+Offset(.82f*r,0f),ink,.075f)
+                    line(start,start+Offset(.82f*r,0f),Color.Black.copy(fade),.075f)
                 }
             }
             line(pos(-.91f,0f),pos(.91f,0f),warm,.24f)
@@ -115,7 +116,7 @@ internal fun DrawScope.drawButtonScene(fx: XiaxiaEffect, t: Float, down: Offset,
                 val center = axis+radial(TAU*i/5+t*.74f,r*hit*1.38f)
                 line(axis,center,accent,.29f*(1f-.74f*hit))
                 drawCircle(paper,r*(.21f+.19f*hit),center)
-                drawCircle(ink.copy(.51f*fade),r*.15f,center+Offset(0f,r*.1f))
+                drawCircle(accent.copy(.9f*fade),r*.15f,center+Offset(0f,r*.1f))
             }
             drawCircle(paper,r*(.89f-.46f*hit),axis)
         }
@@ -137,7 +138,7 @@ internal fun DrawScope.drawButtonScene(fx: XiaxiaEffect, t: Float, down: Offset,
                 line(sun+radial(a,.78f*r),sun+radial(a,1.02f*r),warm.copy(fade*(1f-launch)))
             }
             drawCircle(warm,.64f*r,sun)
-            drawCircle(ink,.53f*r*launch,sun+Offset(.24f*r,-.19f*r))
+            drawCircle(colors.primaryContainer.copy(fade),.53f*r*launch,sun+Offset(.24f*r,-.19f*r))
             repeat(3) { i -> drawCircle(paper,r*.1f*launch,pos((i-1)*.63f,.91f+.12f*sin(t*TAU+i))) }
         }
         "29-button-slam" -> {

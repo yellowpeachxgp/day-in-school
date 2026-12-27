@@ -169,34 +169,7 @@ fun XiaxiaLoader(modifier: Modifier, color: Color, fallback: @Composable () -> U
             ring.draw(this, .55f + t*TAU, .56f + sin(t*TAU)*.32f, 1f, color, Color(0xFF86CFF8))
             return@Canvas
         }
-        val r = size.minDimension*.46f
-        val tint = fx.tint(color)
-        when (fx.id) {
-            "30-loading-tape" -> {
-                drawRoundRect(tint, Offset(0f, center.y-r*.68f), Size(size.width, r*1.36f), CornerRadius(r*.2f), Stroke(r*.1f))
-                for (s in listOf(-1, 1)) {
-                    val at = center+Offset(s*r*.48f,0f)
-                    drawCircle(tint, r*.34f, at, style = Stroke(r*.13f))
-                    drawCircle(tint, r*.1f, at+radial(t*TAU,r*.19f))
-                }
-            }
-            "30-loading-radar" -> {
-                drawCircle(tint, r, style = Stroke(r*.09f))
-                drawArc(tint.copy(.25f), 360*t-65, 65f, true)
-                drawLine(tint, center, center + radial(t*TAU, r), r*.12f)
-                drawCircle(tint, r*.1f, center+Offset(-r*.32f, r*.5f))
-            }
-            "30-loading-water" -> {
-                drawCircle(tint, r, style = Stroke(r*.09f))
-                clipRect(top = size.height*(.5f+.5f*cos(t*TAU))) { drawCircle(tint, r) }
-            }
-            "30-loading-rocket" -> drawMark(fx, center+Offset(0f,r*cos(t*TAU)*.5f), r*.62f,t,tint)
-            "30-loading-flip" -> scale(1f, max(.1f, abs(cos(t*TAU)))) { drawMark(fx,center,r,t,tint) }
-            "30-loading-jelly" -> {
-                drawCircle(tint, r*(.68f+.15f*sin(t*TAU)), center-Offset(r*.22f,0f))
-                drawCircle(tint,r*.21f,center+Offset(r*.75f*cos(t*TAU),0f))
-            }
-            else -> drawMark(fx, center, r, t, tint)
-        }
+        if (fx.issue == 30) drawLoadingScene(fx,t,color)
+        else drawMark(fx,center,size.minDimension*.46f,t,fx.tint(color))
     }
 }

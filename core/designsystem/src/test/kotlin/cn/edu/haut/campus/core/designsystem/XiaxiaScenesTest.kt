@@ -219,11 +219,12 @@ class XiaxiaScenesTest {
         val switches = issue(26)
         val tracks = issue(27)
         val buttons = issue(29)
+        val loaders = issue(30)
         compose.setContent {
             CampusPreviewHarness(darkTheme = dark,reduceMotion = true) {
                 val colors = MaterialTheme.colorScheme
                 Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.Text(if (dark) "刷新中 · 开启 · 进度 · 松手" else "下拉 · 关闭 · 进度 · 按下",
+                    androidx.compose.material3.Text(if (dark) "刷新中 · 开启 · 进度 · 松手 · 加载" else "下拉 · 关闭 · 进度 · 按下 · 加载",
                         style = MaterialTheme.typography.titleLarge)
                     repeat(10) { i ->
                         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -241,11 +242,43 @@ class XiaxiaScenesTest {
                                 drawRoundRect(colors.primaryContainer,cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height*.3f))
                                 drawButtonScene(buttons[i],if (dark) .63f else .26f,center,3,colors)
                             }
+                            Canvas(Modifier.size(32.dp)) {
+                                drawLoadingScene(loaders[i],if (dark) .71f else .22f,colors.primary)
+                            }
                         }
                     }
                 }
             }
         }
         compose.onRoot().captureRoboImage()
+    }
+
+    @Test fun loadingLoopsHaveDistinctFramesAndNeverExposeInventedProgress() {
+        val effects = XiaxiaCatalog.all.filter { it.issue == 30 }
+        val frames = effects.map { fx ->
+            val series = times.map { t -> signature(48,48) { drawLoadingScene(fx,t,DefaultLightColorScheme.primary) } }
+            assertEquals(fx.id,3,series.distinct().size)
+            series
+        }
+        assertEquals(10,frames.distinct().size)
+        var id by mutableStateOf(effects.first().id)
+        var quiet by mutableStateOf(false)
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = quiet) {
+                XiaxiaSampleTheme(XiaxiaMix(overrides = mapOf(MotionSlot.LOADING to id))) {
+                    XiaxiaLoader(Modifier.size(32.dp).testTag("running"),MaterialTheme.colorScheme.primary) {
+                        Box(Modifier.size(32.dp).testTag("静态"))
+                    }
+                }
+            }
+        }
+        for (fx in effects) {
+            compose.runOnIdle { id = fx.id; quiet = false }
+            compose.onNodeWithTag("running").assertRangeInfoEquals(
+                androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
+            compose.runOnIdle { quiet = true }
+            compose.onNodeWithTag("running").assertDoesNotExist()
+            compose.onNodeWithTag("静态").assertExists()
+        }
     }
 }
