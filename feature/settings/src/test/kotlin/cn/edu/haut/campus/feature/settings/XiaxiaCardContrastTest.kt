@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.feature.settings
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -9,9 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -55,7 +59,9 @@ class XiaxiaCardContrastTest {
             var ink = Color.Unspecified
             var surface = Color.Unspecified
             var accent = Color.Unspecified
+            lateinit var view: View
             compose.setContent {
+                view = LocalView.current
                 HautCampusTheme(
                     darkTheme = dark, customWallpaperPath = file.absolutePath,
                     wallpaperBlurDp = 0f, wallpaperCardAlpha = .18f, userReducedMotion = true,
@@ -80,7 +86,12 @@ class XiaxiaCardContrastTest {
             val failures = mutableListOf<String>()
             for (style in listOf(XiaxiaSkin.BASE, XiaxiaSkin.GEOMETRY, XiaxiaSkin.BRUTAL, XiaxiaSkin.PIXEL)) {
                 compose.runOnIdle { skin = style }
-                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                // 直接画出 Compose 宿主，避免 JVM 测试等待系统窗口的异步截屏。
+                val pixels = compose.runOnIdle {
+                    val frame = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    view.draw(Canvas(frame))
+                    frame.asImageBitmap().toPixelMap()
+                }
                 assertEquals(.18f, surface.alpha, .005f)
                 assertEquals(.18f * 1.02f, accent.alpha, .005f)
                 fun checkCard(tag: String, text: String, color: Color) {
