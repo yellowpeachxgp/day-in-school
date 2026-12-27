@@ -12,13 +12,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.theme.*
 import cn.edu.haut.campus.core.designsystem.tokens.CampusShapes
@@ -166,7 +172,7 @@ fun XiaxiaSampleTheme(mix: XiaxiaMix, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun Modifier.finishCard(skin: XiaxiaSkin): Modifier {
+internal fun Modifier.finishCard(skin: XiaxiaSkin, cornerRadius: Dp): Modifier {
     if (skin == BASE) return this
     val color = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
@@ -176,12 +182,24 @@ internal fun Modifier.finishCard(skin: XiaxiaSkin): Modifier {
         val delta = finish.depth.dp.toPx()
         val step = 4.dp.toPx()
         val shade = if (skin == SOFT || skin == CLAY) ink.copy(alpha = .14f) else ink
+        // 实心投影只落在卡片外，避免低不透明度的卡片透出整块正文色。
+        val hardShadowCutout = if (delta > 0 && shade == ink) {
+            Path().apply {
+                addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(cornerRadius.toPx())))
+            }
+        } else null
         val shine = Brush.linearGradient(
             listOf(color.copy(alpha = .18f), Color.Transparent, Color.White.copy(alpha = .12f)),
             end = Offset(size.width, size.height.coerceAtMost(size.width))
         )
         onDrawWithContent {
-            if (delta > 0) drawRoundRect(shade, Offset(delta, delta), size, r)
+            if (hardShadowCutout != null) {
+                clipPath(hardShadowCutout, ClipOp.Difference) {
+                    drawRoundRect(shade, Offset(delta, delta), size, r)
+                }
+            } else if (delta > 0) {
+                drawRoundRect(shade, Offset(delta, delta), size, r)
+            }
             drawContent()
             when (skin) {
                 INK -> drawRoundRect(color, Offset(size.width * .12f, 0f), Size(size.width * .18f, step), CornerRadius(step))

@@ -195,7 +195,7 @@ fun XPeachCard(
     Surface(
         modifier = modifier
             .then(if (onClick == null) Modifier else Modifier.xiaxiaPress(interactionSource, MotionSlot.CARD))
-            .finishCard(skin)
+            .finishCard(skin, targetCornerRadius)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
