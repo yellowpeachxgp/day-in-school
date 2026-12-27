@@ -43,6 +43,8 @@ sealed interface TodayUiAction {
     data object DismissSeatStopFeedback : TodayUiAction
 
     data class CommitHomeCardLayout(val edit: TodayCardEdit, val replacement: HomeCardLayout?) : TodayUiAction
+    data object CardEditExpired : TodayUiAction
+    data object DismissCardLayoutFeedback : TodayUiAction
     data object RetryPreferences : TodayUiAction
 
     data class SetMealRecommendEnabled(val enabled: Boolean) : TodayUiAction

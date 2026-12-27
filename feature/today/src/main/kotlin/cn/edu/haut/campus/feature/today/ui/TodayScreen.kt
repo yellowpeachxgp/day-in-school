@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -885,6 +887,21 @@ private fun TodayLegacyContent(
             }
 
             // 3. 下半部分：支持用户自定义排序、显隐与尺寸（通栏/双列）的模块化 Bento 卡片矩阵
+            state.cardLayoutFeedback?.let { feedback ->
+                XPeachCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(
+                            text = feedback,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                        CampusTextButton(
+                            label = "收起布局提示",
+                            onClick = { onAction(TodayUiAction.DismissCardLayoutFeedback) }
+                        )
+                    }
+                }
+            }
             TodayCampusBentoSection(
                 examSchedules = examSchedules,
                 activeTermId = term?.id,
@@ -942,7 +959,12 @@ private fun TodayLegacyContent(
     cardEdit?.let { edit ->
         val baseline = edit.expected
         if (!edit.matches(state)) {
-            LaunchedEffect(edit) { if (cardEdit === edit) cardEdit = null }
+            LaunchedEffect(edit) {
+                if (cardEdit === edit) {
+                    cardEdit = null
+                    if (state.preferencesLoaded) onAction(TodayUiAction.CardEditExpired)
+                }
+            }
         } else {
             fun commit(replacement: HomeCardLayout?) {
                 if (cardEdit !== edit) return

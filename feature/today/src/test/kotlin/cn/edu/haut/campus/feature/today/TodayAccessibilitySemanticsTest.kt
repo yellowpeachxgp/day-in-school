@@ -111,6 +111,10 @@ class TodayAccessibilitySemanticsTest {
         // 失败和同值重试都发生在两帧之间，界面只见到新的读取代次。
         composeRule.runOnIdle { state = state.copy(preferencesReadEpoch = 1) }
         composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(TodayUiAction.CardEditExpired, actions.single())
+            actions.clear()
+        }
         open()
         composeRule.runOnIdle { oldSave() }
         composeRule.onNodeWithText("卡片管理").assertExists()
@@ -118,6 +122,21 @@ class TodayAccessibilitySemanticsTest {
         val commit = actions.single() as TodayUiAction.CommitHomeCardLayout
         assertTrue(commit.edit.matches(state))
         assertEquals(null, commit.replacement)
+    }
+
+    @Test
+    fun layoutFeedbackCanBeDismissedSeparatelyFromSync() {
+        val actions = mutableListOf<TodayUiAction>()
+        val state = TodayUiState(
+            status = TodayScreenStatus.CONTENT,
+            cardLayoutFeedback = "卡片布局未保存",
+            dynamicSyncBanner = "正在同步快递…"
+        )
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        composeRule.onNodeWithText("正在同步快递…").assertExists()
+        composeRule.onNodeWithText("卡片布局未保存").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("收起布局提示").performScrollTo().performClick()
+        assertEquals(listOf(TodayUiAction.DismissCardLayoutFeedback), actions)
     }
 
     @Test

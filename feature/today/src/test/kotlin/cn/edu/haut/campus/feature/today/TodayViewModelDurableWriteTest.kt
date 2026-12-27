@@ -260,19 +260,23 @@ class TodayViewModelDurableWriteTest {
                 val action = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), null)
                 vm.clickLayout(action).forEach { it.join() }
                 store.beforeWrite = {}
-                assertTrue("冲突或写入失败要能感知", vm.uiState.value.dynamicSyncBanner.orEmpty().contains("未保存"))
+                assertTrue("冲突或写入失败要能感知", vm.uiState.value.cardLayoutFeedback.orEmpty().contains("未保存"))
                 val kept = if (failure == LayoutFailure.IO) original else other
                 assertEquals(kept, HomeCardLayout(services.preferencesFlow.first()))
                 val fresh = vm.uiState.first { HomeCardLayout(it.prefs) == kept }
                 val replacement = kept.copy(hidden = setOf(kept.order.first()))
                 vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(fresh), replacement)).forEach { it.join() }
                 assertEquals(replacement, HomeCardLayout(services.preferencesFlow.first()))
-                assertEquals("成功后不能残留失败提示", null, vm.uiState.value.dynamicSyncBanner)
+                assertEquals("成功后不能残留失败提示", null, vm.uiState.value.cardLayoutFeedback)
                 vm.onAction(TodayUiAction.SyncParcels)
                 val parcel = vm.uiState.first { it.dynamicSyncBanner?.contains("校园云快递") == true }.dynamicSyncBanner
                 val latest = vm.uiState.first { HomeCardLayout(it.prefs) == replacement }
+                vm.clickLayout(action).forEach { it.join() }
+                assertTrue(vm.uiState.value.cardLayoutFeedback.orEmpty().contains("未保存"))
+                assertEquals(parcel, vm.uiState.value.dynamicSyncBanner)
                 vm.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(latest), null)).forEach { it.join() }
                 assertEquals("不能误清其他业务横幅", parcel, vm.uiState.value.dynamicSyncBanner)
+                assertEquals(null, vm.uiState.value.cardLayoutFeedback)
             }
         } finally {
             fixture.close()

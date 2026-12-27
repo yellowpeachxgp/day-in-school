@@ -68,6 +68,7 @@ class TodayViewModel internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshingParcels = AtomicBoolean(false)
     private val writeSequence = AtomicLong(0L)
+    private val layoutAttempt = AtomicLong(0L)
 
     private val _uiState = MutableStateFlow(TodayUiState())
     val uiState = _uiState.asStateFlow()
@@ -179,20 +180,31 @@ class TodayViewModel internal constructor(
                 _uiState.update { it.copy(preferencesReadFailed = false) }
                 observePreferences()
             }
+            TodayUiAction.CardEditExpired -> {
+                layoutAttempt.incrementAndGet()
+                _uiState.update { it.copy(cardLayoutFeedback = "卡片布局已变化，请重新打开编辑") }
+            }
+            TodayUiAction.DismissCardLayoutFeedback -> _uiState.update { it.copy(cardLayoutFeedback = null) }
             is TodayUiAction.CommitHomeCardLayout -> {
+                val attempt = layoutAttempt.incrementAndGet()
                 fun current() = isCurrentSession() && action.edit.matches(uiState.value)
-                if (!current()) return
+                fun finish(message: String?) {
+                    _uiState.update {
+                        if (attempt == layoutAttempt.get() && isCurrentSession()) it.copy(cardLayoutFeedback = message)
+                        else it
+                    }
+                }
+                val conflict = "卡片布局未保存，原布局已失效，请重新打开编辑"
+                if (!current()) return finish(conflict)
                 launchOperation {
                     val committed = try {
                         repository.campusServicesRepository.commitHomeCardLayout(
                             action.edit.expected, action.replacement, ::current
                         )
                     } catch (_: java.io.IOException) {
-                        false
+                        return@launchOperation finish("卡片布局未保存，请重新打开编辑后重试")
                     }
-                    if (!committed && isCurrentSession()) {
-                        _uiState.update { it.copy(dynamicSyncBanner = "卡片布局未保存，请重新打开编辑") }
-                    }
+                    finish(if (committed) null else conflict)
                 }
             }
             is TodayUiAction.SetMealRecommendEnabled -> launchOperation {
