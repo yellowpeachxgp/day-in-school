@@ -6,6 +6,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaSlider
+import cn.edu.haut.campus.core.designsystem.xiaxia.xiaxiaProgress
+import kotlin.math.roundToInt
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaCountdown
 import kotlinx.coroutines.delay
@@ -57,4 +64,32 @@ internal fun ClockSample() {
             }
         }
     }
+}
+
+/** 档位、温度和积木数量只作用于示例。业务页面仍自行决定范围与步长。 */
+@Composable
+internal fun SliderSample(effect: XiaxiaEffect?, position: Float, onPosition: (Float) -> Unit) {
+    val divisions = when (effect?.id) {
+        "33-slider-snap" -> 4
+        "33-slider-temperature" -> 12
+        "33-slider-blocks" -> 8
+        else -> 0
+    }
+    val index = (position * divisions).roundToInt()
+    val fraction = if (divisions == 0) position else index.toFloat() / divisions
+    val readout = when (effect?.id) {
+        "33-slider-snap" -> listOf("0.5 倍", "1 倍", "1.5 倍", "2 倍", "3 倍")[index]
+        "33-slider-temperature" -> "${16 + index} ℃"
+        "33-slider-blocks" -> "$index / 8 块"
+        else -> "${(fraction * 100).roundToInt()}%"
+    }
+    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth()
+        .xiaxiaProgress(fraction).height(SizeTokens.ProgressTrackDefault))
+    XiaxiaSlider(fraction, onPosition, steps = (divisions - 1).coerceAtLeast(0),
+        modifier = Modifier.semantics {
+            contentDescription = "调整预览进度"
+            stateDescription = readout
+        }.testTag("xiaxia_slider"))
+    Text("试调 $readout · 只改变示例数值", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

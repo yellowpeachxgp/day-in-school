@@ -165,7 +165,7 @@ internal fun DrawScope.drawSliderTrack(
                 drawLine(mark, Offset(w * tick, y - lane * 1.45f), Offset(w * tick, y + lane * 1.45f), thick * .3f)
             }
         }
-        // 第 18 期的单色范围筛选在当前页面仍是单值试用。方形刻度是装饰，语义节点仍只有一个。
+        // 第 18 期的单色范围筛选在单值业务中只显示一个滑块。方形刻度是装饰，语义节点仍只有一个。
         "18-mono-slider" -> {
             val mono = neutral.copy(.72f)
             drawLine(mono, Offset(0f, y), Offset(w, y), thick * .72f, StrokeCap.Square)

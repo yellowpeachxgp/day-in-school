@@ -119,7 +119,7 @@ private fun StudioContent(
     }
     val compact = scrollSample(sampleSlot, active)
     val sampleKey = when (sampleSlot) {
-        MotionSlot.COUNT, MotionSlot.LIKE -> "${sampleSlot.name}/${active?.id}"
+        MotionSlot.COUNT, MotionSlot.LIKE, MotionSlot.SLIDER -> "${sampleSlot.name}/${active?.id}"
         else -> sampleSlot?.name ?: "overview"
     }
     val sample: @Composable () -> Unit = {
@@ -338,11 +338,11 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
                     }
                     MotionSlot.NAV -> XPeachSegmentedTabs(listOf("今日", "课表", "学业"), count % 3, { count = it })
                     MotionSlot.SLIDER, MotionSlot.PROGRESS -> {
-                        LinearProgressIndicator(progress = { position }, modifier = Modifier.fillMaxWidth()
-                            .xiaxiaProgress(position).height(SizeTokens.ProgressTrackDefault))
-                        XiaxiaSlider(position, { position = it },
-                            Modifier.semantics { contentDescription = "调整预览进度" }.testTag("xiaxia_slider"))
-                        Hint("试调 ${(position * 100).toInt()}% · 只改变示例数值")
+                        if (current != null && current.id in listOf("33-slider-range", "18-mono-slider")) {
+                            XiaxiaRangeSample(current)
+                        } else {
+                            SliderSample(current, position) { position = it }
+                        }
                     }
                     MotionSlot.LOADING -> if (current?.id == "25-tool-spline") {
                         GlassRingSample()
