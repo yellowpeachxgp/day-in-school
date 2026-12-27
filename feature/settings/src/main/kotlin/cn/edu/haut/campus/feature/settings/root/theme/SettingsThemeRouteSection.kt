@@ -31,6 +31,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 internal const val XiaxiaSavedFeedback = "已保存当前档案的界面与动效搭配"
+private const val LayoutSaved = "已更新首页卡片布局"
+private const val LayoutReset = "已恢复默认首页卡片布局"
 
 /** 打开新草稿时先撤下上次的搭配回执。冻结或写入失败都不能沿用旧成功提示。 */
 internal suspend fun freezeXiaxiaWithFeedback(
@@ -149,17 +151,34 @@ fun SettingsThemeRouteSection(
     // 同档案、同数字世代也可能换宿主，首份偏好和未完成的弹窗须一起隔离。
     key(viewModel) {
         val state = viewModel.uiState.collectAsStateWithLifecycle().value
+        val layoutScope = rememberCoroutineScope()
+        var latestLayoutClick by remember { mutableStateOf<Any?>(null) }
         // 冻结产生点击的那一帧。协程真正执行时不能借用新一轮读取的就绪状态。
         fun commitLayout(replacement: HomeCardLayout?) {
-            scope.launch {
-                try {
+            if (!viewModel.acceptsLayoutFeedback(state)) return
+            val click = Any()
+            latestLayoutClick = click
+            layoutScope.launch {
+                if (!viewModel.acceptsLayoutFeedback(state)) return@launch
+                if (latestLayoutClick === click) {
+                    when (currentFeedback()) {
+                        LayoutSaved, LayoutReset -> onFeedback(null)
+                    }
+                }
+                val message = try {
                     if (viewModel.commitHomeCardLayout(state, replacement)) {
-                        onFeedback(if (replacement == null) "已恢复默认首页卡片布局" else "已更新首页卡片布局")
+                        if (replacement == null) LayoutReset else LayoutSaved
+                    } else {
+                        "首页卡片布局已变化，本次操作未保存，请重新调整"
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: java.io.IOException) {
-                    onFeedback("卡片布局保存失败，请重试")
+                    "卡片布局保存失败，请重试"
+                }
+                currentCoroutineContext().ensureActive()
+                if (latestLayoutClick === click && viewModel.acceptsLayoutFeedback(state)) {
+                    onFeedback(message)
                 }
             }
         }

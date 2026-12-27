@@ -90,16 +90,19 @@ class SettingsThemeViewModel internal constructor(
         repository.campusServicesRepository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
     override suspend fun resetWallpaperVisualParams() = repository.campusServicesRepository.resetWallpaperVisualParams()
     override suspend fun clearCustomWallpaperTheme() = repository.campusServicesRepository.clearCustomWallpaperTheme()
+    // 回执可以晚于布局值变化，但不能跨越读取失败、会话切换或档案失效。
+    internal fun acceptsLayoutFeedback(source: SettingsThemeUiState): Boolean {
+        val latest = uiState.value
+        return source.preferencesLoaded && latest.preferencesLoaded && source.readEpoch == latest.readEpoch &&
+            isSessionValidForEmission() && sessions.currentSnapshot() === session
+    }
+
     override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean {
         val expected = HomeCardLayout(source.prefs)
-        fun current(): Boolean {
-            val latest = uiState.value
-            return source.preferencesLoaded && latest.preferencesLoaded && source.readEpoch == latest.readEpoch &&
-                HomeCardLayout(latest.prefs) == expected && isSessionValidForEmission() && sessions.currentSnapshot() === session
-        }
+        fun current() = acceptsLayoutFeedback(source) && HomeCardLayout(uiState.value.prefs) == expected
         if (!current()) return false
         val committed = writeLayout(expected, replacement, ::current)
-        return committed && isSessionValidForEmission() && sessions.currentSnapshot() === session
+        return committed && acceptsLayoutFeedback(source)
     }
 
     override fun resetStateForInvalidSession() {
