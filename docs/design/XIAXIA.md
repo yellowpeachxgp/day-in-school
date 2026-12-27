@@ -15,6 +15,14 @@
 9. 自习专注的时长有效时，选择数字动效后可用加减键调节输入框里的分钟数。调整范围仍为 1 至 180 分钟，需点击原来的开始按钮才会计时。开启专注后，第 31 期时钟读取会话的剩余时间。试用页可单步看「下一秒」，没有减少动画时也可试走和暂停。
 10. 第 35 期的「长按连赞」只在试用页连续增加示例计数。动态点赞与帖子、书籍收藏各走原有的一次点击回调。按住时可见蓄力，取消触摸不会提交。实际状态取自业务返回。
 11. 在同一次编辑中切换页面会保留搜索词与试用状态。切换控件分类会清空搜索词。键盘弹出或窗口较矮时，可滚动查看试用区和结果，按输入法搜索键可收起键盘。
+12. 搜索「双头滑块」或「双端范围筛选」后，拖动上限和下限试用。前者按 100 至 900 元的示例数值分为 80 格，两端至少相隔 13 格。后者按 0 至 100% 试调，至少相隔 1 个百分点。切换页面保留两份示例值，应用搭配只保存选择。示例不产生实际筛选、支付或写入。
+13. 试用「磁吸档位」可在五档之间切换，「水滴调温」可选 16 至 28 ℃，「积木撞击」可选 0 至 8 块。在真实页面上，档位和刻度只用于绘制，各数值仍遵循该页面的范围和步长。
+
+## 滑杆、卡片与导航
+
+- [浅色滑杆](../../core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.XiaxiaSliderScenesTest.lightSliderSheet.png)和[深色滑杆](../../core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.XiaxiaSliderScenesTest.darkSliderSheet.png)展示第 33 期在单值场景的十种外观。透镜内按原刻度相位放大，重力杠杆随移动方向倾斜，橡皮筋回弹不改业务数值。两款双端试用另有[浅色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.lightRanges.png)、[深色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.darkRanges.png)和[大字号](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.largeRanges.png)截图。
+- 第 23 期卡面绘制弧形焦点、环廊、聚光、叠卡、折射和扫描线。位移跟随视口，展开或收起只播放一次过渡。多指和取消手势不提交上拉展开，重复上拉不重新选择。原作中的价格、图片和购买操作均未接入。
+- 第 37 期的十个选框横拖跟手，透镜和聚光可以强调图标。底栏及分段控件支持左右两种布局方向。滑过分界时延续即时切换，松手不重复提交最后一项。读屏的选中项始终取自宿主确认值。大字模式不额外缩放图标或标签。
 
 ## 五组控件的操作差异
 
@@ -35,7 +43,7 @@
 |---|---|
 | 按钮、卡片 | 通用按钮、图标、标签与可点击卡片订阅原交互源。取消按压会复位，不附加点击，不改变提交时机 |
 | 导航 | 主界面底栏、分段选择沿原拖动坐标绘制。原页面路由、选中语义、目标大小不变 |
-| 开关、滑杆 | 设置、自动化等开关，以及调色、绩点模拟、地图缩放和回放滑杆。保留原有值域和操作语义。17 个拨盘类条目支持真实圆周操作，10 个音量类条目映射当前业务值，不改变系统音量。飞轮余振只影响绘制。第 33 期“双头滑块”和第 18 期单色范围样式在当前 App 没有对应的双值业务，继续使用一个单值 Slider、原步进和一次完成回调，双轨与方形刻度仅是视觉适配。 |
+| 开关、滑杆 | 设置、自动化等开关，以及引导页壁纸、调色、绩点模拟、地图缩放和回放滑杆。保留原有值域和操作语义。17 个拨盘类条目支持真实圆周操作，10 个音量类条目映射当前业务值，不改变系统音量。飞轮余振只影响绘制。第 33 期“双头滑块”和第 18 期单色范围样式仅在试用区提供双端操作，真实页面没有对应的双值业务，继续使用一个单值 Slider、原步进和一次完成回调，双轨与方形刻度仅是视觉适配。 |
 | 进度、加载 | 学期、毕业进度、更新下载取实际业务比例。通用状态组件只在不定进度加载期间播放循环 |
 | 时钟、数字 | 专注时长草稿、专注倒计时秒数、动态点赞数、卡片次序变化。数字手势只修改本地输入，点赞数与卡片序号只展示。沿用业务时钟，不新建计时服务 |
 | 输入 | 通用搜索框的新增、替换和删除。五种静音键盘反馈保留系统输入法，效果不读取账号或密码字段 |
@@ -56,4 +64,6 @@
 - 扩展时在 XiaxiaCatalog 为条目指定唯一来源键、目标控件、路径、图形及节奏。套系应完整覆盖所有 MotionSlot。不得复用旧标识表示其他动作。重录截图必须在开发机核对实际差异。
 - 开发机用 quick 运行 :core:model、:core:database、:core:designsystem、:feature:settings、:app。XiaxiaMixTest 检查目录与键，XiaxiaPreferencesTest 覆盖独立存储、重读与擦除，XiaxiaRenderingTest 覆盖视觉、按压、滑动与减少动画，XiaxiaStudioTest 覆盖编辑、重试、逐项装载、分镜定位、虹彩环读屏操作、下拉试用和截图。分镜取 13%、43%、78% 三个单独画面的像素摘要排查空白、静止和重复，不能据此推断逐帧相同。XiaxiaStepperTest 检查松手提交、取消、加速与上下限。XiaxiaBusinessTest 使用专注、校园动态和书籍卡片夹具检查跨分钟、不额外启动计时、十款点赞和收藏的单次回调及试用隔离，并录制[浅色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaBusinessTest.lightInteractiveSamples.png)和[深色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaBusinessTest.darkInteractiveSamples.png)控件示例。搭配页在 810dp 与 275dp 之间改变可用高度，验证焦点、文字和应用入口。该测试没有调用真机输入法。全量使用 secrets、android-full 和全 UI 令牌检查。
 - XiaxiaRefreshTest 使用目录真实页面和可控制回复时机的夹具，逐款检查回推、取消、多指、单次提交、忙碌保护、失败重试与本地试用。XiaxiaScenesTest 对刷新主体裁去旋转外圈再比较三帧，另验开关、进度、按钮和加载的分帧、禁用、点击次数、命中范围及进度语义。浅深色截图为开发机指定用例定向录制。
+- XiaxiaSliderTest 覆盖两端拖动、相互限幅、跨页和保存隔离，XiaxiaSliderScenesTest 检查九款轨道同值画面、焦点与十款单值业务的步进和完成回调。XiaxiaNavigationTest 在应用宿主检查底栏、分段控件和引导页的参数回调。XiaxiaDeckTest 覆盖六款卡面与纵向手势。
+- XiaxiaDrawingCostTest 使用开发机 Robolectric 原生图形模式，复用位图和玻璃环网格。每组预热 36 次，采样 180 次，报告画布绘制的 P50 与 P95 耗时。只测离屏绘制，不含布局、触摸、合成和屏幕刷新。记录见对应提交的测试报告。
 - JVM 上的绘制与截图不能证明真机帧率、TalkBack 操作体验或所有机型兼容。还需在设备上检查不同刷新率、横竖屏、放大字体、系统动画开关与档案切换。
