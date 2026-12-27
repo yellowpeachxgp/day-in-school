@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.*
@@ -18,11 +20,15 @@ import cn.edu.haut.campus.feature.settings.root.ui.StudioSample
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudio
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEntry
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowLooper
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -33,6 +39,74 @@ class XiaxiaStudioTest {
     @get:Rule val compose = createComposeRule()
     private fun tap(name: String) {
         compose.onNodeWithTag("xiaxia_$name").performClick()
+    }
+
+    // 档案协调器和擦除钩子可能回到主线程。只按任务完成信号推进，不用延时制造交错。
+    private fun <T> runStorage(block: suspend () -> T): T = runBlocking {
+        withTimeout(30_000L) {
+            val work = async(Dispatchers.IO) { block() }
+            while (!work.isCompleted) {
+                ShadowLooper.shadowMainLooper().idle()
+                yield()
+            }
+            work.await()
+        }
+    }
+
+    private fun showWithHeldSummary(
+        sessions: AccountSessionCoordinator, active: ActiveSession, summary: XiaxiaMix
+    ) {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaStudioEntry(summary) {
+                    val token = sessions.captureXiaxiaMixWriteToken(active)
+                    val save: suspend (XiaxiaMix) -> Unit = { mix ->
+                        active.repository.campusServicesRepository.setXiaxiaMix(mix, token)
+                    }
+                    save
+                }
+            }
+        }
+    }
+
+    @Test fun heldSummaryCannotRestoreErasedMixOnOpen() {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val held = runStorage {
+            val old = XiaxiaMix(XiaxiaSkin.INK)
+            services.setXiaxiaMix(old, sessions.captureXiaxiaMixWriteToken(active))
+            services.preferencesFlow.first().xiaxia.also { assertEquals(old, it) }
+        }
+        showWithHeldSummary(sessions, active, held)
+        runStorage {
+            active.repository.profileDataWiper.wipeAllPersonalData()
+            assertSame(active, sessions.currentSnapshot())
+            assertEquals(XiaxiaMix(), services.preferencesFlow.first().xiaxia)
+        }
+        tap("open")
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
+        tap("apply")
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isEmpty() }
+        assertEquals("擦除后原样应用不能复活旧搭配", XiaxiaMix(), runStorage { services.preferencesFlow.first().xiaxia })
+    }
+
+    @Test fun immediateReopenUsesCommittedMixBeforeSummaryCatchesUp() {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runStorage { sessions.initialize() }
+        val services = active.repository.campusServicesRepository
+        val held = runStorage { services.preferencesFlow.first().xiaxia }
+        assertEquals(XiaxiaMix(), held)
+        showWithHeldSummary(sessions, active, held)
+        tap("open")
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
+        tap("skin_INK")
+        tap("apply")
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isEmpty() }
+        assertEquals(XiaxiaSkin.INK, runStorage { services.preferencesFlow.first().xiaxia.skin })
+        tap("open")
+        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_apply").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("xiaxia_skin_INK").assertIsSelected()
     }
 
     @Test fun studioEntryStaysClosedUntilPreferencesHaveLoaded() {
