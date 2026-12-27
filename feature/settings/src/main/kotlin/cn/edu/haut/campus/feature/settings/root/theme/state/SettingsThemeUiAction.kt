@@ -6,7 +6,7 @@ import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
 
 /** 主题与外观分区用户动作面；粒度与拆分前 Repository 调用一致。 */
 interface SettingsThemeUiAction {
-    fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken
+    suspend fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken
     suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken)
     suspend fun setThemeMode(mode: String)
     suspend fun setUiDesignStyle(styleKey: String)

@@ -10,7 +10,8 @@
 
 - `core/model` 提供 `XiaxiaMix` 和本地白名单 `XiaxiaCatalog`。值包含外观、套系、分类覆盖、减少动画、保留原配色。未知版本回退为默认，已知版本的未知来源或错误分类忽略。
 - `core/database` 的 `AppPreferencesState.xiaxia` 默认沿用现状。`AppPreferencesStore` 通过档案 DataStore 的 `xiaxia_mix_v1` 单键读写，`CampusServicesRepository.setXiaxiaMix` 委托该存储。应用默认搭配删除该键，擦除档案时随同一存储清空。
-- `feature/settings` 的 `SettingsThemeUiAction.setXiaxiaMix` 为挂起动作，`SettingsThemeViewModel` 调用上述仓储。编辑和试用留在页面。只有用户应用时提交一次，成功后显示反馈，失败保留草稿供重试。取消协程不报告成功。引导、滑杆、计时和收藏继续用原业务接口。
+- `feature/settings` 的主题页只用偏好流显示摘要。首读失败可重试。打开自由搭配时暂停重复点击，按会话锁、擦除屏障的顺序，从同一份档案偏好取得搭配初值和写入令牌。即使页面摘要滞后，弹窗也只用令牌携带的初值。
+- 编辑和试用留在页面。只有应用时才调用挂起动作 `SettingsThemeUiAction.setXiaxiaMix`，提交时复核会话和擦除世代。临时保存故障保留草稿和原令牌以便重试。会话或擦除世代失效时丢弃草稿，提示重新打开。取消协程不报告成功。引导、滑杆、计时和收藏继续用原业务接口。
 - `app` 从当前档案偏好流恢复主题。禁止把试用内容、搜索词、金额上下限或账号信息编入搭配。切换档案、进程重建和擦除后的行为需与原档案生命周期一致。
 
 ## 复核与恢复

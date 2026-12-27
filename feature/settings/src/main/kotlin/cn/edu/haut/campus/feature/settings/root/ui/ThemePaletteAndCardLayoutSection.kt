@@ -4,7 +4,6 @@ import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.MotionKit
 import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaDeck
-import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,8 +97,9 @@ internal fun ThemePaletteAndCardLayoutSection(
     onClearWallpaper: () -> Unit,
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
-    freezeXiaxiaApply: () -> (suspend (XiaxiaMix) -> Unit) = { { _ -> } },
+    openXiaxiaEdit: suspend () -> XiaxiaStudioEdit = { XiaxiaStudioEdit(prefs.xiaxia) {} },
     xiaxiaReady: Boolean = true,
+    retryXiaxiaPreferences: (() -> Unit)? = null,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val largeFont = isSecondaryLargeFontScale()
@@ -213,7 +213,8 @@ internal fun ThemePaletteAndCardLayoutSection(
             XiaxiaStudioEntry(
                 prefs.xiaxia,
                 enabled = xiaxiaReady,
-                freezeApply = freezeXiaxiaApply
+                retryPreferences = retryXiaxiaPreferences,
+                openEdit = openXiaxiaEdit
             )
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 

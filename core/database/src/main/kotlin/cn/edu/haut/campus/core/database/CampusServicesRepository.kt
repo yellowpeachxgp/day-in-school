@@ -12,6 +12,7 @@ import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
 import cn.edu.haut.campus.core.model.UtilityReadingDomain
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * W0-05 过渡期校园服务薄协调 Repository。
@@ -115,16 +116,18 @@ class CampusServicesRepository internal constructor(
 
     suspend fun setThemeMode(mode: String) = appPreferencesStore.setThemeMode(mode)
 
-    internal fun captureXiaxiaMixWriteToken(
+    internal suspend fun captureXiaxiaMixWriteToken(
         session: ActiveSession,
         sessionMutex: Mutex,
         currentSnapshot: () -> ActiveSession?
-    ): XiaxiaMixWriteToken {
+    ): XiaxiaMixWriteToken = sessionMutex.withLock {
         val wipe = runtimePort.wiper.wipeState.value
         check(wipe.allowsAccess) { "档案正在清除，请稍后重试" }
         check(currentSnapshot() === session && runtimePort.activeSessionOwner === session &&
             runtimePort.activeSessionGeneration == session.generation) { "账号已切换，请重新打开自由搭配" }
-        return XiaxiaMixWriteToken(session, wipe.generation, sessionMutex, currentSnapshot)
+        runtimePort.wiper.withXiaxiaMix(wipe.generation) { saved ->
+            XiaxiaMixWriteToken(saved, session, wipe.generation, sessionMutex, currentSnapshot)
+        } ?: error("档案正在清除，请稍后重试")
     }
 
     suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) =

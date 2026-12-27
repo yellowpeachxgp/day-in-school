@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.json.Digests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +89,13 @@ class ProfileDataWiper internal constructor(
     ): T? = withAvailableProfileData(generation) {
         if (!requireConfiguration || it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true) block() else null
     }
+
+    /** 在同一份已核验的偏好上绑定搭配初值，不向编辑入口暴露其他档案字段。 */
+    internal suspend fun <T> withXiaxiaMix(generation: Long, capture: (XiaxiaMix) -> T): T? =
+        withAvailableProfileData(generation) { prefs ->
+            currentCoroutineContext().ensureActive()
+            capture(XiaxiaMix.decode(prefs[CampusRepositoryPrefKeys.XIAXIA_MIX]))
+        }
 
     private suspend fun <T> withAvailableProfileData(
         generation: Long,

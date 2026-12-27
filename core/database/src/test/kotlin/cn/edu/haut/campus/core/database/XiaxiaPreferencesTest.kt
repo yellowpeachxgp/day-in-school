@@ -24,12 +24,12 @@ class XiaxiaPreferencesTest {
     // 合成档案使用独立会话锁，切档往返另走真实协调器。
     private val sessionMutex = Mutex()
 
-    private fun RepairTestFixture.freeze(session: ActiveSession): XiaxiaMixWriteToken =
+    private suspend fun RepairTestFixture.freeze(session: ActiveSession): XiaxiaMixWriteToken =
         repository.campusServicesRepository.captureXiaxiaMixWriteToken(session, sessionMutex) {
             session.takeIf { repository.isSessionActive && repository.sessionGeneration == it.generation }
         }
 
-    // 生产入口使用 check 拒绝请求。仅匹配本用例的拒绝原因，保留其它异常的原始堆栈。
+    // 仅匹配本用例的拒绝原因，保留其它异常的原始堆栈。
     private val wrongOwner = "账号已切换，请重新打开自由搭配"
     private val sessionChanged = "账号会话已变更，请重新打开自由搭配"
     private val wipeUnavailable = "档案正在清除，请稍后重试"
@@ -76,6 +76,7 @@ class XiaxiaPreferencesTest {
                 assertEquals(ProfileDataWipePhase.SUCCEEDED, before.phase)
                 services.setXiaxiaMix(oldMix, fixture.freeze(fixture.initialSession))
                 val oldToken = fixture.freeze(fixture.initialSession)
+                assertEquals(oldMix, oldToken.saved)
                 val releaseOldRequest = CompletableDeferred<Unit>()
                 val delayed = async(start = CoroutineStart.UNDISPATCHED) {
                     releaseOldRequest.await()
@@ -86,8 +87,10 @@ class XiaxiaPreferencesTest {
                 wiper.wipeAllPersonalData()
                 assertEquals(before.copy(generation = before.generation + 1L), wiper.wipeState.value)
                 val freshToken = fixture.freeze(fixture.initialSession)
+                assertEquals(XiaxiaMix(), freshToken.saved)
                 assertSame(oldToken.session, freshToken.session)
                 services.setXiaxiaMix(freshMix, freshToken)
+                assertEquals(freshMix, fixture.freeze(fixture.initialSession).saved)
                 releaseOldRequest.complete(Unit)
                 delayed.await()
                 assertEquals(freshMix, services.preferencesFlow.first().xiaxia)
@@ -256,6 +259,39 @@ class XiaxiaPreferencesTest {
                 delay(1L)
             }
             work.await()
+        }
+    }
+
+    @Test fun queuedOpenReadsAfterWipeAndRechecksRevocation() = runBlocking {
+        val fixture = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_mix_queued_open")
+        try {
+            fixture.awaitInitialCleanup()
+            val session = fixture.initialSession
+            val services = fixture.repository.campusServicesRepository
+            val wiper = fixture.repository.profileDataWiper
+            services.setXiaxiaMix(XiaxiaMix(XiaxiaSkin.INK), fixture.freeze(session))
+            withTimeout(30_000L) {
+                val read = sessionMutex.withLock {
+                    val queued = async(start = CoroutineStart.UNDISPATCHED) { fixture.freeze(session) }
+                    assertFalse(queued.isCompleted)
+                    wiper.wipeAllPersonalData()
+                    queued
+                }
+                val snapshot = read.await()
+                assertEquals(wiper.wipeState.value.generation, snapshot.wipeGeneration)
+                assertEquals(XiaxiaMix(), snapshot.saved)
+                val revoked = sessionMutex.withLock {
+                    val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                        assertRejected(wrongOwner) { fixture.freeze(session) }
+                    }
+                    assertFalse(queued.isCompleted)
+                    fixture.repository.deactivateSession()
+                    queued
+                }
+                revoked.await()
+            }
+        } finally {
+            fixture.close()
         }
     }
 

@@ -22,21 +22,24 @@ import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.feature.settings.root.ui.ThemePaletteAndCardLayoutSection
-import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEdit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 打开新草稿时先撤下上次的搭配回执。冻结或写入失败都不能沿用旧成功提示。 */
-internal fun freezeXiaxiaWithFeedback(
+internal suspend fun freezeXiaxiaWithFeedback(
     currentFeedback: () -> String?,
     onFeedback: (String?) -> Unit,
-    freeze: () -> (suspend (XiaxiaMix) -> Unit)
-): suspend (XiaxiaMix) -> Unit {
+    freeze: suspend () -> XiaxiaStudioEdit
+): XiaxiaStudioEdit {
     val saved = "已保存当前档案的界面与动效搭配"
     if (currentFeedback() == saved) onFeedback(null)
-    val apply = freeze()
-    return { mix ->
-        apply(mix)
+    val edit = freeze()
+    return XiaxiaStudioEdit(edit.saved) { mix ->
+        edit.apply(mix)
+        currentCoroutineContext().ensureActive()
         onFeedback(saved)
     }
 }
@@ -132,11 +135,11 @@ fun SettingsThemeRouteSection(
         ThemePaletteAndCardLayoutSection(
                 prefs = state.prefs,
                 xiaxiaReady = state.preferencesLoaded,
-                freezeXiaxiaApply = {
+                retryXiaxiaPreferences = if (state.preferencesReadFailed) viewModel::retryPreferences else null,
+                openXiaxiaEdit = {
                     freezeXiaxiaWithFeedback(currentFeedback, onFeedback) {
                         val token = viewModel.captureXiaxiaMixWriteToken()
-                        val apply: suspend (XiaxiaMix) -> Unit = { mix -> viewModel.setXiaxiaMix(mix, token) }
-                        apply
+                        XiaxiaStudioEdit(token.saved) { mix -> viewModel.setXiaxiaMix(mix, token) }
                     }
                 },
                 onSelectThemeMode = { mode ->

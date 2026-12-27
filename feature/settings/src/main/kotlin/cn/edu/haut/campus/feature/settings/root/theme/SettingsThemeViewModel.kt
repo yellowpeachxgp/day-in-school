@@ -7,13 +7,16 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.WallpaperReadScope
+import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiAction
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 
 /** 主题与外观分区状态 holder；只聚合偏好并委托分区写动作。 */
@@ -26,20 +29,34 @@ class SettingsThemeViewModel(
     val uiState: StateFlow<SettingsThemeUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { prefs ->
-            mutableUiState.update { it.copy(prefs = prefs, preferencesLoaded = true) }
+        observePreferences()
+    }
+
+    private fun observePreferences() {
+        val source = repository.campusServicesRepository.preferencesFlow.catch { failure ->
+            if (failure is CancellationException || failure !is Exception) throw failure
+            if (isSessionValidForEmission()) {
+                mutableUiState.update { it.copy(preferencesLoaded = false, preferencesReadFailed = true) }
+            }
+        }
+        launchSessionCollect(source) { prefs ->
+            mutableUiState.update { it.copy(prefs = prefs, preferencesLoaded = true, preferencesReadFailed = false) }
         }
     }
 
-    override fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken {
+    fun retryPreferences() {
+        if (!uiState.value.preferencesReadFailed || !isSessionValidForEmission()) return
+        mutableUiState.update { it.copy(preferencesReadFailed = false) }
+        observePreferences()
+    }
+
+    override suspend fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken {
         check(uiState.value.preferencesLoaded && isSessionValidForEmission()) { "档案暂不可用，请稍后重试" }
         return sessions.captureXiaxiaMixWriteToken(session)
     }
 
     override suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) {
-        check(isSessionValidForEmission() && sessions.currentSnapshot() === session) {
-            "账号已切换，请重新打开自由搭配"
-        }
+        if (!isSessionValidForEmission() || sessions.currentSnapshot() !== session) throw XiaxiaEditExpiredException()
         repository.campusServicesRepository.setXiaxiaMix(mix, token)
     }
 

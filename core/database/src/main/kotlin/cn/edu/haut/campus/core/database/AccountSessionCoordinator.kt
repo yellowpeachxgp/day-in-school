@@ -249,8 +249,8 @@ class AccountSessionCoordinator private constructor(context: Context) {
         block(active)
     }
 
-    /** 点击入口时同步取快照。写入时必须重新持有与切档、撤销相同的会话锁。 */
-    fun captureXiaxiaMixWriteToken(session: ActiveSession): XiaxiaMixWriteToken =
+    /** 打开与提交都按会话锁、擦除屏障的顺序执行。 */
+    suspend fun captureXiaxiaMixWriteToken(session: ActiveSession): XiaxiaMixWriteToken =
         session.repository.campusServicesRepository.captureXiaxiaMixWriteToken(session, mutex, ::currentSnapshot)
 
     private fun publishReady(

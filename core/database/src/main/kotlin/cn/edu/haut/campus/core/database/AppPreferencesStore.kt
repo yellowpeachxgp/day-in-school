@@ -257,8 +257,9 @@ internal class AppPreferencesStore(
     }
 
     suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) = token.withActiveSession {
-        check(runtimePort.activeSessionOwner === token.session &&
-            runtimePort.activeSessionGeneration == token.session.generation) { "账号已切换，请重新打开自由搭配" }
+        if (runtimePort.activeSessionOwner !== token.session ||
+            runtimePort.activeSessionGeneration != token.session.generation
+        ) throw XiaxiaEditExpiredException("账号已切换，请重新打开自由搭配")
         val written = runtimePort.wiper.withProfileDataAccess(token.wipeGeneration, requireConfiguration = false) {
             // 只保护已经接纳的本地编辑。取消等待不能让会话锁和擦除屏障早于落盘释放。
             currentCoroutineContext().ensureActive()
@@ -269,8 +270,8 @@ internal class AppPreferencesStore(
                 }
             }
         }
-        check(written != null) { "档案已清除或暂不可用，请重新打开自由搭配" }
         currentCoroutineContext().ensureActive()
+        if (written == null) throw XiaxiaEditExpiredException("档案已清除或暂不可用，请重新打开自由搭配")
     }
 
     suspend fun setUiDesignStyle(styleKey: String) {

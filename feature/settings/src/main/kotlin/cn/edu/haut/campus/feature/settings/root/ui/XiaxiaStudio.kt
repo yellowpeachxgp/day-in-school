@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cn.edu.haut.campus.core.database.XiaxiaEditExpiredException
 import cn.edu.haut.campus.core.designsystem.*
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
@@ -36,27 +37,40 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.designsystem.xiaxia.*
 import cn.edu.haut.campus.core.model.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+internal class XiaxiaStudioEdit(val saved: XiaxiaMix, val apply: suspend (XiaxiaMix) -> Unit)
 
 @Composable
 internal fun XiaxiaStudioEntry(
     saved: XiaxiaMix,
     enabled: Boolean = true,
-    freezeApply: () -> (suspend (XiaxiaMix) -> Unit)
+    retryPreferences: (() -> Unit)? = null,
+    openEdit: suspend () -> XiaxiaStudioEdit
 ) {
-    // 弹窗与写入快照同生共灭。重建时不恢复缺失原令牌的旧弹窗。
-    var frozenApply by remember { mutableStateOf<(suspend (XiaxiaMix) -> Unit)?>(null) }
-    var entryError by remember { mutableStateOf(false) }
+    // 页面偏好只画摘要。弹窗和草稿只能使用屏障内一起取得的初值与写入动作。
+    var editor by remember { mutableStateOf<XiaxiaStudioEdit?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var entryError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val openStudio: () -> Unit = onOpen@{
-        if (!enabled || frozenApply != null) return@onOpen
-        try {
-            frozenApply = freezeApply()
-            entryError = false
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            frozenApply = null
-            entryError = true
+        if (!enabled || reading || editor != null) return@onOpen
+        reading = true
+        entryError = null
+        scope.launch {
+            try {
+                val edit = openEdit()
+                currentCoroutineContext().ensureActive()
+                editor = edit
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                entryError = "档案暂不可用，请稍后重试。"
+            } finally {
+                reading = false
+            }
         }
     }
     XPeachWell(modifier = Modifier.fillMaxWidth()) {
@@ -71,36 +85,41 @@ internal fun XiaxiaStudioEntry(
         )
         Spacer(Modifier.height(Space.Md))
         CampusPrimaryButton(
-            "自由搭配",
+            if (reading) "正在读取搭配…" else "自由搭配",
             openStudio,
             Modifier.fillMaxWidth().testTag("xiaxia_open"),
-            enabled = enabled
+            enabled = enabled && !reading && editor == null
         )
-        if (entryError) {
+        if (retryPreferences != null) {
+            TextButton(onClick = retryPreferences) { Text("档案偏好读取失败，点此重试") }
+        } else entryError?.let { message ->
             Text(
-                "档案暂不可用，请稍后重试。",
+                message,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
     }
-    val apply = frozenApply ?: return
+    val edit = editor ?: return
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val close = { if (!saving) frozenApply = null }
+    val close = { if (!saving) editor = null }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        XiaxiaStudio(saved, saving, error, close) { draft ->
-            if (!saving) {
+        XiaxiaStudio(edit.saved, saving, error, close) { draft ->
+            if (!saving && editor === edit) {
                 saving = true
                 error = false
                 scope.launch {
                     try {
-                        apply(draft)
-                        frozenApply = null
+                        edit.apply(draft)
+                        currentCoroutineContext().ensureActive()
+                        editor = null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
+                    } catch (_: XiaxiaEditExpiredException) {
+                        editor = null
+                        entryError = "档案已变更，原草稿已失效，请重新打开自由搭配。"
                     } catch (_: Exception) {
                         error = true
                     } finally {
@@ -128,7 +147,8 @@ private fun StudioContent(
     saved: XiaxiaMix, saving: Boolean, error: Boolean, onClose: () -> Unit,
     onApply: (XiaxiaMix) -> Unit, availableHeight: Float
 ) {
-    var encoded by rememberSaveable { mutableStateOf(saved.encode()) }
+    // 宿主重建后不能让旧草稿经保存状态恢复到新令牌上。
+    var encoded by remember { mutableStateOf(saved.encode()) }
     val draft = remember(encoded) { XiaxiaMix.decode(encoded) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var slot by rememberSaveable { mutableStateOf(MotionSlot.BUTTON) }
