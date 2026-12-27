@@ -353,7 +353,10 @@ class XiaxiaStudioTest {
             awaitThemeText("调整卡片")
             open()
             if (phase == CardRead.RETRY) {
-                compose.onNodeWithTag("xiaxia_deck_${order.first()}").performClick().assertIsSelected()
+                compose.onNodeWithTag("xiaxia_deck").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("xiaxia_deck_${order.first()}")
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                    .assertIsSelected()
             }
             compose.onNodeWithText("1. $first").assertExists()
             down(first).performScrollTo().performClick()
@@ -371,12 +374,10 @@ class XiaxiaStudioTest {
             compose.onNodeWithText("恢复默认").performScrollTo().performClick()
             compose.waitUntil(10_000L) { feedback.size == 2 }
             assertEquals("已恢复默认首页卡片布局", feedback.last())
-            run {
-                val defaults = HomeCardLayout(
-                    HomeCardModule.defaultOrderIds, HomeCardModule.defaultHiddenIds, HomeCardModule.defaultFullWidthIds
-                )
-                assertEquals(defaults, HomeCardLayout(runStorage { services.preferencesFlow.first() }))
-            }
+            val defaults = HomeCardLayout(
+                HomeCardModule.defaultOrderIds, HomeCardModule.defaultHiddenIds, HomeCardModule.defaultFullWidthIds
+            )
+            assertEquals(defaults, HomeCardLayout(runStorage { services.preferencesFlow.first() }))
         } finally {
             release.complete(Unit)
             runStorage {
