@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -108,6 +109,13 @@ fun XiaxiaDeck(
     ) {
         itemsIndexed(items, key = { _, id -> id }) { index, id ->
             val chosen = selected == id
+            val scene = fx?.takeIf { it.issue == 23 }
+            val phase = scene?.let { changePhase(it, chosen) }
+            fun offset(): Float {
+                val layout = state.layoutInfo
+                val item = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: return 0f
+                return deckCardFocus(item.offset, item.size, layout.viewportStartOffset, layout.viewportEndOffset)
+            }
             val rise = animateDpAsState(
                 if (chosen) 22.dp else 0.dp,
                 if (quiet || fx == null) snap() else spring(.72f, 390f), label = "墨晶抽拉"
@@ -122,28 +130,22 @@ fun XiaxiaDeck(
                     Modifier.fillMaxWidth().heightIn(min = 116.dp)
                         .graphicsLayer {
                             translationY = -rise.value.toPx()
-                            if (fx?.issue == 23 && !quiet) {
-                                val layout = state.layoutInfo
-                                val current = layout.visibleItemsInfo.firstOrNull { it.key == id }
-                                if (current != null) {
-                                    val x = deckCardFocus(
-                                        itemOffset = current.offset,
-                                        itemSize = current.size,
-                                        viewportStart = layout.viewportStartOffset,
-                                        viewportEnd = layout.viewportEndOffset
-                                    )
-                                    when (fx.number) {
-                                        1 -> { rotationZ = x*14; translationY += abs(x)*22.dp.toPx() }
-                                        2 -> rotationY = -35*x
-                                        3 -> alpha = 1f-(abs(x)*.32f).coerceAtMost(.28f)
-                                        4 -> { rotationZ = x*5; scaleY = 1f-(abs(x)*.12f).coerceAtMost(.1f) }
-                                        5 -> rotationY = 12*x
-                                        6 -> rotationX = x*18
-                                    }
+                            if (scene != null) {
+                                val x = offset()
+                                when (scene.number) {
+                                    1 -> { rotationZ = x*14; translationY += abs(x)*22.dp.toPx() }
+                                    2 -> rotationY = -35*x
+                                    3 -> alpha = 1f-(abs(x)*.32f).coerceAtMost(.28f)
+                                    4 -> { rotationZ = x*5; scaleY = 1f-(abs(x)*.12f).coerceAtMost(.1f) }
+                                    5 -> rotationY = 12*x
+                                    6 -> rotationX = x*18
                                 }
                             }
                         }
                         .clip(shape).background(Brush.linearGradient(colors))
+                        .drawBehind {
+                            if (scene != null && phase != null) drawDeckScene(scene, offset(), phase(), chosen)
+                        }
                         .testTag("xiaxia_deck_$id")
                         .semantics { stateDescription = if (chosen) "已展开" else "已收起" }
                         .selectable(chosen, role = Role.Button) { action(if (chosen) null else id) }
@@ -152,8 +154,8 @@ fun XiaxiaDeck(
                             detectVerticalDragGestures(
                                 onDragStart = { distance = 0f },
                                 onDragEnd = {
-                                    if (distance < -20.dp.toPx()) action(id)
-                                    if (chosen && distance > 20.dp.toPx()) action(null)
+                                    if (!multiplePointers && !chosen && distance < -20.dp.toPx()) action(id)
+                                    if (!multiplePointers && chosen && distance > 20.dp.toPx()) action(null)
                                 }
                             ) { _, amount -> distance += amount }
                         }.padding(12.dp),
