@@ -272,7 +272,8 @@ class XiaxiaStudioTest {
         try {
             val source = runStorage {
                 services.resetHomeCardLayout()
-                services.preferencesFlow.first()
+                // 固定为普通列表，避免其他用例留下的卡槽搭配要求先选中子卡。
+                services.preferencesFlow.first().copy(xiaxia = XiaxiaMix())
             }
             // 保持同一帧的摘要，第二次点击真实进入事务并因原值不符被拒绝。
             val factory = viewModelFactory {
