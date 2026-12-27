@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.asImageBitmap
@@ -294,19 +295,28 @@ class XiaxiaRenderingTest {
     @Test fun inkDeckHorizontalScrollSelectsCenteredCardWithoutChangingOrder() {
         var selected by mutableStateOf<String?>(null)
         val items = listOf("课表", "待办", "天气", "快递")
+        val actions = mutableListOf<String?>()
         compose.setContent {
             HautCampusTheme(userReducedMotion = true, xiaxia = XiaxiaMix(XiaxiaSkin.INK, MotionKit.INK)) {
-                XiaxiaDeck(items, { it }, selected) { selected = it }
+                Column(Modifier.width(304.dp)) {
+                    XiaxiaDeck(items, { it }, selected) { actions.add(it); selected = it }
+                }
             }
         }
-        compose.onNodeWithTag("xiaxia_deck").performTouchInput {
-            swipe(percentOffset(.88f, .5f), percentOffset(.08f, .5f), 500)
+        val deck = compose.onNodeWithTag("xiaxia_deck")
+        deck.performTouchInput { swipe(percentOffset(.96f, .5f), percentOffset(.04f, .5f), 220) }
+        // 四张卡共 544 dp，滑到末端时视口中心落在第三张。
+        compose.runOnIdle { assertEquals(listOf("天气"), actions) }
+        compose.onNodeWithTag("xiaxia_deck_天气").assertIsSelected().assertIsDisplayed()
+        deck.performTouchInput { swipe(percentOffset(.04f, .5f), percentOffset(.96f, .5f), 220) }
+        compose.runOnIdle { assertEquals(listOf("天气", "待办"), actions) }
+        compose.onNodeWithTag("xiaxia_deck_待办").assertIsSelected().assertIsDisplayed()
+        items.forEachIndexed { index, id ->
+            deck.performScrollToIndex(index)
+            compose.onNodeWithTag("xiaxia_deck_$id").assertIsDisplayed()
+                .assertTextContains((index + 1).toString().padStart(2, '0'))
         }
-        compose.runOnIdle {
-            assertNotNull(selected)
-            assertTrue(selected in items)
-        }
-        items.forEach { compose.onNodeWithTag("xiaxia_deck_$it").assertExists() }
+        compose.runOnIdle { assertEquals(listOf("天气", "待办"), actions) }
     }
 
     @Test fun storyboardsDrawDistinctTimelinesAndRingRespondsToCamera() {
