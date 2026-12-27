@@ -997,15 +997,19 @@ class XiaxiaStudioTest {
     @Test fun savingDoesNotScrollCompactChoicesBackToPreview() {
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                Box(Modifier.height(500.dp)) {
-                    XiaxiaStudio(XiaxiaMix(), saving = true, error = false, onClose = {}, onApply = {})
+                // 外层承接预览宿主的全屏最小尺寸，内层才可缩短到紧凑布局。
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.height(500.dp)) {
+                        XiaxiaStudio(XiaxiaMix(), saving = true, error = false, onClose = {}, onApply = {})
+                    }
                 }
             }
         }
         val list = compose.onNodeWithTag("xiaxia_choices")
         fun position() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        compose.onNodeWithTag("xiaxia_try").assertExists()
         list.performScrollToNode(hasTestTag("xiaxia_skin_Y2K"))
-        compose.onNodeWithTag("xiaxia_try").assertDoesNotExist()
+        compose.onNodeWithTag("xiaxia_try").assertIsNotDisplayed()
         val before = position()
         assertTrue(before > 0f)
         compose.onNodeWithTag("xiaxia_skin_Y2K").performSemanticsAction(SemanticsActions.OnClick)
