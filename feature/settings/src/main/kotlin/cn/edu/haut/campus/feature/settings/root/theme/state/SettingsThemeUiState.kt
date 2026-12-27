@@ -10,5 +10,7 @@ data class SettingsThemeUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
     val prefs: AppPreferencesState = AppPreferencesState(),
     val preferencesLoaded: Boolean = false,
-    val preferencesReadFailed: Boolean = false
+    val preferencesReadFailed: Boolean = false,
+    // 即使重试读回相同布局，失败前的编辑动作也不能借用新订阅。
+    val readEpoch: Long = 0
 )

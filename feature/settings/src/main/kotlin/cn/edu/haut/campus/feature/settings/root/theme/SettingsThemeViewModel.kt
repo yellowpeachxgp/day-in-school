@@ -43,7 +43,9 @@ class SettingsThemeViewModel internal constructor(
         val source = preferencesFlow.catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             if (isSessionValidForEmission()) {
-                mutableUiState.update { it.copy(preferencesLoaded = false, preferencesReadFailed = true) }
+                mutableUiState.update {
+                    it.copy(preferencesLoaded = false, preferencesReadFailed = true, readEpoch = it.readEpoch + 1)
+                }
             }
         }
         launchSessionCollect(source) { prefs ->
@@ -87,11 +89,15 @@ class SettingsThemeViewModel internal constructor(
     override suspend fun resetWallpaperVisualParams() = repository.campusServicesRepository.resetWallpaperVisualParams()
     override suspend fun clearCustomWallpaperTheme() = repository.campusServicesRepository.clearCustomWallpaperTheme()
     override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean {
-        fun current() = source.preferencesLoaded && uiState.value === source &&
-            isSessionValidForEmission() && sessions.currentSnapshot() === session
+        val expected = HomeCardLayout(source.prefs)
+        fun current(): Boolean {
+            val latest = uiState.value
+            return source.preferencesLoaded && latest.preferencesLoaded && source.readEpoch == latest.readEpoch &&
+                HomeCardLayout(latest.prefs) == expected && isSessionValidForEmission() && sessions.currentSnapshot() === session
+        }
         if (!current()) return false
         val committed = repository.campusServicesRepository.commitHomeCardLayout(
-            HomeCardLayout(source.prefs), replacement, ::current
+            expected, replacement, ::current
         )
         return committed && isSessionValidForEmission() && sessions.currentSnapshot() === session
     }

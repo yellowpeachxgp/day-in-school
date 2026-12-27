@@ -156,7 +156,7 @@ fun SettingsThemeRouteSection(
                     if (viewModel.commitHomeCardLayout(state, replacement)) {
                         onFeedback(if (replacement == null) "已恢复默认首页卡片布局" else "已更新首页卡片布局")
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: java.io.IOException) {
                     onFeedback("卡片布局保存失败，请重试")

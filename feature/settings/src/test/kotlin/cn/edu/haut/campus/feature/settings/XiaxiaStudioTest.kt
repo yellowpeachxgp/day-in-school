@@ -278,6 +278,12 @@ class XiaxiaStudioTest {
         fun open() = compose.onNodeWithText("调整卡片").performScrollTo().performClick()
         fun down(title: String) = compose.onNodeWithContentDescription("下移 $title")
         try {
+            // 明确建立普通列表和墨晶卡槽两种起点，不能依赖其他用例留下的搭配或顺序。
+            runStorage {
+                val mix = if (phase == CardRead.RETRY) XiaxiaMix(XiaxiaSkin.INK) else XiaxiaMix()
+                services.setXiaxiaMix(mix, sessions.captureXiaxiaMixWriteToken(active))
+                if (phase == CardRead.OPEN) services.resetHomeCardLayout()
+            }
             if (phase != CardRead.OPEN) saveLayout()
             // 首读与重试分别挂起。已展开的场景则让下一次真实写入触发订阅错误。
             val source = services.preferencesFlow.onStart { subscriptions++ }.map { prefs ->
@@ -346,6 +352,9 @@ class XiaxiaStudioTest {
             release.complete(Unit)
             awaitThemeText("调整卡片")
             open()
+            if (phase == CardRead.RETRY) {
+                compose.onNodeWithTag("xiaxia_deck_${order.first()}").performClick().assertIsSelected()
+            }
             compose.onNodeWithText("1. $first").assertExists()
             down(first).performScrollTo().performClick()
             compose.waitUntil(10_000L) { feedback.isNotEmpty() }
@@ -362,11 +371,17 @@ class XiaxiaStudioTest {
             compose.onNodeWithText("恢复默认").performScrollTo().performClick()
             compose.waitUntil(10_000L) { feedback.size == 2 }
             assertEquals("已恢复默认首页卡片布局", feedback.last())
-            assertEquals(HomeCardLayout(before), HomeCardLayout(runStorage { services.preferencesFlow.first() }))
+            run {
+                val defaults = HomeCardLayout(
+                    HomeCardModule.defaultOrderIds, HomeCardModule.defaultHiddenIds, HomeCardModule.defaultFullWidthIds
+                )
+                assertEquals(defaults, HomeCardLayout(runStorage { services.preferencesFlow.first() }))
+            }
         } finally {
             release.complete(Unit)
             runStorage {
                 services.updateHomeCardLayout(before.homeCardOrder, before.hiddenHomeCards, before.fullWidthHomeCards)
+                services.setXiaxiaMix(before.xiaxia, sessions.captureXiaxiaMixWriteToken(active))
             }
         }
     }
