@@ -23,8 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
@@ -263,27 +265,38 @@ internal fun GradesGpaSummaryCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+                val creditsLabel = stringResource(R.string.cis_grades_gpa_sim_credits_label)
+                val creditsValue = String.format(Locale.US, "%.2f", simulatedNewCredits).trimEnd('0').trimEnd('.')
+                val creditsState = stringResource(R.string.cis_grades_gpa_sim_credits_state, creditsValue)
                 Text(
-                    text = stringResource(R.string.cis_grades_gpa_sim_credits, simulatedNewCredits.toInt()),
+                    text = stringResource(R.string.cis_grades_gpa_sim_readout, creditsLabel, creditsValue),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Slider(
                     value = simulatedNewCredits,
                     onValueChange = onSimulatedNewCreditsChange,
+                    modifier = Modifier.semantics {
+                        contentDescription = creditsLabel
+                        stateDescription = creditsState
+                    },
                     valueRange = 2f..60f
                 )
+                val gpaLabel = stringResource(R.string.cis_grades_gpa_sim_gpa_label)
+                val gpaValue = String.format(Locale.US, "%.2f", simulatedNewGpa)
+                val gpaState = stringResource(R.string.cis_grades_gpa_sim_gpa_state, gpaValue)
                 Text(
-                    text = stringResource(
-                        R.string.cis_grades_gpa_sim_gpa,
-                        String.format(Locale.US, "%.2f", simulatedNewGpa)
-                    ),
+                    text = stringResource(R.string.cis_grades_gpa_sim_readout, gpaLabel, gpaValue),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Slider(
                     value = simulatedNewGpa,
                     onValueChange = onSimulatedNewGpaChange,
+                    modifier = Modifier.semantics {
+                        contentDescription = gpaLabel
+                        stateDescription = gpaState
+                    },
                     valueRange = 2.0f..4.5f
                 )
             }
