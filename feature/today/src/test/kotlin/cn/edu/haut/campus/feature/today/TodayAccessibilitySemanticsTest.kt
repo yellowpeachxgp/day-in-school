@@ -72,6 +72,23 @@ class TodayAccessibilitySemanticsTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun cardLayoutBlocksBothEntrancesUntilPreferencesArrive() {
+        val initial = cn.edu.haut.campus.feature.today.state.TodayUiState(status = TodayScreenStatus.CONTENT)
+        var state by mutableStateOf(initial)
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) }
+        composeRule.onNodeWithText("常用功能").assertExists()
+        composeRule.onNodeWithText("编辑").assertDoesNotExist()
+        val hidden = cn.edu.haut.campus.core.model.HomeCardModule.defaultOrderIds.toSet()
+        composeRule.runOnIdle { state = initial.copy(prefs = initial.prefs.copy(hiddenHomeCards = hidden)) }
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").assertDoesNotExist()
+        composeRule.runOnIdle { state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT).copy(prefs = state.prefs) }
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").performScrollTo().performClick()
+        composeRule.onNodeWithText("卡片管理").assertExists()
+        composeRule.runOnIdle { state = initial }
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+    }
+
+    @Test
     fun weekSelectorArrowsExposeContentDescriptionAnd48dpTouchTargets() {
         composeRule.setContent {
             TodayStageNPreviewHarness(
