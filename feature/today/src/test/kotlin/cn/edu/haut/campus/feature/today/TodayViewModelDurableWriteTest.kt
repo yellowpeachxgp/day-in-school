@@ -9,6 +9,8 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.HomeCardLayout
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.toEntity
@@ -23,6 +25,7 @@ import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.reminder.ScheduleOutcome
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import java.io.File
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -34,6 +37,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -68,7 +73,11 @@ private class DurableWriteViewModelFixture(
     }
 
     companion object {
-        fun create(context: Context, profileSeed: String): DurableWriteViewModelFixture {
+        fun create(
+            context: Context,
+            profileSeed: String,
+            wrapStore: (DataStore<Preferences>) -> DataStore<Preferences> = { it }
+        ): DurableWriteViewModelFixture {
             val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java)
                 .allowMainThreadQueries()
                 .build()
@@ -94,7 +103,7 @@ private class DurableWriteViewModelFixture(
                 preferencesName = "durable_write_test_prefs",
                 createdAtEpochMs = 1_000L
             )
-            val repository = instantiateRepository(context, database, dataStore, profile)
+            val repository = instantiateRepository(context, database, wrapStore(dataStore), profile)
             return DurableWriteViewModelFixture(database, repository, storeFile, dataStoreScope, profile)
         }
 
@@ -116,15 +125,32 @@ private class DurableWriteViewModelFixture(
     }
 }
 
+private class LayoutTestStore(private val delegate: DataStore<Preferences>) : DataStore<Preferences> by delegate {
+    val failRead = MutableStateFlow(false)
+    @Volatile var beforeWrite: suspend () -> Unit = {}
+    override val data = delegate.data.combine(failRead) { prefs, fail ->
+        if (fail) throw IOException("模拟布局读取失败")
+        prefs
+    }
+
+    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+        beforeWrite()
+        return delegate.updateData(transform)
+    }
+}
+
+private fun TodayViewModel.readScope(): CoroutineScope {
+    val field = TodayViewModel::class.java.getDeclaredField("scope")
+    field.isAccessible = true
+    return field.get(this) as CoroutineScope
+}
+
 private suspend fun clearViewModelForNavigationRace(viewModel: TodayViewModel) {
     val method = ViewModel::class.java.getDeclaredMethod("onCleared")
     method.isAccessible = true
     method.invoke(viewModel)
     // 关闭测试数据库前等待读侧协程退出。耐用写入仍由单独的 writeScope 执行。
-    val field = TodayViewModel::class.java.getDeclaredField("scope")
-    field.isAccessible = true
-    val readScope = field.get(viewModel) as CoroutineScope
-    readScope.coroutineContext.job.join()
+    viewModel.readScope().coroutineContext.job.join()
 }
 
 
@@ -138,6 +164,62 @@ class TodayViewModelDurableWriteTest {
             ScheduleOutcome.Failed("TEST_NOOP")
 
         override fun cancel(taskId: String, generation: Int) = Unit
+    }
+
+    @Test fun layoutRetryRejectsOldSave() = checkLayoutRetry(reset = false, queued = false)
+
+    @Test fun layoutRetryRejectsOldReset() = checkLayoutRetry(reset = true, queued = false)
+
+    @Test fun layoutRetryRejectsQueuedSave() = checkLayoutRetry(reset = false, queued = true)
+
+    @Test fun layoutRetryRejectsQueuedReset() = checkLayoutRetry(reset = true, queued = true)
+
+    private fun checkLayoutRetry(reset: Boolean, queued: Boolean) = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        lateinit var store: LayoutTestStore
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_retry") {
+            LayoutTestStore(it).also { wrapped -> store = wrapped }
+        }
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val defaults = HomeCardLayout(services.preferencesFlow.first())
+            services.updateHomeCardLayout(HomeCardModule.defaultOrderIds.reversed(), emptySet(), emptySet())
+            val vm = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+            withTimeout(10_000L) {
+                val source = vm.uiState.first { it.preferencesLoaded }
+                val original = HomeCardLayout(source.prefs)
+                assertFalse(original == defaults)
+                val changed = original.copy(hidden = setOf(original.order.first()))
+                val replacement = if (reset) null else changed
+                val old = TodayUiAction.CommitHomeCardLayout(original, replacement)
+                // 仅等待这次点击新建的作业，避免靠延时猜测旧写入有没有完成。
+                fun click(action: TodayUiAction) = vm.readScope().coroutineContext.job.run {
+                    val existing = children.toSet()
+                    vm.onAction(action)
+                    children.filterNot { it in existing }.toList()
+                }
+                val pending = if (queued) {
+                    store.beforeWrite = { entered.complete(Unit); release.await() }
+                    click(old).also { entered.await() }
+                } else emptyList()
+                store.failRead.value = true
+                vm.uiState.first { it.preferencesReadFailed }
+                store.failRead.value = false
+                vm.onAction(TodayUiAction.RetryPreferences)
+                val retry = vm.uiState.first { it.preferencesLoaded }
+                assertEquals(original, HomeCardLayout(retry.prefs))
+                release.complete(Unit)
+                (if (queued) pending else click(old)).forEach { it.join() }
+                assertEquals("旧操作不得在同值重读后生效", original, HomeCardLayout(services.preferencesFlow.first()))
+                click(TodayUiAction.CommitHomeCardLayout(original, replacement)).forEach { it.join() }
+                assertEquals("新编辑仍可提交", replacement ?: defaults, HomeCardLayout(services.preferencesFlow.first()))
+            }
+        } finally {
+            release.complete(Unit)
+            fixture.close()
+        }
     }
 
     @Test
