@@ -373,11 +373,15 @@ internal fun StudioSample(mix: XiaxiaMix, slot: MotionSlot?) {
             if (current != null && !current.upstreamInteractive) {
                 StoryboardSample(current)
             }
-            val tapCard = slot == MotionSlot.CARD ||
+            val showDeck = slot == MotionSlot.CARD && (
+                current?.issue == 23 || mix.skin == XiaxiaSkin.INK ||
+                    (mix.kit == MotionKit.INK && slot !in mix.overrides)
+                )
+            val tapCard = (slot == MotionSlot.CARD && !showDeck) ||
                 slot == MotionSlot.BANNER || slot == null || slot == MotionSlot.BUTTON
             XPeachCard(modifier = Modifier.fillMaxWidth(), onClick = if (tapCard) ({ count++ }) else null) {
                 when (slot) {
-                    MotionSlot.CARD -> if (current?.issue == 23 || (mix.kit == MotionKit.INK && slot !in mix.overrides) || mix.skin == XiaxiaSkin.INK) {
+                    MotionSlot.CARD -> if (showDeck) {
                         XiaxiaDeck(listOf("课表", "待办", "天气", "快递"), { it }, card) { card = it }
                     } else {
                         Text(if (checked) "下午 · 图书馆复习" else "上午 · 高等数学", style = MaterialTheme.typography.titleMedium)
