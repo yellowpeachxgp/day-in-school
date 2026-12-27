@@ -861,6 +861,9 @@ class DesignSystemAccessibilitySemanticsTest {
             val pageBg: Color,
             val hudSurface: Color,
             val dialogSurface: Color,
+            val selectedCard: Color,
+            val selectedSubtitle: Color,
+            val unselectedSubtitle: Color,
             val readablePrimary: Color,
             val hasActiveBackdrop: Boolean,
             val glassCardAlpha: Float,
@@ -915,6 +918,9 @@ class DesignSystemAccessibilitySemanticsTest {
                         pageBg = XPeachTheme.pageContainerBackground,
                         hudSurface = XPeachTheme.hudSurfaceColor,
                         dialogSurface = XPeachTheme.dialogSurfaceColor,
+                        selectedCard = XPeachTheme.primaryAccentCardColor,
+                        selectedSubtitle = XPeachTheme.styleCardSubtitleColor(isSelected = true),
+                        unselectedSubtitle = XPeachTheme.styleCardSubtitleColor(isSelected = false),
                         readablePrimary = XPeachTheme.readablePrimary,
                         hasActiveBackdrop = XPeachTheme.hasActiveBackdrop,
                         glassCardAlpha = XPeachTheme.glassCardAlpha,
@@ -940,6 +946,9 @@ class DesignSystemAccessibilitySemanticsTest {
                 val resolvedHud = observed.hudSurface.compositeOver(ambientBackdrop)
                 val resolvedDialog = observed.dialogSurface.compositeOver(ambientBackdrop)
                 val resolvedPrimaryContainer = scheme.primaryContainer.compositeOver(ambientBackdrop)
+                val selectedCard = observed.selectedCard.compositeOver(ambientBackdrop)
+                assertContrastAtLeast("${probe.name} 选中风格副标题", observed.selectedSubtitle, selectedCard, 4.5f)
+                assertEquals("${probe.name} 未选中风格副标题", scheme.onSurfaceVariant, observed.unselectedSubtitle)
 
                 // 正文在卡片 / HUD / 弹窗上的 WCAG AA >= 4.5:1
                 assertContrastAtLeast("${probe.name} onSurface/surface", scheme.onSurface, resolvedSurface, 4.5f)

@@ -20,6 +20,8 @@
 
 ## 滑杆、卡片与导航
 
+引导第二步与设置页的选中风格卡共用副标题颜色。选中时在强调底色上使用正文色，未选中时保留次要文字色。设计系统按主题底幕合成卡片背景，检查选中副标题对比度至少为 4.5∶1。浅色、深色和 200% 字号的六张截图中，`237fbf9` 引起的变化均限于选中副标题。`ecbc44a` 提交说明对滑杆的归因有误，默认搭配仍使用原滑杆，这六张图的可见滑杆区域没有像素差异。
+
 - [浅色滑杆](../../core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.XiaxiaSliderScenesTest.lightSliderSheet.png)和[深色滑杆](../../core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.XiaxiaSliderScenesTest.darkSliderSheet.png)展示第 33 期在单值场景的十种外观。透镜内按原刻度相位放大，重力杠杆随移动方向倾斜，橡皮筋回弹不改业务数值。两款双端试用另有[浅色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.lightRanges.png)、[深色](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.darkRanges.png)和[大字号](../../feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.XiaxiaSliderTest.largeRanges.png)截图。
 - 第 23 期卡面绘制弧形焦点、环廊、聚光、叠卡、折射和扫描线。位移跟随视口，展开或收起只播放一次过渡。多指和取消手势不提交上拉展开，重复上拉不重新选择。原作中的价格、图片和购买操作均未接入。
 - 第 37 期的十个选框横拖跟手，透镜和聚光可以强调图标。底栏及分段控件支持左右两种布局方向。滑过分界时延续即时切换，松手不重复提交最后一项。读屏的选中项始终取自宿主确认值。大字模式不额外缩放图标或标签。

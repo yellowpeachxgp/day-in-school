@@ -290,11 +290,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                 Text(
                                     text = style.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = XPeachTheme.styleCardSubtitleColor(isSelected),
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
