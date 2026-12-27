@@ -4,6 +4,7 @@ import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.MotionKit
 import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaDeck
+import cn.edu.haut.campus.core.designsystem.xiaxia.paletteSkin
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.database.AppPreferencesState
@@ -134,6 +136,15 @@ internal fun ThemePaletteAndCardLayoutSection(
     val isLiquidGlassActive = currentStyle == UiDesignStyle.LIQUID_GLASS
     val hasCustomWallpaper = !prefs.customWallpaperPath.isNullOrBlank()
     val showGlassControls = isLiquidGlassActive || hasCustomWallpaper
+    val paletteSkin = prefs.xiaxia.paletteSkin
+    val activeColor = paletteSkin?.let { "当前使用「${it.title}」配色" }
+    val dynamicColor = prefs.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val savedPalette = when {
+        dynamicColor -> "系统取色"
+        prefs.themePaletteKey == "CUSTOM" -> String.format("#%06X", 0xFFFFFF and prefs.customThemeSeedArgb.toInt())
+        else -> PresetThemePalette.fromKey(prefs.themePaletteKey)?.label ?: PresetThemePalette.HAUT_BLUE.label
+    }
+    val savedColorState = activeColor?.let { "已保存为基础配色，$it" }
 
     val viewState = matrix.toSecondaryCampusViewState(
         loadingTitle = stringResource(R.string.settings_sec_theme_loading_title),
@@ -148,12 +159,11 @@ internal fun ThemePaletteAndCardLayoutSection(
     ) {
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
             val currentPaletteLabel = when {
+                paletteSkin != null -> "夏夏 · ${paletteSkin.title}配色"
                 isLiquidGlassActive && hasCustomWallpaper -> "Liquid Glass · 桌面背景"
                 isLiquidGlassActive -> "Liquid Glass"
                 hasCustomWallpaper -> "${currentStyle.label} · 壁纸"
-                prefs.useDynamicColor -> "${currentStyle.label} · 系统取色"
-                prefs.themePaletteKey == "CUSTOM" -> "${currentStyle.label} · $customHexText"
-                else -> "${currentStyle.label} · ${PresetThemePalette.fromKey(prefs.themePaletteKey)?.label ?: "薄荷晨风"}"
+                else -> "${currentStyle.label} · $savedPalette"
             }
 
             if (largeFont) {
@@ -304,6 +314,14 @@ internal fun ThemePaletteAndCardLayoutSection(
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0.2 预设主题组合
+            if (activeColor != null) {
+                Text(
+                    "$activeColor。已保存的基础配色为「$savedPalette」。在「自由搭配」中开启「沿用原配色」即可使用。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(SpacingTokens.Sm))
+            }
             Text(
                 text = stringResource(R.string.settings_sec_theme_curated_suites),
                 style = MaterialTheme.typography.labelMedium,
@@ -323,25 +341,26 @@ internal fun ThemePaletteAndCardLayoutSection(
                     Triple("FLUTTER_M3", "HAUT_BLUE", "工大蓝")
                 )
             }
+            val suiteButtons: @Composable () -> Unit = {
+                curatedSuites.forEach { (sKey, pKey, title) ->
+                    val saved = !dynamicColor && currentStyle.key == sKey && prefs.themePaletteKey == pKey
+                    XPeachFilterPill(
+                        label = title,
+                        selected = saved && activeColor == null,
+                        compact = false,
+                        onClick = { onApplyCuratedPreset(sKey, pKey, title) },
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget).semantics {
+                            if (saved && activeColor != null) stateDescription = "已保存套装，$activeColor"
+                        }
+                    )
+                }
+            }
             if (largeFont) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                ) {
-                    curatedSuites.forEach { (sKey, pKey, title) ->
-                        val isSuiteSelected = !prefs.useDynamicColor &&
-                            currentStyle.key == sKey &&
-                            prefs.themePaletteKey == pKey
-                        XPeachFilterPill(
-                            label = title,
-                            selected = isSuiteSelected,
-                            compact = false,
-                            onClick = { onApplyCuratedPreset(sKey, pKey, title) },
-                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
-                        )
-                    }
-                }
+                ) { suiteButtons() }
             } else {
                 Row(
                     modifier = Modifier
@@ -349,20 +368,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
-                    curatedSuites.forEach { (sKey, pKey, title) ->
-                        val isSuiteSelected = !prefs.useDynamicColor &&
-                            currentStyle.key == sKey &&
-                            prefs.themePaletteKey == pKey
-                        XPeachFilterPill(
-                            label = title,
-                            selected = isSuiteSelected,
-                            compact = false,
-                            onClick = { onApplyCuratedPreset(sKey, pKey, title) },
-                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
-                        )
-                    }
-                }
+                ) { suiteButtons() }
             }
 
             Spacer(modifier = Modifier.height(SpacingTokens.Md))
@@ -502,6 +508,7 @@ internal fun ThemePaletteAndCardLayoutSection(
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val dynamicTitle = stringResource(R.string.settings_sec_theme_dynamic_color_title)
                 Spacer(modifier = Modifier.height(SpacingTokens.Md))
                 Row(
                     modifier = Modifier
@@ -516,18 +523,25 @@ internal fun ThemePaletteAndCardLayoutSection(
                             .padding(end = SpacingTokens.Md)
                     ) {
                         Text(
-                            text = stringResource(R.string.settings_sec_theme_dynamic_color_title),
+                            text = dynamicTitle,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = stringResource(R.string.settings_sec_theme_dynamic_color_desc),
+                            text = activeColor?.let { "$it，系统取色需开启「沿用原配色」才会生效" }
+                                ?: stringResource(R.string.settings_sec_theme_dynamic_color_desc),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     XPeachSwitch(
                         checked = prefs.useDynamicColor,
+                        modifier = Modifier.semantics {
+                            contentDescription = dynamicTitle
+                            if (activeColor != null) {
+                                stateDescription = if (dynamicColor) "已开启，$activeColor" else "已关闭，$activeColor"
+                            }
+                        },
                         onCheckedChange = onToggleDynamicColor
                     )
                 }
@@ -558,9 +572,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             for (swatchArgb in prefs.extractedWallpaperColors) {
-                                val isSelectedSwatch = !prefs.useDynamicColor &&
+                                val savedSwatch = !dynamicColor &&
                                     prefs.themePaletteKey == "CUSTOM" &&
                                     (prefs.customThemeSeedArgb and 0xFFFFFFL) == (swatchArgb and 0xFFFFFFL)
+                                val isSelectedSwatch = savedSwatch && activeColor == null
                                 val swatchHex = String.format("#%06X", 0xFFFFFF and swatchArgb.toInt())
                                 val rawSwatchColor = Color(swatchArgb)
                                 val readableSwatch = XPeachTheme.readableAccent(rawSwatchColor)
@@ -580,6 +595,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                         )
                                         .semantics(mergeDescendants = true) {
                                             selected = isSelectedSwatch
+                                            if (savedSwatch && savedColorState != null) stateDescription = savedColorState
                                         }
                                         .clickable(role = Role.RadioButton) { onSelectPalette("CUSTOM", swatchArgb) }
                                         .padding(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Sm),
@@ -713,7 +729,8 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             // 2. 主题配色
             Text(
-                text = stringResource(R.string.settings_sec_theme_palette_section),
+                text = if (activeColor != null) "基础配色 · $savedPalette（$activeColor）"
+                    else stringResource(R.string.settings_sec_theme_palette_section),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -727,7 +744,8 @@ internal fun ThemePaletteAndCardLayoutSection(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                     ) {
                         for (palette in rowPalettes) {
-                            val isSelected = !prefs.useDynamicColor && prefs.themePaletteKey == palette.key
+                            val saved = !dynamicColor && prefs.themePaletteKey == palette.key
+                            val isSelected = saved && activeColor == null
                             val swatchColor = Color(palette.seedArgb)
                             val readableSwatch = XPeachTheme.readableAccent(swatchColor)
                             val paletteShape = RoundedCornerShape(RadiusTokens.Control)
@@ -756,6 +774,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                     )
                                     .semantics(mergeDescendants = true) {
                                         selected = isSelected
+                                        if (saved && savedColorState != null) stateDescription = savedColorState
                                     }
                                     .clickable(role = Role.RadioButton) { onSelectPalette(palette.key, null) }
                                     .padding(vertical = SpacingTokens.Md, horizontal = SpacingTokens.Sm),
@@ -827,10 +846,14 @@ internal fun ThemePaletteAndCardLayoutSection(
                     } else {
                         stringResource(R.string.settings_sec_theme_palette_toggle)
                     },
-                    selected = prefs.themePaletteKey == "CUSTOM" && !prefs.useDynamicColor,
+                    selected = prefs.themePaletteKey == "CUSTOM" && !dynamicColor && activeColor == null,
                     compact = false,
                     onClick = { expandCustomPalette = !expandCustomPalette },
-                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget).semantics {
+                        if (prefs.themePaletteKey == "CUSTOM" && !dynamicColor && savedColorState != null) {
+                            stateDescription = savedColorState
+                        }
+                    }
                 )
             }
 

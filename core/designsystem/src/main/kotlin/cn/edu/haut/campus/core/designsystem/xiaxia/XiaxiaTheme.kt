@@ -63,8 +63,12 @@ internal val XiaxiaSkin.finish: Finish
         Y2K -> Finish(0xFF505CB7L, 28, 1.4f)
     }
 
+/** 设置页和渲染共用配色来源。沿用原配色时，材质和动效仍可单独生效。 */
+val XiaxiaMix.paletteSkin: XiaxiaSkin?
+    get() = skin.takeUnless { it == BASE || keepPalette }
+
 internal fun XiaxiaMix.scheme(base: ColorScheme, dark: Boolean): ColorScheme {
-    if (skin == BASE || keepPalette) return base
+    if (paletteSkin == null) return base
     val scheme = buildSeedColorScheme(skin.finish.seed, dark)
     val primary = when (skin) {
         MONO -> if (dark) Color(0xFFF2F2F2) else Color(0xFF191919)

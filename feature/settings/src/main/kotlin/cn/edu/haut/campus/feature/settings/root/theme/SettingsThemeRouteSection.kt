@@ -21,6 +21,7 @@ import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
+import cn.edu.haut.campus.core.designsystem.xiaxia.paletteSkin
 import cn.edu.haut.campus.feature.settings.root.ui.ThemePaletteAndCardLayoutSection
 import cn.edu.haut.campus.feature.settings.root.ui.XiaxiaStudioEdit
 import kotlinx.coroutines.CancellationException
@@ -65,6 +66,17 @@ fun SettingsThemeRouteSection(
     )
     val scope = rememberCoroutineScope()
 
+    // 异步读取壁纸时用户可能已换搭配。写入完成后再判断配色来源，首读未完成时只确认保存。
+    fun paletteFeedback(saved: String, applied: String? = null) {
+        val state = viewModel.uiState.value
+        val skin = state.prefs.xiaxia.paletteSkin
+        when {
+            !state.preferencesLoaded -> onFeedback(saved)
+            skin != null -> onFeedback("$saved，当前使用「${skin.title}」配色")
+            applied != null -> onFeedback(applied)
+        }
+    }
+
     // 外部回调只能消费启动时冻结的世代，缺失时丢弃，不能按返回时的档案重新申请。
     var pickerRead by remember(viewModel) { mutableStateOf<WallpaperReadScope?>(null) }
     var permissionRead by remember(viewModel) { mutableStateOf<WallpaperReadScope?>(null) }
@@ -101,7 +113,10 @@ fun SettingsThemeRouteSection(
                 if (saved) {
                     onRefreshWidgets()
                     val hex = String.format("#%06X", 0xFFFFFF and primary.toInt())
-                    onFeedback("$message ($hex)")
+                    paletteFeedback(
+                        if (colorsOnly) "已保存桌面取色 $hex" else "已更新背景并保存基础配色 $hex",
+                        "$message ($hex)"
+                    )
                 } else {
                     onFeedback("档案已切换或清除，本次读取未应用")
                 }
@@ -157,17 +172,22 @@ fun SettingsThemeRouteSection(
                     scope.launch {
                         viewModel.applyCuratedThemePreset(styleKey, paletteKey)
                         onRefreshWidgets()
-                        onFeedback("已应用「$title」清新套装")
+                        paletteFeedback("已保存「$title」套装", "已应用「$title」清新套装")
                     }
                 },
                 onToggleDynamicColor = { enabled ->
-                    scope.launch { viewModel.setUseDynamicColor(enabled) }
+                    scope.launch {
+                        viewModel.setUseDynamicColor(enabled)
+                        paletteFeedback(if (enabled) "已开启系统取色" else "已关闭系统取色")
+                    }
                 },
                 onSelectPalette = { key, seedArgb ->
                     scope.launch {
                         viewModel.setThemePalette(key, seedArgb)
                         onRefreshWidgets()
-                        onFeedback(
+                        val label = PresetThemePalette.fromKey(key)?.label ?: "自定义颜色"
+                        paletteFeedback(
+                            "已保存基础配色「$label」",
                             when (key) {
                                 PresetThemePalette.LIQUID_GLASS.key -> "已启用 Liquid Glass 主题"
                                 PresetThemePalette.HAUT_BLUE.key -> "已切换为工大校徽深蓝 (#053968)"
