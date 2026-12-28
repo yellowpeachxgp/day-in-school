@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,11 +34,115 @@ class XiaxiaSliderTest {
     private val mono = "18-mono-slider"
     private fun mix(id: String) = XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to id))
     private val handles get() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-    private fun adjust(which: Int, to: Float) {
-        handles[which].performSemanticsAction(SemanticsActions.SetProgress) { it(to) }
+    private fun adjust(which: Int, to: Float): Boolean {
+        var changed: Boolean? = null
+        handles[which].performSemanticsAction(SemanticsActions.SetProgress) { changed = it(to) }
+        return checkNotNull(changed)
     }
     private fun state(which: Int) = handles[which].fetchSemanticsNode()
         .config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    private fun showRange(id: String, layout: LayoutDirection = LayoutDirection.Ltr) {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                CompositionLocalProvider(LocalLayoutDirection provides layout) {
+                    StudioSample(mix(id), MotionSlot.SLIDER)
+                }
+            }
+        }
+        handles.assertCountEquals(2)
+    }
+
+    private fun checkNames(low: String, high: String) {
+        for ((index, name) in listOf("下限", "上限").withIndex()) {
+            val config = handles[index].fetchSemanticsNode().config
+            assertEquals(listOf(name), config[SemanticsProperties.ContentDescription])
+            assertEquals(if (index == 0) low else high, config[SemanticsProperties.StateDescription])
+        }
+    }
+
+    private fun checkRange(index: Int, current: Int, allowed: IntRange) {
+        val info = handles[index].fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(current.toFloat(), info.current, 0f)
+        assertEquals(allowed.first.toFloat()..allowed.last.toFloat(), info.range)
+        assertEquals((allowed.last - allowed.first - 1).coerceAtLeast(0), info.steps)
+    }
+
+    @Test fun priceHandlesAnnounceNamesAndAmounts() {
+        showRange(chrome)
+        checkNames("260 元", "740 元")
+        assertTrue(adjust(1, 71f))
+        checkNames("260 元", "810 元")
+    }
+
+    @Test fun percentHandlesAnnounceNamesAndValuesInRtl() {
+        showRange(mono, LayoutDirection.Rtl)
+        checkNames("20%", "80%")
+        assertTrue(adjust(0, 47f))
+        checkNames("47%", "80%")
+    }
+
+    @Test fun priceLimitsTrackTheOtherHandleWithThirteenStepsOfSeparation() {
+        showRange(chrome, LayoutDirection.Rtl)
+        checkRange(0, 16, 0..51)
+        checkRange(1, 64, 29..80)
+        assertTrue(adjust(0, 51f))
+        checkRange(1, 64, 64..80)
+        assertTrue(adjust(1, 80f))
+        checkRange(0, 51, 0..67)
+        assertTrue(adjust(0, 67f))
+        checkRange(1, 80, 80..80)
+        assertFalse(adjust(1, 0f))
+        checkNames("770 元", "900 元")
+    }
+
+    @Test fun percentageLimitsTrackTheOtherHandleDownToASinglePosition() {
+        showRange(mono)
+        checkRange(0, 20, 0..79)
+        checkRange(1, 80, 21..100)
+        assertTrue(adjust(1, 21f))
+        checkRange(0, 20, 0..20)
+        assertTrue(adjust(0, 0f))
+        checkRange(1, 21, 1..100)
+        assertTrue(adjust(1, 1f))
+        checkRange(0, 0, 0..0)
+        assertFalse(adjust(0, 100f))
+        checkNames("0%", "1%")
+    }
+
+    @Test fun priceLowerHandleReportsOnlyActualChanges() {
+        showRange(chrome)
+        assertTrue(adjust(0, 63f))
+        assertEquals(51f, state(0), 0f)
+        assertFalse(adjust(0, 63f))
+        assertFalse(adjust(0, 51f))
+        assertTrue(adjust(0, 50f))
+        assertEquals(64f, state(1), 0f)
+    }
+
+    @Test fun percentUpperHandleReportsOnlyActualChangesInRtl() {
+        showRange(mono, LayoutDirection.Rtl)
+        assertTrue(adjust(1, 20f))
+        assertEquals(21f, state(1), 0f)
+        assertFalse(adjust(1, 20f))
+        assertFalse(adjust(1, 21f))
+        assertTrue(adjust(1, 22f))
+        assertEquals(20f, state(0), 0f)
+    }
+
+    @Test fun keyboardAdjustsOnlyTheFocusedEndpointInRtl() {
+        showRange(chrome, LayoutDirection.Rtl)
+        handles[0].performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        handles[0].performKeyInput { pressKey(Key.DirectionLeft) }
+        handles[0].assertIsFocused()
+        assertEquals(17f, state(0), 0f)
+        assertEquals(64f, state(1), 0f)
+        handles[1].performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        handles[1].performKeyInput { pressKey(Key.DirectionRight) }
+        handles[1].assertIsFocused()
+        assertEquals(17f, state(0), 0f)
+        assertEquals(63f, state(1), 0f)
+    }
 
     @Test fun trialKeepsIndependentEndpointsAndOnlySavesTheChoice() {
         val writes = mutableListOf<XiaxiaMix>()
