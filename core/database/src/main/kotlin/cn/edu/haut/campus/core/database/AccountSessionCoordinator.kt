@@ -30,7 +30,11 @@ data class ActiveSession(
     val repository: CampusRepository,
     val school: SchoolProfile,
     val label: String
-)
+) {
+    // 身份只随本次绑定存在，不参与数据类等值比较。等值复制也要获得独立身份。
+    class Identity internal constructor()
+    internal val identity = Identity()
+}
 
 sealed interface AccountSessionState {
     data object Loading : AccountSessionState

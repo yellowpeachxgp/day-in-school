@@ -253,6 +253,9 @@ class CampusRepository internal constructor(
     val timeZone: ZoneId get() = ZoneId.of(accountProfile.timeZoneId)
     val supportsHautServices: Boolean get() = schoolId == SchoolDirectory.HAUT_SCHOOL_ID.value
     val sessionGeneration: Long? get() = activeSessionGeneration
+    /** 不向页面快照传递仓储和账号信息。失败恢复可能保留数字世代，但绑定实例会改变。 */
+    val sessionIdentity: ActiveSession.Identity?
+        get() = activeSessionOwner?.takeIf { it.generation == activeSessionGeneration }?.identity
 
     fun requireActiveSession() {
         check(isSessionActive) { "账号已切换，请在当前账号重新操作" }

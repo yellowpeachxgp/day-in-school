@@ -71,7 +71,8 @@ class TodayViewModel internal constructor(
     private val writeSequence = AtomicLong(0L)
     private val layoutAttempt = AtomicLong(0L)
 
-    private val _uiState = MutableStateFlow(TodayUiState())
+    private val layoutSession = repository.sessionIdentity
+    private val _uiState = MutableStateFlow(TodayUiState(layoutSession = layoutSession))
     val uiState = _uiState.asStateFlow()
 
     private val _effects = MutableSharedFlow<TodayUiEffect>(extraBufferCapacity = 32)
@@ -187,19 +188,24 @@ class TodayViewModel internal constructor(
                 observePreferences()
             }
             TodayUiAction.CardEditExpired -> {
+                if (!isCurrentLayoutSession()) return
                 layoutAttempt.incrementAndGet()
                 _uiState.update { it.copy(cardLayoutFeedback = "卡片布局已变化，请重新打开编辑") }
             }
-            TodayUiAction.DismissCardLayoutFeedback -> _uiState.update { it.copy(cardLayoutFeedback = null) }
+            TodayUiAction.DismissCardLayoutFeedback -> {
+                if (isCurrentLayoutSession()) _uiState.update { it.copy(cardLayoutFeedback = null) }
+            }
             is TodayUiAction.CommitHomeCardLayout -> {
+                // 先拒绝其他会话的编辑，不能让迟到的动作抢占新页面正在排队的提交。
+                if (action.edit.session !== layoutSession || !isCurrentLayoutSession()) return
                 val attempt = layoutAttempt.incrementAndGet()
                 val wipe = action.edit.wipe
                 // 重开后可能提交相同布局。事务放行前仍须核对点击顺序，已放行的写入继续完成。
-                fun current() = isCurrentSession() && wipe === repository.profileDataWiper.wipeState.value &&
+                fun current() = isCurrentLayoutSession() && wipe === repository.profileDataWiper.wipeState.value &&
                     action.edit.matches(uiState.value) && attempt == layoutAttempt.get()
                 fun finish(message: String?) {
                     _uiState.update {
-                        if (attempt == layoutAttempt.get() && isCurrentSession()) it.copy(cardLayoutFeedback = message)
+                        if (attempt == layoutAttempt.get() && isCurrentLayoutSession()) it.copy(cardLayoutFeedback = message)
                         else it
                     }
                 }
@@ -779,6 +785,9 @@ class TodayViewModel internal constructor(
             ensureSessionCurrent()
         }
     }
+
+    private fun isCurrentLayoutSession(): Boolean =
+        layoutSession != null && isCurrentSession() && repository.sessionIdentity === layoutSession
 
     private fun isCurrentSession(): Boolean =
         expectedSessionGeneration != null &&

@@ -7,14 +7,15 @@ import cn.edu.haut.campus.core.model.SnoozeChoice
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
 import java.time.LocalDate
 
-/** 从打开编辑器的那一帧起冻结读取代次和布局，不保留整份页面状态。 */
+/** 从打开编辑器的那一帧起冻结会话身份、读取代次和布局，不保留整份页面状态。 */
 class TodayCardEdit(source: TodayUiState) {
+    internal val session = source.layoutSession
     val expected = HomeCardLayout(source.prefs)
     val wipe = source.layoutWipeState
     private val epoch = source.preferencesReadEpoch.takeIf { source.preferencesLoaded }
 
     fun matches(state: TodayUiState): Boolean =
-        state.preferencesLoaded && epoch == state.preferencesReadEpoch &&
+        state.preferencesLoaded && session === state.layoutSession && epoch == state.preferencesReadEpoch &&
             wipe === state.layoutWipeState && expected == HomeCardLayout(state.prefs)
 }
 

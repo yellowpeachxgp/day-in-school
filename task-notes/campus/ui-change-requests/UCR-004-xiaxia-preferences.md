@@ -28,6 +28,8 @@
 - `HomeCardLayout` 只比较顺序、隐藏与整行显示三个字段。`withHomeCardWipeState` 先观察擦除状态，允许访问后重新订阅偏好，在同一帧传递偏好和擦除状态。读取失败时清除就绪标记与布局擦除快照，递增读取代次。手动重试读回相同值也不能复用失败前的编辑，擦除后同值同理。
 - N-02a1 的 `TodayUiState` 记录 `preferencesLoaded`、`preferencesReadFailed`、`preferencesReadEpoch`、`layoutWipeState` 和独立的 `cardLayoutFeedback`。`TodayCardEdit` 在打开时冻结原布局、读取代次和擦除快照。`RetryPreferences` 重订阅，`CardEditExpired` 提示重开，`DismissCardLayoutFeedback` 只清布局提示。`CommitHomeCardLayout` 同时承接保存与恢复默认。
 - 第 026 轮针对同一 `TodayViewModel` 内连续提交。默认 A 上保存 B 后立即重开并恢复 A，第二次操作先完成时，单比原值仍会放行迟到的 B。让 `layoutAttempt` 同时约束放行和回执，沿用档案、会话世代、读取代次和擦除状态校验。新操作失败也不回放尚未获准的旧操作。已获准的事务继续完成，若实际布局已变，新操作按原值冲突处理。
+- 第 031 轮在 `1938d87` 用合成档案让切换在登记前失败。真实宿主显示失败页后点击重试，旧保存和恢复默认均未写入。受控地在下一帧前调用 `initialize()`，再触发旧语义动作，两项均改写了布局。重建后仓库、数字世代和擦除快照可以相同，尚未证明普通单页操作能触发这一时序。
+- `ActiveSession.Identity` 只表示内存实例，等值复制也不同。仓库只读提供已绑定的身份，今日在页面和编辑来源中冻结它。抢占提交顺序前、存储转换及回执时均核对身份，过期操作静默丢弃。已获准事务仍落盘，旧回执不再更新。用 `TodayViewModelDurableWriteTest.layoutRebind*` 受控替换绑定，检查队列、转换前后、跨页动作、文件字节与新页面保存及恢复。屏障内直接替换仅核对校验时点，实际恢复也要等待擦除屏障。回退需同时撤销今日来源、状态和仓库身份接口，账号恢复流程与存储格式不变。
 - N-02e 的 `SettingsThemeUiState` 记录就绪、失败、`readEpoch` 和 `layoutWipeState`。`SettingsThemeViewModel.commitHomeCardLayout` 以点击来源帧和当前会话实例复核原值及代次。`acceptsLayoutFeedback` 允许本次保存引起布局变化，仍拒绝失效来源。路由按宿主和最近点击筛选成功、冲突和 I/O 失败回执。该筛选本身不保证设置页写入顺序，也不证明长页提示可见。
 
 - 第 028 轮在真实设置根壳与主题路由复现长页提示在屏外，以及旧布局成功回执覆盖新搭配回执。布局保存、恢复默认、原值冲突和写入失败沿用搭配的固定提示区。新布局操作仅撤下旧布局提示，搭配保存成功后屏蔽之前尚未返回的布局回执。仅调整界面提示，写入顺序与事务语义不变。用 `SettingsLayoutFeedbackTest` 核对普通屏、短屏双倍字号、减少动画、关闭与滚动位置，读屏语义检查不代替真机 TalkBack。
