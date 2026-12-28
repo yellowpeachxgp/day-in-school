@@ -255,7 +255,8 @@ class RootPreferencesRecoveryTest {
         }
     }
 
-    private enum class Section(val index: Int) { UPDATE(1), HOME(2), ACADEMIC(3), DATA(4), NETWORK(5) }
+    // 顺序来自 SettingsScreen 的挂载顺序。第四个子订阅属于已有独立恢复逻辑的主题。
+    private enum class Section(val index: Int) { UPDATE(1), HOME(2), ACADEMIC(3), DATA(5), NETWORK(6) }
 
     private fun ComposeSemanticsHarness.contentVisible(section: Section) = when (section) {
         Section.UPDATE -> hasText("启动时自动检查更新")
@@ -276,7 +277,13 @@ class RootPreferencesRecoveryTest {
             assertTrue(it.trySend(mounted.copy(networkProxyConfig = proxy)).isSuccess)
         }
         pump()
-        val stale = if (!initial && section == Section.NETWORK) captureClick("直连模式") else null
+        val stale = if (!initial && section == Section.NETWORK) {
+            val label = nodes().single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "直连模式" } == true
+            }
+            generateSequence(label) { it.parent }
+                .firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick)?.action }
+        } else null
         if (!initial) assertTrue("异常前分区应已可用", contentVisible(section))
         assertTrue(target.close(IOException("合成分区异常")))
         pump()
@@ -382,10 +389,13 @@ class RootPreferencesRecoveryTest {
     @Test
     fun settingsCancellationNeverOffersRetry() = host {
         openSettings()
+        reads.drop(1).forEach { assertTrue(it.trySend(mounted).isSuccess) }
+        requireTestTag("xiaxia_open")
         reads.drop(1).forEach { it.close(CancellationException()) }
         pump()
         assertEquals(1, collecting)
         assertEquals(7, reads.size)
+        assertFalse(contentVisible(Section.NETWORK))
         assertFalse(hasText(sectionFailure))
         assertFalse(hasText(failure))
         assertTrue(hasTestTag(profile))
