@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.HomeCardLayout
@@ -64,6 +65,20 @@ private class DurableWriteViewModelFixture(
 ) {
     val dao get() = database.campusDao()
     private val viewModels = mutableListOf<TodayViewModel>()
+    val session = ActiveSession(profile.id, 1L, repository, repository.school, profile.label)
+
+    init {
+        bind(session)
+    }
+
+    fun bind(owner: ActiveSession) {
+        CampusRepository::class.java.getDeclaredField("activeSessionOwner").apply {
+            isAccessible = true
+            set(repository, owner)
+        }
+    }
+
+    fun storedBytes() = storeFile.readBytes()
 
     fun startViewModel(reminderCoordinator: ReminderCoordinator, writeExecutor: TodayWriteExecutor): TodayViewModel =
         TodayViewModel(repository, reminderCoordinator, writeExecutor).also { viewModels += it }
@@ -208,6 +223,86 @@ class TodayViewModelDurableWriteTest {
     @Test fun layoutRetryRejectsQueuedSave() = checkLayoutRetry(reset = false, queued = true)
 
     @Test fun layoutRetryRejectsQueuedReset() = checkLayoutRetry(reset = true, queued = true)
+
+    @Test fun layoutRebindRejectsSave() = checkRebind(Rebind.OLD, reset = false)
+    @Test fun layoutRebindRejectsReset() = checkRebind(Rebind.OLD, reset = true)
+    @Test fun layoutRebindRejectsQueuedSave() = checkRebind(Rebind.QUEUED, reset = false)
+    @Test fun layoutRebindRejectsQueuedReset() = checkRebind(Rebind.QUEUED, reset = true)
+    @Test fun layoutRebindRejectsOldSourceOnNewPage() = checkRebind(Rebind.FORWARDED, reset = false)
+    @Test fun layoutRebindRejectsOldResetOnNewPage() = checkRebind(Rebind.FORWARDED, reset = true)
+    @Test fun layoutRebindAfterDisposalDropsOldActions() = checkRebind(Rebind.DISPOSED, reset = false)
+    @Test fun layoutRebindBeforeTransformRejectsSave() = checkRebind(Rebind.BEFORE, reset = false)
+    @Test fun layoutRebindAfterTransformKeepsSaveWithoutReceipt() = checkRebind(Rebind.APPROVED, reset = false)
+
+    private enum class Rebind { OLD, QUEUED, FORWARDED, DISPOSED, BEFORE, APPROVED }
+
+    // 直接替换等值实例，刻意保留旧页面和擦除快照。屏障内两例仅验证校验时点，不模拟真实账号切换。
+    private fun checkRebind(stage: Rebind, reset: Boolean) = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        lateinit var store: LayoutTestStore
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_rebind") {
+            LayoutTestStore(it).also { wrapped -> store = wrapped }
+        }
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val defaults = HomeCardLayout(services.preferencesFlow.first())
+            services.updateHomeCardLayout(defaults.order.reversed(), emptySet(), emptySet())
+            val bytes = fixture.storedBytes()
+            fun page() = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+            withTimeout(15_000L) {
+                val old = page()
+                val source = old.uiState.first { it.preferencesLoaded }
+                val original = HomeCardLayout(source.prefs)
+                val changed = original.copy(hidden = setOf(original.order.first()))
+                val action = TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), if (reset) null else changed)
+                old.onAction(TodayUiAction.CardEditExpired)
+                val previous = checkNotNull(old.uiState.value.cardLayoutFeedback)
+                val rebuilt = fixture.session.copy()
+                assertEquals(fixture.session, rebuilt)
+                assertTrue(fixture.session !== rebuilt)
+                fun rebind() = fixture.bind(rebuilt)
+                when (stage) {
+                    Rebind.QUEUED -> old.withHeldLayout(action) { rebind() }
+                    Rebind.BEFORE, Rebind.APPROVED -> {
+                        val pause: suspend () -> Unit = { entered.complete(Unit); release.await() }
+                        if (stage == Rebind.BEFORE) store.beforeWrite = pause else store.afterTransform = pause
+                        val pending = old.clickLayout(action)
+                        entered.await()
+                        rebind()
+                        release.complete(Unit)
+                        pending.forEach { it.join() }
+                    }
+                    else -> {
+                        if (stage == Rebind.DISPOSED) clearViewModelForNavigationRace(old)
+                        rebind()
+                        if (stage != Rebind.FORWARDED) old.clickLayout(action).forEach { it.join() }
+                    }
+                }
+                val fresh = page()
+                val current = fresh.uiState.first { it.preferencesLoaded }
+                assertTrue(source.layoutWipeState === current.layoutWipeState)
+                if (stage == Rebind.FORWARDED) fresh.clickLayout(action).forEach { it.join() }
+                val expected = if (stage == Rebind.APPROVED) changed else original
+                assertEquals("同世代旧操作的存储结果", expected, HomeCardLayout(services.preferencesFlow.first()))
+                assertEquals(stage != Rebind.APPROVED, bytes.contentEquals(fixture.storedBytes()))
+                assertEquals("旧页面不可收到重建后的回执", previous, old.uiState.value.cardLayoutFeedback)
+                assertEquals(null, fresh.uiState.value.cardLayoutFeedback)
+                assertEquals(expected, HomeCardLayout(current.prefs))
+                val next = original.copy(hidden = setOf(original.order.last()))
+                fresh.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(current), next)).forEach { it.join() }
+                assertEquals(next, HomeCardLayout(services.preferencesFlow.first()))
+                val saved = fresh.uiState.first { HomeCardLayout(it.prefs) == next }
+                fresh.clickLayout(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(saved), null)).forEach { it.join() }
+                assertEquals(defaults, HomeCardLayout(services.preferencesFlow.first()))
+                assertEquals(null, fresh.uiState.value.cardLayoutFeedback)
+            }
+        } finally {
+            release.complete(Unit)
+            fixture.close()
+        }
+    }
 
     @Test fun layoutWipeRejectsOldSave() = checkLayoutWipe(reset = false, queued = false)
     @Test fun layoutWipeRejectsOldReset() = checkLayoutWipe(reset = true, queued = false)

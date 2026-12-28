@@ -14,7 +14,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ActivityScenario
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.HomeCardLayout
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.MotionKit
 import cn.edu.haut.campus.core.model.MotionSlot
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
@@ -126,6 +129,78 @@ class XiaxiaProfileHostTest {
     @Test fun sameProfileStaleSaveShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = false)
 
     @Test fun sameProfileStaleResetShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = true)
+
+    @Test fun todayRebindRetryDropsSave() = checkTodayRebind(retryScreen = true, reset = false)
+    @Test fun todayRebindRetryDropsReset() = checkTodayRebind(retryScreen = true, reset = true)
+    @Test fun todayRebindBetweenFramesDropsSave() = checkTodayRebind(retryScreen = false, reset = false)
+    @Test fun todayRebindBetweenFramesDropsReset() = checkTodayRebind(retryScreen = false, reset = true)
+
+    private fun checkTodayRebind(retryScreen: Boolean, reset: Boolean) {
+        val services = first.repository.campusServicesRepository
+        fun stored() = local { HomeCardLayout(services.preferencesFlow.first()) }
+        val defaults = stored()
+        val order = defaults.order.reversed()
+        local { services.updateHomeCardLayout(order, emptySet(), emptySet()) }
+        val initial = stored()
+        fun title(index: Int) = "1. " + checkNotNull(HomeCardModule.fromId(order[index])).title
+        sessions.registerLifecycleHook(
+            "today_rebind", beforeSwitch = { if (it === first) error("模拟切换登记前失败") }, afterSwitch = {}
+        )
+        suspend fun failSwitch() {
+            val failure = runCatching { sessions.switchProfile(otherId) }.exceptionOrNull()
+            assertEquals("模拟切换登记前失败", failure?.cause?.message)
+            assertTrue(sessions.states.value is AccountSessionState.Failure)
+        }
+        host { _, app ->
+            fun open() {
+                app.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+                app.scrollToText("常用功能")
+                app.requireText("编辑")
+                app.clickExact("编辑")
+                app.requireText("卡片管理")
+                app.requireText(title(0))
+            }
+            open()
+            app.clickExact("↓")
+            app.requireText(title(1))
+            val old = app.captureClick(if (reset) "恢复默认" else "保存")
+            if (retryScreen) {
+                local { failSwitch() }
+                app.requireText("账号切换未完成")
+                app.requireNoText("卡片管理")
+                app.clickExact("重试")
+                app.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+            } else {
+                // 受控时序，后台完成恢复，主线程尚未交付切换帧就调用旧语义动作。
+                background {
+                    failSwitch()
+                    sessions.initialize()
+                }.get(20, TimeUnit.SECONDS)
+            }
+            val restored = checkNotNull(sessions.currentSnapshot())
+            assertNotSame(first, restored)
+            assertSame(first.repository, restored.repository)
+            assertEquals(first.profileId, restored.profileId)
+            assertEquals(first.generation, restored.generation)
+            assertTrue(old())
+            app.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+            app.requireNoText("卡片管理")
+            assertEquals(initial, stored())
+            open()
+            app.clickExact("↓")
+            app.requireText(title(1))
+            app.clickExact("保存")
+            val expected = initial.copy(order = listOf(order[1], order[0]) + order.drop(2))
+            local { services.preferencesFlow.first { HomeCardLayout(it) == expected } }
+            app.requireNoText("卡片布局未保存")
+            app.clickExact("编辑")
+            app.requireText(title(1))
+            app.clickExact("恢复默认")
+            local { services.preferencesFlow.first { HomeCardLayout(it) == defaults } }
+            app.requireNoText("卡片布局未保存")
+            assertStored(first.profileId, original)
+        }
+    }
 
     // 旧稿走真实应用入口，第二份编辑直接使用协调器。这里不模拟系统创建第二个任务栈。
     private fun checkSameProfileEditor(reset: Boolean) = host { _, app ->
