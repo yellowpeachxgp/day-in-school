@@ -7,8 +7,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -23,6 +25,7 @@ import cn.edu.haut.campus.core.database.CampusServicesRepository
 import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
@@ -109,6 +112,7 @@ class SettingsLayoutFeedbackTest {
         first: FirstWrite,
         large: Boolean = true,
         initialLayout: (() -> HomeCardLayout)? = null,
+        mix: XiaxiaMix = XiaxiaMix(),
         check: () -> Unit
     ) {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
@@ -118,7 +122,7 @@ class SettingsLayoutFeedbackTest {
         try {
             storage {
                 services.resetHomeCardLayout()
-                services.setXiaxiaMix(XiaxiaMix(), sessions.captureXiaxiaMixWriteToken(active))
+                services.setXiaxiaMix(mix, sessions.captureXiaxiaMixWriteToken(active))
             }
             defaults = HomeCardLayout(stored())
             initialLayout?.invoke()?.let { layout ->
@@ -288,6 +292,76 @@ class SettingsLayoutFeedbackTest {
     }
 
     private fun movedOrder() = defaults.order.toMutableList().apply { add(1, removeAt(0)) }
+
+    @Test fun layoutMoveListCommitsOnlyValidSteps() = checkMoveButtons(deck = false)
+    @Test fun layoutMoveInkDeckKeepsTheMovedCardOpen() = checkMoveButtons(deck = true)
+
+    private fun checkMoveButtons(deck: Boolean) = withEditor(
+        FirstWrite.SAVE,
+        mix = if (deck) XiaxiaMix(skin = XiaxiaSkin.INK) else XiaxiaMix()
+    ) {
+        val last = defaults.order.lastIndex
+        val tail = requireNotNull(HomeCardModule.fromId(defaults.order.last())).title
+        val penultimate = requireNotNull(HomeCardModule.fromId(defaults.order[last - 1])).title
+        fun select(index: Int) {
+            if (!deck) return
+            compose.onNodeWithTag("xiaxia_deck").performScrollTo().performScrollToIndex(index)
+            compose.onNodeWithTag("xiaxia_deck_${defaults.order[index]}")
+                .performSemanticsAction(SemanticsActions.OnClick).assertIsSelected()
+        }
+        fun verify(order: List<String>, writes: Int) {
+            compose.waitForIdle()
+            assertEquals(writes, jobs.size)
+            assertEquals(List(writes) { "已更新首页卡片布局" }, receipts)
+            assertEquals(defaults.copy(order = order), HomeCardLayout(stored()))
+        }
+        fun awaitRow(row: String, writes: Int) {
+            compose.waitUntil(10_000L) {
+                jobs.size >= writes && jobs.all { it.isCompleted } &&
+                    compose.onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        // 卡槽的选择属于卡片本身，移动按钮不能继承选中或未选中状态。
+        val issues = mutableListOf<String>()
+        fun arrow(name: String, enabled: Boolean) = compose.onNodeWithContentDescription(name).apply {
+            performScrollTo().assertIsDisplayed()
+            val config = fetchSemanticsNode().config
+            assertEquals(listOf(name), config[SemanticsProperties.ContentDescription])
+            val role = config.getOrNull(SemanticsProperties.Role)
+            if (role != Role.Button) issues += "$name 角色为 $role"
+            if (config.getOrNull(SemanticsProperties.Selected) != null ||
+                config.getOrNull(SemanticsProperties.StateDescription) != null
+            ) issues += "$name 带选择态"
+            if ((config.getOrNull(SemanticsProperties.Disabled) == null) != enabled) issues += "$name 可用性不符"
+            if (enabled) assertHasClickAction()
+            else {
+                performTouchInput { click() }
+                performSemanticsAction(SemanticsActions.OnClick)
+            }
+        }
+
+        select(0)
+        arrow("上移 近期考试", false)
+        select(last)
+        arrow("下移 $tail", false)
+        verify(defaults.order, 0)
+
+        select(1)
+        arrow("下移 自习专注", true)
+        arrow("上移 自习专注", true).performClick()
+        awaitRow("1. 自习专注", 1)
+        arrow("上移 自习专注", false)
+        arrow("下移 自习专注", true)
+        verify(movedOrder(), 1)
+
+        select(last - 1)
+        arrow("下移 $penultimate", true).performClick()
+        awaitRow("${last + 1}. $penultimate", 2)
+        arrow("下移 $penultimate", false)
+        arrow("上移 $penultimate", true)
+        verify(movedOrder().apply { add(last - 1, removeAt(last)) }, 2)
+        assertTrue(issues.joinToString(), issues.isEmpty())
+    }
 
     private fun assertLayout(moved: Boolean, message: String) {
         val order = if (moved) movedOrder() else defaults.order
