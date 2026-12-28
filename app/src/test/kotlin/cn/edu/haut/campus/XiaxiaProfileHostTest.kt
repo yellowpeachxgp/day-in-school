@@ -13,11 +13,15 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.GlobalProfileDao
 import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.MotionKit
@@ -27,11 +31,15 @@ import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -251,6 +259,115 @@ class XiaxiaProfileHostTest {
         }
     }
 
+    @Test fun dualHostStaleSaveKeepsNewSkin() = dualConflict(reset = false, navigation = false)
+    @Test fun dualHostStaleResetKeepsNewSkin() = dualConflict(reset = true, navigation = false)
+    @Test fun dualHostStaleSaveKeepsNewNavigationOnly() = dualConflict(reset = false, navigation = true)
+    @Test fun dualHostStaleResetKeepsNewNavigationOnly() = dualConflict(reset = true, navigation = true)
+
+    private fun dualConflict(reset: Boolean, navigation: Boolean) = host { scenarioA, a ->
+        val activityA = scenarioA.instance()
+        val ready = activityA.ready()
+        val fresh = if (navigation) {
+            original.copy(overrides = original.overrides + (MotionSlot.NAV to "37-nav-flip"))
+        } else original.copy(skin = XiaxiaSkin.GEOMETRY)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenarioB ->
+            val activityB = scenarioB.instance()
+            val b = ComposeSemanticsHarness.attach(scenarioB)
+            assertNotSame(activityA, activityB)
+            assertNotSame(activityA.window.decorView, activityB.window.decorView)
+            assertSame(ready, activityB.ready())
+            a.settings(original)
+            b.settings(original)
+            a.open(original)
+            b.open(original)
+            assertNotSame(a.captureClick("取消"), b.captureClick("取消"))
+            a.clickTestTag("xiaxia_skin_INK")
+            a.checkSelection(changed)
+            b.checkSelection(original)
+            if (navigation) {
+                b.findNavigation(selected = false)
+                b.clickTestTag("xiaxia_37-nav-flip")
+                b.checkNavigation(selected = true)
+            } else {
+                b.clickTestTag("xiaxia_skin_GEOMETRY")
+                b.checkSelection(fresh)
+            }
+            a.checkSelection(changed)
+            assertPersisted(original)
+
+            // 两边都只走各自弹窗的应用动作。乙保存后甲仍持有原来的墨晶草稿。
+            b.clickTestTag("xiaxia_apply")
+            b.requireText(receipt, 10_000)
+            b.checkPage(fresh, saved = true)
+            a.checkSelection(changed)
+            assertPersisted(fresh)
+            if (reset) {
+                a.clickExact("恢复原有")
+                a.checkSelection(XiaxiaMix())
+            }
+            a.clickTestTag("xiaxia_apply")
+            a.checkExpired()
+            b.checkPage(fresh, saved = true)
+            assertSame(ready, activityA.ready())
+            assertSame(ready, activityB.ready())
+            assertPersisted(fresh)
+
+            // 乙重开清掉自己的成功提示，甲的失效提示仍在。甲重开后能从新值继续编辑。
+            b.open(fresh)
+            b.clickExact("取消")
+            b.checkPage(fresh)
+            a.checkExpired()
+            a.open(fresh)
+            if (navigation) {
+                a.findNavigation(selected = true)
+                a.clickTestTag("xiaxia_page_0")
+            }
+            a.clickTestTag("xiaxia_skin_INK")
+            val next = fresh.copy(skin = XiaxiaSkin.INK)
+            a.checkSelection(next)
+            assertPersisted(fresh)
+            a.clickTestTag("xiaxia_apply")
+            a.requireText(receipt, 10_000)
+            a.checkPage(next, saved = true)
+            b.checkPage(next)
+            assertPersisted(next)
+        }
+    }
+
+    private fun ComposeSemanticsHarness.findNavigation(selected: Boolean) {
+        clickTestTag("xiaxia_page_2")
+        requireTestTag("xiaxia_search")
+        enterText("翻面选中")
+        checkNavigation(selected)
+    }
+
+    private fun ComposeSemanticsHarness.checkNavigation(selected: Boolean) {
+        requireTestTag("xiaxia_37-nav-flip")
+        assertEquals(selected, tag("xiaxia_37-nav-flip").config.getOrNull(SemanticsProperties.Selected))
+    }
+
+    // 另开文件副本读取原始键，避免流缓存或默认值掩盖误删、丢字段。
+    private fun assertPersisted(expected: XiaxiaMix) {
+        assertStored(first.profileId, expected)
+        val raw = local {
+            val dao = ReflectionHelpers.getField<GlobalProfileDao>(sessions, "dao")
+            val profile = checkNotNull(dao.profile(first.profileId))
+            val app = RuntimeEnvironment.getApplication()
+            val copy = File.createTempFile("cis_mix_", ".preferences_pb", app.cacheDir)
+            val job = SupervisorJob()
+            try {
+                app.preferencesDataStoreFile(profile.preferencesName).copyTo(copy, overwrite = true)
+                val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(job + Dispatchers.IO)) { copy }
+                store.data.first()[stringPreferencesKey("xiaxia_mix_v1")]
+            } finally {
+                job.cancelAndJoin()
+                copy.delete()
+            }
+        }
+        assertEquals(expected.encode(), raw)
+    }
+
     @Test fun todayRebindRetryDropsSave() = checkTodayRebind(retryScreen = true, reset = false)
     @Test fun todayRebindRetryDropsReset() = checkTodayRebind(retryScreen = true, reset = true)
     @Test fun todayRebindBetweenFramesDropsSave() = checkTodayRebind(retryScreen = false, reset = false)
@@ -338,14 +455,8 @@ class XiaxiaProfileHostTest {
         assertStored(first.profileId, fresh)
         app.checkSelection(if (reset) XiaxiaMix() else changed)
         app.clickTestTag("xiaxia_apply")
-        waitFor { !app.hasTestTag("xiaxia_apply") || app.hasText("保存失败") }
+        app.checkExpired()
         assertStored(first.profileId, fresh)
-        app.requireNoText(receipt)
-        app.requireNoText("保存失败")
-        val expired = "档案已变更，原草稿已失效，请重新打开自由搭配。"
-        app.requireText(expired)
-        assertEquals(1, app.allTexts().count { it == expired })
-        assertFalse(app.tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
         app.open(fresh)
         app.clickExact("取消")
         app.checkPage(fresh)
@@ -565,9 +676,21 @@ class XiaxiaProfileHostTest {
         assertStored(if (mix == other) otherId else first.profileId, mix)
     }
 
+    private fun ComposeSemanticsHarness.checkExpired() {
+        waitFor { !hasTestTag("xiaxia_apply") || hasText("保存失败") }
+        requireNoText(receipt)
+        requireNoText("保存失败")
+        val expired = "档案已变更，原草稿已失效，请重新打开自由搭配。"
+        requireText(expired)
+        assertEquals(1, allTexts().count { it == expired })
+        assertFalse(hasTestTag("xiaxia_apply"))
+        assertFalse(tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
+    }
+
     private fun ComposeSemanticsHarness.checkPage(mix: XiaxiaMix, saved: Boolean = false) {
         val summary = listOfNotNull(
-            mix.skin.title, mix.kit.title, "单独搭配 1 项".takeIf { mix.overrides.isNotEmpty() }, "减少动态效果"
+            mix.skin.title, mix.kit.title, "单独搭配 ${mix.overrides.size} 项".takeIf { mix.overrides.isNotEmpty() },
+            "减少动态效果".takeIf { mix.reduced }
         ).joinToString(" · ")
         requireText(summary, 10_000)
         val texts = allTexts()
