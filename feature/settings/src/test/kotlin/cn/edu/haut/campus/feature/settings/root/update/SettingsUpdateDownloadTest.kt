@@ -57,7 +57,7 @@ import org.robolectric.util.ReflectionHelpers
 class SettingsUpdateDownloadTest {
     @get:Rule val compose = createComposeRule()
 
-    private enum class Invalidation { EXIT, READ_ERROR, READ_CANCEL, OWNER_ONLY }
+    private enum class Invalidation { EXIT, READ_ERROR, READ_CANCEL, OWNER_ONLY, SESSION }
 
     private class Pending(val job: Job, val progress: ((Long, Long) -> Unit)? = null) {
         val gate = CompletableDeferred<Unit>()
@@ -88,21 +88,23 @@ class SettingsUpdateDownloadTest {
         resolvedViaRoute = "合成线路"
     )
 
-    private fun mount(cooperative: Boolean = false) {
+    private fun switchOfflineProfile(label: String) = runBlocking {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
-        val repository = runBlocking {
-            withTimeout(30_000L) {
-                val work = async(Dispatchers.IO) {
-                    val school = sessions.initialize().school
-                    sessions.switchProfile(sessions.createOfflineProfile(school, "离线更新").id).repository
-                }
-                while (!work.isCompleted) {
-                    ShadowLooper.shadowMainLooper().idle()
-                    yield()
-                }
-                work.await()
+        withTimeout(30_000L) {
+            val work = async(Dispatchers.IO) {
+                val school = sessions.initialize().school
+                sessions.switchProfile(sessions.createOfflineProfile(school, label).id).repository
             }
+            while (!work.isCompleted) {
+                ShadowLooper.shadowMainLooper().idle()
+                yield()
+            }
+            work.await()
         }
+    }
+
+    private fun mount(cooperative: Boolean = false) {
+        val repository = switchOfflineProfile("离线更新")
         val prefs = AppPreferencesState()
         val controlled = flow {
             val end = CompletableDeferred<Throwable>()
@@ -185,11 +187,17 @@ class SettingsUpdateDownloadTest {
             Invalidation.EXIT -> registry.resetAll()
             // 单独销毁持有者，核对未先收到根页重置的情况。
             Invalidation.OWNER_ONLY -> owner.viewModelStore.clear()
+            // 会话已停用，刻意保留旧分区直到结果返回，核对卸载前的窗口。
+            Invalidation.SESSION -> {
+                assertTrue(model.preferences.accepts(state.matrix))
+                switchOfflineProfile("离线更新乙")
+                assertFalse(model.preferences.accepts(state.matrix))
+            }
             Invalidation.READ_ERROR -> reads.single().complete(IOException("合成读取中断"))
             Invalidation.READ_CANCEL -> reads.single().complete(CancellationException("合成读取取消"))
         }
         compose.waitForIdle()
-        if (reason == Invalidation.OWNER_ONLY) return
+        if (reason == Invalidation.OWNER_ONLY || reason == Invalidation.SESSION) return
         assertFalse(state.isDownloadingApk)
         assertNull(state.releaseInfo)
         assertNull(state.downloadedApkFile)
@@ -215,10 +223,12 @@ class SettingsUpdateDownloadTest {
         mount(cooperative)
         val pending = if (duringDownload) startDownload() else queries.single()
         invalidate(reason)
-        assertTrue(pending.job.isCancelled)
+        if (reason == Invalidation.SESSION) assertTrue(pending.job.isActive)
+        else assertTrue(pending.job.isCancelled)
         val before = state
         val entries = downloads.map { it.first }
         pending.progress?.invoke(3, 4)
+        compose.waitForIdle()
         val afterProgress = state
         assertTrue(pending.gate.complete(Unit))
         compose.waitForIdle()
@@ -245,10 +255,27 @@ class SettingsUpdateDownloadTest {
     @Test fun readRetryRejectsLateLookup() = stale(Invalidation.READ_ERROR, false)
     @Test fun readCancellationRejectsLateLookup() = stale(Invalidation.READ_CANCEL, false)
     @Test fun ownerDisposalRejectsLateLookup() = stale(Invalidation.OWNER_ONLY, false)
+    @Test fun retiredSessionRejectsLateLookup() = stale(Invalidation.SESSION, false)
     @Test fun exitRejectsLateDownload() = stale(Invalidation.EXIT, true)
     @Test fun readRetryRejectsLateDownload() = stale(Invalidation.READ_ERROR, true)
     @Test fun readCancellationRejectsLateDownload() = stale(Invalidation.READ_CANCEL, true)
     @Test fun ownerDisposalRejectsLateDownload() = stale(Invalidation.OWNER_ONLY, true)
+    @Test fun retiredSessionRejectsLateDownload() = stale(Invalidation.SESSION, true)
+
+    private fun lateProgress(reason: Invalidation) {
+        mount()
+        val pending = startDownload()
+        invalidate(reason)
+        val before = state
+        // 下载器从后台线程上报进度，单独核对完成信号到达前的快照。
+        runBlocking { withContext(Dispatchers.IO) { pending.progress!!(3, 4) } }
+        compose.waitForIdle()
+        assertEquals(before, state)
+        assertTrue(installs.isEmpty())
+    }
+
+    @Test fun ownerDisposalRejectsLateProgress() = lateProgress(Invalidation.OWNER_ONLY)
+    @Test fun retiredSessionRejectsLateProgress() = lateProgress(Invalidation.SESSION)
 
     @Test
     fun validDownloadAndInstallRetryUseSameFile() {
