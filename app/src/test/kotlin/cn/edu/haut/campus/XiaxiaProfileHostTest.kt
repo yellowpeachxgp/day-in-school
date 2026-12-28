@@ -156,12 +156,12 @@ class XiaxiaProfileHostTest {
                 app.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
                 app.scrollToText("常用功能")
                 app.requireText("编辑")
-                app.clickExact("编辑")
+                assertTrue(app.clickText("编辑"))
                 app.requireText("卡片管理")
                 app.requireText(title(0))
             }
             open()
-            app.clickExact("↓")
+            assertTrue(app.clickText("↓"))
             app.requireText(title(1))
             val old = app.captureClick(if (reset) "恢复默认" else "保存")
             if (retryScreen) {
@@ -187,13 +187,13 @@ class XiaxiaProfileHostTest {
             app.requireNoText("卡片管理")
             assertEquals(initial, stored())
             open()
-            app.clickExact("↓")
+            assertTrue(app.clickText("↓"))
             app.requireText(title(1))
             app.clickExact("保存")
             val expected = initial.copy(order = listOf(order[1], order[0]) + order.drop(2))
             local { services.preferencesFlow.first { HomeCardLayout(it) == expected } }
             app.requireNoText("卡片布局未保存")
-            app.clickExact("编辑")
+            assertTrue(app.clickText("编辑"))
             app.requireText(title(1))
             app.clickExact("恢复默认")
             local { services.preferencesFlow.first { HomeCardLayout(it) == defaults } }
