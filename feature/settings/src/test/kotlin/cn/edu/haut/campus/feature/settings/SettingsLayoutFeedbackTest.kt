@@ -13,6 +13,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -45,13 +47,17 @@ import org.robolectric.shadows.ShadowLooper
 class SettingsLayoutFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
-    private enum class FirstWrite { CONFLICT, ERROR, DELAY_RECEIPT, SAVE }
+    private enum class FirstWrite {
+        CONFLICT, ERROR, DELAY_RECEIPT, SAVE,
+        HOLD, HOLD_THEN_ERROR, BEFORE_TRANSFORM, AFTER_TRANSFORM
+    }
     private lateinit var services: CampusServicesRepository
     private lateinit var defaults: HomeCardLayout
     private lateinit var scroll: ScrollState
     private val jobs = mutableListOf<Job>()
-    private val committed = CompletableDeferred<Unit>()
+    private val paused = CompletableDeferred<Unit>()
     private val release = CompletableDeferred<Unit>()
+    private val firstResult = CompletableDeferred<Boolean>()
     private var feedback by mutableStateOf<String?>(null)
 
     private fun <T> storage(block: suspend () -> T): T = runBlocking {
@@ -66,6 +72,35 @@ class SettingsLayoutFeedbackTest {
     }
 
     private fun stored() = storage { services.preferencesFlow.first() }
+
+    private suspend fun pauseWrite() {
+        paused.complete(Unit)
+        release.await()
+    }
+
+    // 只在测试中装饰当前档案的真实存储。两处暂停都在擦除屏障内，后者已转换但尚未落盘。
+    private suspend fun holdTransform(after: Boolean, commit: suspend () -> Boolean): Boolean {
+        val store = services.javaClass.getDeclaredField("appPreferencesStore").apply {
+            isAccessible = true
+        }.get(services)
+        val field = store.javaClass.getDeclaredField("preferences").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val delegate = field.get(store) as DataStore<Preferences>
+        val held = object : DataStore<Preferences> by delegate {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                if (!after) pauseWrite()
+                return delegate.updateData { prefs ->
+                    transform(prefs).also { if (after) pauseWrite() }
+                }
+            }
+        }
+        field.set(store, held)
+        return try {
+            commit()
+        } finally {
+            field.set(store, delegate)
+        }
+    }
 
     private fun withEditor(first: FirstWrite, large: Boolean = true, check: () -> Unit) {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
@@ -88,11 +123,20 @@ class SettingsLayoutFeedbackTest {
                             services.updateHomeCardLayout(defaults.order.reversed(), defaults.hidden, defaults.fullWidth)
                         }
                         if (initial && first == FirstWrite.ERROR) throw IOException("模拟布局写入失败")
-                        val saved = services.commitHomeCardLayout(wipe, expected, next, current)
-                        if (initial && first == FirstWrite.DELAY_RECEIPT) {
-                            committed.complete(Unit)
-                            release.await()
+                        if (!initial && first == FirstWrite.HOLD_THEN_ERROR) throw IOException("模拟后一次布局写入失败")
+                        suspend fun commit() = services.commitHomeCardLayout(wipe, expected, next, current)
+                        if (!initial) return@SettingsThemeViewModel commit()
+                        val saved = when (first) {
+                            FirstWrite.HOLD, FirstWrite.HOLD_THEN_ERROR -> {
+                                pauseWrite()
+                                commit()
+                            }
+                            FirstWrite.BEFORE_TRANSFORM -> holdTransform(after = false, ::commit)
+                            FirstWrite.AFTER_TRANSFORM -> holdTransform(after = true, ::commit)
+                            else -> commit()
                         }
+                        firstResult.complete(saved)
+                        if (first == FirstWrite.DELAY_RECEIPT) pauseWrite()
                         saved
                     }
                 }
@@ -224,10 +268,65 @@ class SettingsLayoutFeedbackTest {
         verifyReceipt("已更新首页卡片布局", edit())
     }
 
-    @Test fun lateLayoutSuccessDoesNotReplaceNewerStudioReceipt() = withEditor(FirstWrite.DELAY_RECEIPT) {
+    private fun assertLayout(moved: Boolean, message: String) {
+        val order = defaults.order.toMutableList()
+        if (moved) order.add(1, order.removeAt(0))
+        val layout = HomeCardLayout(stored())
+        val row = if (moved) "2. 近期考试" else "1. 近期考试"
+        compose.waitForIdle()
+        assertEquals(message, feedback)
+        compose.onNodeWithText(message).assertIsDisplayed()
+        assertEquals("提示对应的布局必须保留在存储中", defaults.copy(order = order), layout)
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(row).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun layoutOrderResetBeatsHeldSave() = checkOvertake(resetFirst = false)
+    @Test fun layoutOrderSaveBeatsHeldReset() = checkOvertake(resetFirst = true)
+    @Test fun layoutOrderFailedResetDoesNotReviveSave() = checkOvertake(resetFirst = false, fail = true)
+
+    private fun checkOvertake(resetFirst: Boolean, fail: Boolean = false) =
+        withEditor(if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD) {
+            edit(reset = resetFirst, wait = false)
+            storage { paused.await() }
+            edit(reset = !resetFirst)
+            val message = when {
+                fail -> "卡片布局保存失败，请重试"
+                resetFirst -> "已更新首页卡片布局"
+                else -> "已恢复默认首页卡片布局"
+            }
+            assertFalse(jobs.first().isCompleted)
+            assertLayout(resetFirst, message)
+            release.complete(Unit)
+            storage { jobs.first().join() }
+            assertLayout(resetFirst, message)
+            assertFalse(storage { firstResult.await() })
+        }
+
+    @Test fun layoutOrderResetBeforeTransformRejectsSave() = checkTransform(approved = false)
+    @Test fun layoutOrderResetAfterTransformConflicts() = checkTransform(approved = true)
+
+    private fun checkTransform(approved: Boolean) =
+        withEditor(if (approved) FirstWrite.AFTER_TRANSFORM else FirstWrite.BEFORE_TRANSFORM) {
+            edit(wait = false)
+            storage { paused.await() }
+            edit(reset = true, wait = false)
+            assertEquals(2, jobs.size)
+            assertTrue(jobs.none { it.isCompleted })
+            release.complete(Unit)
+            storage { jobs.joinAll() }
+            assertLayout(approved, if (approved) "首页卡片布局已变化，本次操作未保存，请重新调整" else "已恢复默认首页卡片布局")
+            assertEquals(approved, storage { firstResult.await() })
+        }
+
+    @Test fun lateLayoutSuccessDoesNotReplaceNewerStudioReceipt() = checkStudio(FirstWrite.DELAY_RECEIPT)
+    @Test fun layoutOrderStudioSuccessOnlySuppressesReceipt() = checkStudio(FirstWrite.HOLD)
+
+    private fun checkStudio(first: FirstWrite) = withEditor(first) {
         edit(wait = false)
-        storage { committed.await() }
-        assertEquals(defaults.order[1], stored().homeCardOrder.first())
+        storage { paused.await() }
+        val position = if (first == FirstWrite.HOLD) 0 else 1
+        assertEquals(defaults.order[position], stored().homeCardOrder.first())
         compose.onNodeWithTag("xiaxia_open").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_choices").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_MONO"))
@@ -240,6 +339,9 @@ class SettingsLayoutFeedbackTest {
         release.complete(Unit)
         storage { jobs.first().join() }
         verifyReceipt(mixReceipt, offset)
+        assertTrue(storage { firstResult.await() })
+        assertEquals(defaults.order[1], stored().homeCardOrder.first())
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText("2. 近期考试").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(XiaxiaSkin.MONO, stored().xiaxia.skin)
         val resetOffset = edit(reset = true)
         verifyReceipt("已恢复默认首页卡片布局", resetOffset)
