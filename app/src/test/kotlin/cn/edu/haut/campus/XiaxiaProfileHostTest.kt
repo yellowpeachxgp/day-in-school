@@ -55,7 +55,7 @@ import org.robolectric.util.ReflectionHelpers
 @Config(
     sdk = [36], qualifiers = "w411dp-h1000dp-xhdpi",
     application = DegreeNavigationTestApplication::class,
-    shadows = [OfflineSandboxStartupContent::class]
+    shadows = [OfflineSandboxStartupContent::class, OfflineWidgetRefresh::class]
 )
 class XiaxiaProfileHostTest {
     private lateinit var sessions: AccountSessionCoordinator
@@ -129,6 +129,38 @@ class XiaxiaProfileHostTest {
     @Test fun sameProfileStaleSaveShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = false)
 
     @Test fun sameProfileStaleResetShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = true)
+
+    // 强制同时挂载两个实例，仅验证宿主隔离，不推断系统任务栈的可达性。
+    @Test
+    fun dualHostHomeCannotSeeAnotherHostsEditor() = host { scenarioA, a ->
+        val activityA = scenarioA.instance()
+        a.settings(original)
+        a.open(original)
+        ActivityScenario.launch(MainActivity::class.java).use { scenarioB ->
+            val activityB = scenarioB.instance()
+            val b = ComposeSemanticsHarness.attach(scenarioB)
+            assertNotSame(activityA, activityB)
+            assertNotSame(activityA.window.decorView, activityB.window.decorView)
+            b.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+            a.checkSelection(original)
+            // 只比对动作对象，绝不执行可能属于另一个窗口的动作。
+            assertFalse(
+                "乙宿主在首页查到了甲弹窗的同一个取消动作",
+                b.hasTestTag("xiaxia_apply") && b.captureClick("取消") === a.captureClick("取消")
+            )
+            assertFalse(b.hasTestTag("xiaxia_apply"))
+            assertFalse(b.hasTestTag("xiaxia_open"))
+            assertStored(first.profileId, original)
+        }
+        a.clickExact("取消")
+        a.checkPage(original)
+    }
+
+    private fun ActivityScenario<MainActivity>.instance(): MainActivity {
+        lateinit var activity: MainActivity
+        onActivity { activity = it }
+        return activity
+    }
 
     @Test fun todayRebindRetryDropsSave() = checkTodayRebind(retryScreen = true, reset = false)
     @Test fun todayRebindRetryDropsReset() = checkTodayRebind(retryScreen = true, reset = true)
