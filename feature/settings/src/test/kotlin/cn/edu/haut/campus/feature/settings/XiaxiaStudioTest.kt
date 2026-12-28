@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import java.io.IOException
+import kotlin.math.roundToInt
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -1199,30 +1201,64 @@ class XiaxiaStudioTest {
     @Test fun resizingWithKeyboardKeepsSearchAndPreviewInputReachable() {
         var height by mutableIntStateOf(810)
         var result: XiaxiaMix? = null
+        var appliedCount = 0
+        var density = 0f
+        val measuredHeightsPx = mutableListOf<Int>()
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                Box(Modifier.height(height.dp)) { XiaxiaStudio(XiaxiaMix(), false, false, {}) { result = it } }
+                density = androidx.compose.ui.platform.LocalDensity.current.density
+                Box(Modifier.height(height.dp).onSizeChanged { measuredHeightsPx += it.height }) {
+                    XiaxiaStudio(XiaxiaMix(), false, false, {}) {
+                        appliedCount++
+                        result = it
+                    }
+                }
             }
         }
+        fun assertMeasuredHeight(expectedDp: Int) {
+            compose.runOnIdle {
+                val expectedPx = (expectedDp * density).roundToInt()
+                val actualPx = measuredHeightsPx.lastOrNull() ?: -1
+                assertEquals(
+                    "定高容器请求 ${expectedDp}dp，实测 ${actualPx}px，按 ${density} density 应为 ${expectedPx}px",
+                    expectedPx,
+                    actualPx
+                )
+            }
+        }
+
+        assertMeasuredHeight(810)
         tap("page_2")
         val search = compose.onNodeWithTag("xiaxia_search")
         search.performTextInput("小猫")
         compose.runOnIdle { height = 275 }
+        compose.waitForIdle()
+        assertMeasuredHeight(275)
         search.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("陪打字")
+        search.assertTextContains("小猫陪打字").assertIsFocused()
         search.performImeAction()
         search.assertIsNotFocused()
+        search.performTextReplacement("22-keyboard-cat").assertIsNotFocused()
         val list = compose.onNodeWithTag("xiaxia_choices")
         list.performScrollToNode(hasTestTag("xiaxia_22-keyboard-cat"))
         tap("22-keyboard-cat")
+        compose.onNodeWithTag("xiaxia_22-keyboard-cat").assertIsSelected()
         compose.runOnIdle { height = 810 }
+        compose.waitForIdle()
+        assertMeasuredHeight(810)
         val input = compose.onNodeWithTag("xiaxia_input")
         input.performScrollTo().performTextInput("高等")
         compose.runOnIdle { height = 275 }
+        compose.waitForIdle()
+        assertMeasuredHeight(275)
         input.assertIsFocused().performScrollTo().assertIsDisplayed().performTextInput("数学")
         input.performImeAction()
         input.assertIsNotFocused().assertTextContains("高等数学")
-        compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed()
+        compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed().assertIsEnabled()
         tap("apply")
-        compose.runOnIdle { assertEquals("22-keyboard-cat", result?.effect(MotionSlot.INPUT)?.id) }
+        compose.runOnIdle {
+            assertEquals(1, appliedCount)
+            assertEquals("22-keyboard-cat", result?.effect(MotionSlot.INPUT)?.id)
+        }
     }
 }
