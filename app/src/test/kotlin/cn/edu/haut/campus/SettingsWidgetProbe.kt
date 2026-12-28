@@ -30,11 +30,31 @@ class OfflineWidgetRefresh {
     @Implementation
     @Suppress("UNUSED_PARAMETER")
     fun requestImmediateRefreshAll(context: Context) {
-        requests++
+        // 进入设置后启动任务仍可能完成。按最近的调用方区分，不能减去固定次数或只按时间切分。
+        val caller = Thread.currentThread().stackTrace.firstOrNull { frame ->
+            frame.fileName == "SettingsScreen.kt" || frame.fileName == "MainActivity.kt" ||
+                frame.fileName == "TodayRoute.kt" || frame.fileName == "TodayWriteExecutor.kt"
+        }
+        when (caller?.fileName) {
+            "MainActivity.kt" -> startup++
+            "TodayRoute.kt", "TodayWriteExecutor.kt" -> today++
+            "SettingsScreen.kt" -> settings++
+            else -> unknown++
+        }
     }
 
     companion object {
-        @Volatile var requests = 0
+        var startup = 0
+        var today = 0
+        var settings = 0
+        var unknown = 0
+
+        fun reset() {
+            startup = 0
+            today = 0
+            settings = 0
+            unknown = 0
+        }
     }
 }
 
@@ -61,7 +81,6 @@ internal class SettingsWidgetProbe(private val repository: CampusRepository) : A
     private val owner = ReflectionHelpers.getField<Any>(services, "appPreferencesStore")
     private val store = ReflectionHelpers.getField<DataStore<Preferences>>(owner, "preferences")
     private val listener = repository.onScheduleOrPolicyChangedListener
-    private val initialRefreshes = OfflineWidgetRefresh.requests
     private val notifications = mutableListOf<String>()
     val writes = mutableListOf<Job>()
     var holdBeforeTransaction = false
@@ -83,13 +102,14 @@ internal class SettingsWidgetProbe(private val repository: CampusRepository) : A
         val prefs = services.preferencesFlow.first()
         val configs = services.widgetConfigsFlow.first().sortedBy { it.appWidgetId }
         val expected = if (committed) toggle.fixtures.map(toggle::updated) else toggle.fixtures
-        val refreshes = OfflineWidgetRefresh.requests - initialRefreshes
+        val refreshes = OfflineWidgetRefresh.settings
         val summary = "入口=${writes.size} 紧凑=${prefs.widgetDefaultCompact} 隐私=${prefs.widgetDefaultPrivacyMode} " +
             "配置变化=${configs != toggle.fixtures} 通知=${notifications.size} 刷新=$refreshes 反馈=$feedback"
         assertEquals(summary, committed && toggle == WidgetToggle.COMPACT, prefs.widgetDefaultCompact)
         assertEquals(summary, !committed || toggle != WidgetToggle.PRIVACY, prefs.widgetDefaultPrivacyMode)
         assertEquals(summary, expected, configs)
         assertEquals(summary, if (committed) listOf("WIDGET_CONFIG_UPDATED") else emptyList(), notifications)
+        assertEquals("未识别的刷新不能忽略", 0, OfflineWidgetRefresh.unknown)
         assertEquals(summary, if (committed) 1 else 0, refreshes)
         assertEquals(summary, committed, feedback)
         assertEquals(summary, entries, writes.size)

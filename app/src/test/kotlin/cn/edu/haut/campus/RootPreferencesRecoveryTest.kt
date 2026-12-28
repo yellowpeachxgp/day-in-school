@@ -34,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -85,7 +84,7 @@ class RootPreferencesRecoveryTest {
 
     @Before
     fun prepare() {
-        OfflineWidgetRefresh.requests = 0
+        OfflineWidgetRefresh.reset()
         sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val school = local { sessions.initialize().school }
         sessions.registerLifecycleHook("root_preferences_fixture", beforeSwitch = {}, afterSwitch = { session ->
@@ -450,7 +449,7 @@ class RootPreferencesRecoveryTest {
     ) = host {
         val services = active.repository.campusServicesRepository
         SettingsWidgetProbe(active.repository).use { seed ->
-            // 初始化也拦截通知。正式观察从启动刷新已结束、开关已可见时开始。
+            // 初始化也拦截通知。正式观察从开关可见时开始。
             local {
                 services.updateAllWidgetDefaults(compact = false, privacyMode = true)
                 toggle.fixtures.forEach { services.saveWidgetConfig(it) }
@@ -460,12 +459,13 @@ class RootPreferencesRecoveryTest {
         openSettings()
         reads.drop(1).forEach { assertTrue(it.trySend(widgetPrefs).isSuccess) }
         scrollToWidget(toggle)
-        local { while (OfflineWidgetRefresh.requests == 0) delay(10) }
-        assertEquals(1, OfflineWidgetRefresh.requests)
         widgetClick(toggle)
         SettingsWidgetProbe(active.repository).use { probe ->
             checkWidgetEffects(toggle, probe)
             block(probe)
+            with(OfflineWidgetRefresh) {
+                println("合成刷新 启动=$startup 今日=$today 设置=$settings 其他=$unknown")
+            }
         }
     }
 
