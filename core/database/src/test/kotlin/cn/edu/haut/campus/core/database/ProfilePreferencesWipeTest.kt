@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.database
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -12,8 +13,12 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -157,6 +162,102 @@ class ProfilePreferencesWipeTest {
             }
         } finally {
             owner.close()
+        }
+    }
+
+    @Test fun layoutResetCancelledBeforeTransformKeepsAllKeysUntilWipe() = checkCancelledReset(approved = false)
+    @Test fun layoutResetCancelledAfterTransformRemovesAllKeysBeforeWipe() = checkCancelledReset(approved = true)
+
+    private fun checkCancelledReset(approved: Boolean) = runBlocking {
+        val armed = AtomicBoolean(false)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val exited = CompletableDeferred<Unit>()
+        val owner = RepairTestFixture.create(context, "layout_reset", decoratePreferences = { store ->
+            object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    if (!armed.compareAndSet(true, false)) return store.updateData(transform)
+                    try {
+                        return store.updateData { prefs ->
+                            // 两处都在真实事务内暂停，转换完成时尚未写文件。
+                            if (!approved) { entered.complete(Unit); release.await() }
+                            transform(prefs).also {
+                                if (approved) { entered.complete(Unit); release.await() }
+                            }
+                        }
+                    } finally {
+                        exited.complete(Unit)
+                    }
+                }
+            }
+        })
+        try {
+            owner.awaitInitialCleanup()
+            val service = owner.repository.campusServicesRepository
+            val barrier = owner.repository.profileDataWiper
+            val opened = barrier.wipeState.value
+            val defaults = HomeCardLayout(service.preferencesFlow.first())
+            val custom = HomeCardLayout(defaults.order.reversed(), setOf(defaults.order[1]), setOf(defaults.order[2]))
+            assertTrue(service.commitHomeCardLayout(opened, defaults, custom) { true })
+            assertEquals(custom, HomeCardLayout(service.preferencesFlow.first()))
+            val keys = with(CampusRepositoryPrefKeys) {
+                setOf<Preferences.Key<*>>(HOME_CARD_ORDER, HIDDEN_HOME_CARDS, FULL_WIDTH_HOME_CARDS)
+            }
+            val initial = owner.dataStore.data.first().asMap().filterKeys { it in keys }
+            assertEquals(keys, initial.keys)
+            val checked = CompletableDeferred<Unit>()
+            barrier.registerBeforeWipeHook("layout_reset") {
+                assertTrue("擦除必须等待恢复默认事务退出", exited.isCompleted)
+                // 擦除随即也会删键，必须在此时独立重读文件。
+                assertEquals(if (approved) emptyMap() else initial, owner.reopenLayoutKeys(keys))
+                checked.complete(Unit)
+            }
+            withTimeout(30_000L) {
+                armed.set(true)
+                val cancelled = CompletableDeferred<Unit>()
+                val reset = async {
+                    try {
+                        service.commitHomeCardLayout(opened, custom, null) { true }
+                    } catch (failure: CancellationException) {
+                        cancelled.complete(Unit)
+                        throw failure
+                    }
+                }
+                val wipe = try {
+                    entered.await()
+                    reset.cancel()
+                    val pending = async(start = CoroutineStart.UNDISPATCHED) { barrier.wipeAllPersonalData() }
+                    assertFalse(exited.isCompleted)
+                    assertFalse(pending.isCompleted)
+                    assertEquals("事务退出前不得推进擦除代次", opened, barrier.wipeState.value)
+                    pending
+                } finally {
+                    release.complete(Unit)
+                }
+                reset.join()
+                assertTrue("写入口本身必须传播取消，不能正常返回", cancelled.isCompleted)
+                wipe.await()
+                assertTrue(checked.isCompleted)
+                assertEquals(ProfileDataWipePhase.SUCCEEDED, barrier.wipeState.value.phase)
+                assertEquals(opened.generation + 1, barrier.wipeState.value.generation)
+                assertTrue(owner.reopenLayoutKeys(keys).isEmpty())
+                assertEquals(defaults, HomeCardLayout(service.preferencesFlow.first()))
+            }
+        } finally {
+            owner.close()
+        }
+    }
+
+    private suspend fun RepairTestFixture.reopenLayoutKeys(keys: Set<Preferences.Key<*>>): Map<Preferences.Key<*>, Any> {
+        val copy = File.createTempFile("cis_layout_", ".preferences_pb")
+        val job = SupervisorJob()
+        try {
+            copyPreferencesForRestart(copy)
+            val reopened = PreferenceDataStoreFactory.create(scope = CoroutineScope(job + Dispatchers.IO)) { copy }
+            return reopened.data.first().asMap().filterKeys { it in keys }
+        } finally {
+            job.cancelAndJoin()
+            copy.delete()
         }
     }
 

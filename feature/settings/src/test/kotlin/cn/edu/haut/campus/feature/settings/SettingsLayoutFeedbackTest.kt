@@ -60,6 +60,8 @@ class SettingsLayoutFeedbackTest {
     private val release = CompletableDeferred<Unit>()
     private val firstResult = CompletableDeferred<Boolean>()
     private var feedback by mutableStateOf<String?>(null)
+    private var mounted by mutableStateOf(true)
+    private val receipts = mutableListOf<String>()
 
     private fun <T> storage(block: suspend () -> T): T = runBlocking {
         withTimeout(30_000L) {
@@ -103,7 +105,12 @@ class SettingsLayoutFeedbackTest {
         }
     }
 
-    private fun withEditor(first: FirstWrite, large: Boolean = true, startMoved: Boolean = false, check: () -> Unit) {
+    private fun withEditor(
+        first: FirstWrite,
+        large: Boolean = true,
+        initialLayout: (() -> HomeCardLayout)? = null,
+        check: () -> Unit
+    ) {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val active = storage { sessions.initialize() }
         services = active.repository.campusServicesRepository
@@ -114,8 +121,8 @@ class SettingsLayoutFeedbackTest {
                 services.setXiaxiaMix(XiaxiaMix(), sessions.captureXiaxiaMixWriteToken(active))
             }
             defaults = HomeCardLayout(stored())
-            if (startMoved) storage {
-                services.updateHomeCardLayout(movedOrder(), defaults.hidden, defaults.fullWidth)
+            initialLayout?.invoke()?.let { layout ->
+                storage { services.updateHomeCardLayout(layout.order, layout.hidden, layout.fullWidth) }
             }
             // 保留真实偏好订阅与路由，仅在布局写入口安排另一笔修改、I/O 故障或延后返回。
             val factory = viewModelFactory {
@@ -146,6 +153,7 @@ class SettingsLayoutFeedbackTest {
                 }
             }
             compose.setContent {
+                if (!mounted) return@setContent
                 CampusPreviewHarness(fontScale = if (large) 2f else 1f, reduceMotion = large) {
                     val key = SettingsThemeViewModel.key(active)
                     val owner = rememberSettingsSessionViewModelStoreOwner(key)
@@ -160,14 +168,16 @@ class SettingsLayoutFeedbackTest {
                         onShowImportHistory = {}, onDismissFeedback = { feedback = null },
                         profileHomeContent = {},
                         systemSettingsContent = {
-                            SettingsThemeRouteSection(active.repository, { feedback = it }, { feedback }, {}, owner)
+                            SettingsThemeRouteSection(active.repository, {
+                                if (it != null) receipts += it
+                                feedback = it
+                            }, { feedback }, {}, owner)
                             Spacer(Modifier.height(900.dp))
                         }
                     )
                 }
             }
-            compose.waitUntil(10_000L) { compose.onAllNodesWithText("调整卡片").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("调整卡片").assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performClick()
+            openEditor()
             check()
         } finally {
             release.complete(Unit)
@@ -177,6 +187,11 @@ class SettingsLayoutFeedbackTest {
                 services.setXiaxiaMix(before.xiaxia, sessions.captureXiaxiaMixWriteToken(active))
             }
         }
+    }
+
+    private fun openEditor() {
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText("调整卡片").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("调整卡片").assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performClick()
     }
 
     private fun edit(reset: Boolean = false, wait: Boolean = true): Int {
@@ -307,7 +322,10 @@ class SettingsLayoutFeedbackTest {
     }
 
     private fun checkOvertake(resetFirst: Boolean, fail: Boolean = false) =
-        withEditor(if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD, startMoved = resetFirst && fail) {
+        withEditor(
+            if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD,
+            initialLayout = if (resetFirst && fail) ({ defaults.copy(order = movedOrder()) }) else null
+        ) {
             edit(reset = resetFirst, wait = false)
             storage { paused.await() }
             edit(reset = !resetFirst)
@@ -323,6 +341,44 @@ class SettingsLayoutFeedbackTest {
             assertLayout(resetFirst, message)
             assertFalse(storage { firstResult.await() })
         }
+
+    @Test fun layoutResetLeaveBeforeTransformKeepsCustomLayout() = checkResetOnLeave(approved = false)
+    @Test fun layoutResetLeaveAfterTransformFinishesWithoutReceipt() = checkResetOnLeave(approved = true)
+
+    private fun checkResetOnLeave(approved: Boolean) {
+        fun custom() = HomeCardLayout(movedOrder(), setOf(defaults.order[2]), setOf(defaults.order[1]))
+        withEditor(
+            if (approved) FirstWrite.AFTER_TRANSFORM else FirstWrite.BEFORE_TRANSFORM,
+            initialLayout = ::custom
+        ) {
+            assertEquals(custom(), HomeCardLayout(stored()))
+            val previous = model
+            edit(reset = true, wait = false)
+            storage { paused.await() }
+            // 真实按钮触发恢复，移出组合取消路由协程，放行存储后再重挂同档案。
+            compose.runOnIdle { mounted = false }
+            compose.waitForIdle()
+            val reset = jobs.single()
+            assertTrue(reset.isCancelled)
+            assertFalse(reset.isCompleted)
+            release.complete(Unit)
+            storage { reset.join() }
+            assertFalse("取消时写入口不能正常返回", firstResult.isCompleted)
+            val expected = if (approved) defaults else custom()
+            assertEquals(expected, HomeCardLayout(stored()))
+            compose.runOnIdle { mounted = true }
+            openEditor()
+            assertNotSame(previous, model)
+            assertEquals(expected, HomeCardLayout(model.uiState.value.prefs))
+            val row = if (approved) "1. 近期考试" else "2. 近期考试"
+            compose.onNodeWithText(row).performScrollTo().assertIsDisplayed()
+            assertNull(feedback)
+            assertTrue("离页提交不能发出成功或失败提示", receipts.isEmpty())
+            edit(reset = true)
+            assertLayout(false, "已恢复默认首页卡片布局")
+            assertEquals(listOf("已恢复默认首页卡片布局"), receipts)
+        }
+    }
 
     @Test fun layoutOrderResetBeforeTransformRejectsSave() = checkTransform(approved = false)
     @Test fun layoutOrderResetAfterTransformConflicts() = checkTransform(approved = true)

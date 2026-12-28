@@ -5,6 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -300,6 +303,70 @@ class TodayViewModelDurableWriteTest {
             }
         } finally {
             release.complete(Unit)
+            fixture.close()
+        }
+    }
+
+    @Test fun layoutResetLeaveBeforeTransformPreservesFile() = checkResetOnLeave(approved = false)
+    @Test fun layoutResetLeaveAfterTransformRestoresDefaults() = checkResetOnLeave(approved = true)
+
+    private fun checkResetOnLeave(approved: Boolean) = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        lateinit var store: LayoutTestStore
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_reset_leave") {
+            LayoutTestStore(it).also { wrapped -> store = wrapped }
+        }
+        val harness = TodayCompositionHarness()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val services = fixture.repository.campusServicesRepository
+            val defaults = HomeCardLayout(services.preferencesFlow.first())
+            val custom = HomeCardLayout(defaults.order.reversed(), setOf(defaults.order[1]), setOf(defaults.order[2]))
+            services.updateHomeCardLayout(custom.order, custom.hidden, custom.fullWidth)
+            val bytes = fixture.storedBytes()
+            val key = todaySessionKey(fixture.profile.id, fixture.repository.sessionGeneration)
+            val factory = viewModelFactory {
+                initializer { fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context)) }
+            }
+            fun page(): TodayViewModel {
+                lateinit var current: TodayViewModel
+                harness.compose {
+                    val owner = rememberTodayViewModelStoreOwner(key)
+                    current = viewModel(viewModelStoreOwner = owner, key = key, factory = factory)
+                }
+                return current
+            }
+            withTimeout(30_000L) {
+                val old = page()
+                val source = old.uiState.first { it.preferencesLoaded }
+                assertEquals(custom, HomeCardLayout(source.prefs))
+                // 成功会清空旧提示，冲突会改写它。取消必须让原提示保持不变。
+                old.onAction(TodayUiAction.CardEditExpired)
+                val previous = checkNotNull(old.uiState.value.cardLayoutFeedback)
+                val pause: suspend () -> Unit = { entered.complete(Unit); release.await() }
+                if (approved) store.afterTransform = pause else store.beforeWrite = pause
+                old.onAction(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), null))
+                entered.await()
+                harness.dispose()
+                val scope = old.readScope().coroutineContext.job
+                assertTrue(scope.isCancelled)
+                assertFalse(scope.isCompleted)
+                release.complete(Unit)
+                scope.join()
+                assertEquals(previous, old.uiState.value.cardLayoutFeedback)
+                assertEquals(!approved, bytes.contentEquals(fixture.storedBytes()))
+                val expected = if (approved) defaults else custom
+                assertEquals(expected, HomeCardLayout(services.preferencesFlow.first()))
+                val fresh = page()
+                assertTrue(old !== fresh)
+                val reopened = fresh.uiState.first { it.preferencesLoaded }
+                assertEquals(expected, HomeCardLayout(reopened.prefs))
+                assertEquals(null, reopened.cardLayoutFeedback)
+            }
+        } finally {
+            release.complete(Unit)
+            harness.dispose()
             fixture.close()
         }
     }
