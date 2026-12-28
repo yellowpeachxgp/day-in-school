@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
@@ -28,6 +29,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -549,6 +551,147 @@ class RootPreferencesRecoveryTest {
     @Test fun settingsWidgetCompactUnloadCancelsPendingClick() = pendingWidget(WidgetToggle.COMPACT)
     @Test fun settingsWidgetPrivacyUnloadCancelsPendingClick() = pendingWidget(WidgetToggle.PRIVACY)
 
+    private fun updateSession(
+        holdInitial: Boolean = false,
+        block: ComposeSemanticsHarness.(SettingsUpdateProbe) -> Unit
+    ) = host {
+        val services = active.repository.campusServicesRepository
+        local { services.setAutoCheckUpdateEnabled(false) }
+        SettingsUpdateProbe(services).use { probe ->
+            openSettings()
+            assertEquals(0, probe.checks.size)
+            reads.drop(1).forEach { assertTrue(it.trySend(mounted).isSuccess) }
+            pump()
+            // 根偏好关闭启动检查，更新分区首次得到有效线路仍会检查一次。
+            val initial = probe.checks.single()
+            assertTrue(initial.job.isActive)
+            assertTrue(hasText("正在检查..."))
+            if (!holdInitial) {
+                finishCheck(initial, manual = false)
+                scrollToUpdate()
+                updateClick(UpdateControl.AUTO)
+                updateClick(UpdateControl.MANUAL)
+            }
+            verifyUpdateEffects(probe, checks = 1)
+            block(probe)
+        }
+    }
+
+    private fun ComposeSemanticsHarness.verifyUpdateEffects(
+        probe: SettingsUpdateProbe, checks: Int, enabled: Boolean = false
+    ) {
+        pump()
+        val stored = local {
+            probe.writes.toList().joinAll()
+            active.repository.campusServicesRepository.preferencesFlow.first().autoCheckUpdateEnabled
+        }
+        assertEquals("自动和手动检查合计", checks, probe.checks.size)
+        assertEquals("自动检查开关持久值", enabled, stored)
+        assertEquals("自动检查开关写入口", if (enabled) 1 else 0, probe.writes.size)
+        assertFalse(hasText("版本更新日志 合成标记"))
+    }
+
+    private fun ComposeSemanticsHarness.finishCheck(check: PendingRelease, manual: Boolean) {
+        assertTrue(check.release())
+        pump()
+        assertTrue(check.returned && check.job.isCompleted && !check.job.isCancelled)
+        assertTrue(hasText(check.title))
+        assertEquals(manual, hasText(check.dialog))
+        assertFalse(hasText("正在检查..."))
+    }
+
+    private fun ComposeSemanticsHarness.updateUnmounted(cancel: Boolean = false) {
+        pump()
+        assertFalse(contentVisible(Section.UPDATE))
+        assertFalse(allTexts().contains(UpdateControl.MANUAL.label))
+        assertEquals(!cancel, hasText("版本更新偏好读取失败"))
+        assertEquals(cancel, hasText("正在读取版本更新偏好"))
+        assertEquals(!cancel, hasText("重试"))
+        assertTrue(hasTestTag("settings_root_back_button"))
+    }
+
+    private fun updateBeforeFrame(control: UpdateControl, cancel: Boolean) = updateSession { probe ->
+        endSectionRead(Section.UPDATE, cancel)
+        // 读取作业已结束，此时重新定位仍在屏内的操作，不能提前推进帧。
+        assertTrue(updateClick(control).invoke())
+        shadowOf(Looper.getMainLooper()).idle()
+        updateUnmounted(cancel)
+        verifyUpdateEffects(probe, checks = 1)
+    }
+
+    private fun ComposeSemanticsHarness.reloadUpdate(probe: SettingsUpdateProbe): PendingRelease {
+        val before = probe.checks.size
+        clickExact("重试")
+        assertEquals(8, reads.size)
+        assertEquals(before, probe.checks.size)
+        deliver(mounted)
+        assertEquals(7, collecting)
+        assertEquals("同值重读触发一次分区自动检查", before + 1, probe.checks.size)
+        val next = probe.checks.last()
+        assertTrue(hasText("正在检查..."))
+        assertFalse(hasText("检查更新..."))
+        finishCheck(next, manual = false)
+        scrollToUpdate()
+        return next
+    }
+
+    private fun updateReplay(control: UpdateControl) = updateSession { probe ->
+        val stale = updateClick(control)
+        endSectionRead(Section.UPDATE)
+        updateUnmounted()
+        // 卸载后及同值重读后的两次调用均为受控重放。
+        stale()
+        updateUnmounted()
+        verifyUpdateEffects(probe, checks = 1)
+        val auto = reloadUpdate(probe)
+        updateClick(control)
+        stale()
+        verifyUpdateEffects(probe, checks = 2)
+        assertTrue(hasText(auto.title))
+        assertTrue(updateClick(control).invoke())
+        if (control == UpdateControl.AUTO) {
+            verifyUpdateEffects(probe, checks = 2, enabled = true)
+            assertFalse(probe.writes.single().isCancelled)
+            deliver(mounted.copy(autoCheckUpdateEnabled = true))
+            updateClick(control, checked = true)
+            verifyUpdateEffects(probe, checks = 2, enabled = true)
+        } else {
+            verifyUpdateEffects(probe, checks = 3)
+            assertTrue(hasText("检查更新..."))
+            finishCheck(probe.checks.last(), manual = true)
+            assertFalse(hasText(auto.title))
+        }
+    }
+
+    private fun lateUpdateCheck(manual: Boolean) = updateSession(holdInitial = !manual) { probe ->
+        if (manual) {
+            assertTrue(updateClick(UpdateControl.MANUAL).invoke())
+            assertTrue(hasText("检查更新..."))
+        }
+        val late = probe.checks.last()
+        assertTrue(late.job.isActive)
+        endSectionRead(Section.UPDATE)
+        updateUnmounted()
+        assertTrue(late.job.isCancelled)
+        val fresh = reloadUpdate(probe)
+        assertTrue(late.release())
+        pump()
+        assertTrue(late.returned && late.job.isCompleted)
+        verifyUpdateEffects(probe, checks = if (manual) 3 else 2)
+        assertFalse(hasText(late.title))
+        assertTrue(hasText(fresh.title))
+        updateClick(UpdateControl.MANUAL)
+    }
+
+    @Test fun settingsReleaseAutoFailureBeforeFrame() = updateBeforeFrame(UpdateControl.AUTO, false)
+    @Test fun settingsReleaseAutoCancellationBeforeFrame() = updateBeforeFrame(UpdateControl.AUTO, true)
+    @Test fun settingsReleaseManualFailureBeforeFrame() = updateBeforeFrame(UpdateControl.MANUAL, false)
+    @Test fun settingsReleaseManualCancellationBeforeFrame() = updateBeforeFrame(UpdateControl.MANUAL, true)
+    @Test fun settingsReleaseAutoReplayAndFreshClick() = updateReplay(UpdateControl.AUTO)
+    @Test fun settingsReleaseManualReplayAndFreshClick() = updateReplay(UpdateControl.MANUAL)
+    @Test fun settingsReleaseLateAutomaticResult() = lateUpdateCheck(manual = false)
+    @Test fun settingsReleaseLateManualResult() = lateUpdateCheck(manual = true)
+
     @Test
     fun settingsPendingReadsDoNotExposeDefaultActions() = host {
         openSettings(homeOnly = true)
@@ -701,6 +844,19 @@ class RootPreferencesRecoveryTest {
 /** 设置页自带线路检测，宿主测试不访问外网。 */
 @Implements(GitHubReleaseUpdater::class)
 class OfflineSettingsReleaseCheck {
+    companion object {
+        internal var probe: SettingsUpdateProbe? = null
+        internal val connections = AtomicInteger()
+    }
+
+    @Implementation
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun checkLatestRelease(
+        currentVersionName: String,
+        proxyConfig: NetworkProxyConfig
+    ): Result<GitHubReleaseInfo> = probe?.check(currentVersionName)
+        ?: Result.failure(IOException("合成离线线路"))
+
     @Implementation
     @Suppress("UNUSED_PARAMETER")
     fun openProxiedConnection(
@@ -708,5 +864,8 @@ class OfflineSettingsReleaseCheck {
         proxyConfig: NetworkProxyConfig,
         connectTimeoutMs: Int,
         readTimeoutMs: Int
-    ): HttpURLConnection = throw IOException("合成离线线路")
+    ): HttpURLConnection {
+        connections.incrementAndGet()
+        throw IOException("合成离线线路")
+    }
 }
