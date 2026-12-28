@@ -30,6 +30,7 @@ import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.XiaxiaSkin
 import cn.edu.haut.campus.feature.settings.SettingsLayoutDeliveryProbe.Mode
+import cn.edu.haut.campus.feature.settings.SettingsLayoutDeliveryProbe.Pending
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeViewModel
 import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
@@ -396,27 +397,32 @@ class SettingsLayoutFeedbackTest {
             }
         } catch (timeout: ComposeTimeoutException) {
             if (probe == null) throw timeout
-            throw AssertionError(probe.describe(model, target, found), timeout)
+            throw AssertionError(probe.diagnose(model, target, found).message, timeout)
         }
         compose.onNodeWithText(row).performScrollTo().assertIsDisplayed()
         if (probe != null) {
-            assertTrue(probe.describe(model, target, found), probe.forwarded && probe.pageShows(target))
+            val result = probe.diagnose(model, target, found)
+            assertNull(result.message, result.pending)
             assertEquals(target, HomeCardLayout(model.uiState.value.prefs))
+            assertEquals(listOf(message), receipts)
+            assertEquals(2, jobs.size)
             compose.onNodeWithText("1. 近期考试").assertDoesNotExist()
         }
     }
 
     private fun advanceDelivery(probe: SettingsLayoutDeliveryProbe, target: HomeCardLayout): Boolean {
-        fun assertOldRow() {
-            assertTrue(probe.describe(model, target, false), probe.pageShows(defaults))
+        fun assertOldRow(pending: Pending) {
             compose.onNodeWithText("1. 近期考试").assertExists()
             compose.onNodeWithText("2. 近期考试").assertDoesNotExist()
+            val result = probe.diagnose(model, target, false)
+            assertEquals(result.message, pending, result.pending)
+            assertTrue(result.message, probe.pageShows(defaults))
         }
         if (!probe.release.isCompleted) {
             if (!probe.emitted) return false
             assertFalse(probe.forwarded)
             assertEquals(defaults, HomeCardLayout(model.uiState.value.prefs))
-            assertOldRow()
+            assertOldRow(Pending.RELEASE)
             if (probe.mode == Mode.HOLD_AND_STOP) {
                 compose.runOnIdle { probe.moveTo(Lifecycle.State.CREATED) }
                 compose.waitForIdle()
@@ -425,13 +431,13 @@ class SettingsLayoutFeedbackTest {
             probe.release.complete(Unit)
             return false
         }
-        if (probe.stopped) {
+        if (probe.mode == Mode.HOLD_AND_STOP && probe.stopped) {
             val state = model.uiState.value
             if (!state.preferencesLoaded || HomeCardLayout(state.prefs) != target) return false
             assertTrue(probe.forwarded)
             // 视图模型已收到新顺序，暂停收集的页面必须仍显示原行。
             compose.waitForIdle()
-            assertOldRow()
+            assertOldRow(Pending.LIFECYCLE)
             compose.runOnIdle { probe.moveTo(Lifecycle.State.RESUMED) }
             return false
         }

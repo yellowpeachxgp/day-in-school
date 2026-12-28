@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.onEach
 /** 只拦截交给设置页的那份订阅，独立重读存储、写入和擦除屏障都照常运行。 */
 internal class SettingsLayoutDeliveryProbe(val mode: Mode) {
     enum class Mode { LIVE, HOLD, HOLD_AND_STOP }
+    enum class Pending { EMISSION, RELEASE, UI_STATE, LIFECYCLE, COLLECTION, COMPOSITION, ROW }
+    data class Diagnosis(val pending: Pending?, val message: String)
 
     private class Page : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
@@ -76,11 +78,24 @@ internal class SettingsLayoutDeliveryProbe(val mode: Mode) {
     fun pageShows(layout: HomeCardLayout) = collected.value.layout() == layout && composed == layout
 
     // 只输出阶段和布尔值，避免把整份档案偏好写入报告。
-    fun describe(model: SettingsThemeViewModel, target: HomeCardLayout, row: Boolean): String {
+    fun diagnose(model: SettingsThemeViewModel, target: HomeCardLayout, row: Boolean): Diagnosis {
         val state = model.uiState.value
-        return "布局时序 存储及提示已验证 偏好发射=$emitted 已放行=$forwarded " +
-            "读取失败=${state.preferencesReadFailed} uiState=${state.layout() == target} " +
-            "生命周期=${owner.lifecycle.currentState} 对照收集=${collected.value.layout() == target} " +
-            "对照重组=${composed == target} 目标行=$row"
+        val lifecycle = owner.lifecycle.currentState
+        val received = collected.value.layout() == target
+        val applied = composed == target
+        val updated = state.layout() == target
+        val pending = when {
+            !emitted -> Pending.EMISSION
+            !forwarded -> Pending.RELEASE
+            !updated -> Pending.UI_STATE
+            !lifecycle.isAtLeast(Lifecycle.State.STARTED) -> Pending.LIFECYCLE
+            !received -> Pending.COLLECTION
+            !applied -> Pending.COMPOSITION
+            !row -> Pending.ROW
+            else -> null
+        }
+        return Diagnosis(pending, "布局时序 存储及提示已验证 偏好发射=$emitted 已放行=$forwarded " +
+            "读取失败=${state.preferencesReadFailed} uiState=$updated 生命周期=$lifecycle " +
+            "对照收集=$received 对照重组=$applied 目标行=$row 首个待更新环节=$pending")
     }
 }
