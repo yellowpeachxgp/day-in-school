@@ -29,12 +29,14 @@ fun SettingsAcademicRouteSection(
         factory = SettingsAcademicViewModel.factory(repository, reminderCoordinator)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    if (viewModel.preferences.showStatus(state.matrix, "教务")) return
+    val source = state.matrix
+    if (viewModel.preferences.showStatus(source, "教务")) return
     SettingsAcademicSectionContent(
         state = state,
         actions = viewModel,
         onNavigateToImporter = onNavigateToImporter,
         onFeedback = onFeedback,
-        onRefreshWidgets = onRefreshWidgets
+        onRefreshWidgets = onRefreshWidgets,
+        acceptsWidgetChange = { viewModel.preferences.accepts(source) }
     )
 }

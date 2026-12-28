@@ -90,7 +90,8 @@ internal fun SettingsAcademicSectionContent(
     onNavigateToImporter: () -> Unit,
     onFeedback: (String) -> Unit,
     onRefreshWidgets: () -> Unit,
-    referenceDate: LocalDate? = null
+    referenceDate: LocalDate? = null,
+    acceptsWidgetChange: () -> Boolean = { true }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -120,6 +121,16 @@ internal fun SettingsAcademicSectionContent(
     val widgetPrivacyMsg = stringResource(R.string.cis_settings_academic_widget_privacy_feedback)
     val periodUpdatedFmt = stringResource(R.string.cis_settings_academic_period_updated_fmt)
     val periodOverlapFallback = stringResource(R.string.cis_settings_academic_period_error_overlap)
+
+    fun changeWidgetDefaults(message: String, compact: Boolean? = null, privacyMode: Boolean? = null) {
+        scope.launch {
+            // 分区读取可能在开关卸载前失效。写入、刷新和成功反馈共用这次来源检查。
+            if (!acceptsWidgetChange()) return@launch
+            actions.updateAllWidgetDefaults(compact, privacyMode)
+            onRefreshWidgets()
+            onFeedback(message)
+        }
+    }
 
     val onRetryReconcile: () -> Unit = {
         scope.launch {
@@ -178,12 +189,8 @@ internal fun SettingsAcademicSectionContent(
                         )
                     },
                     onRefreshAllWidgets = { onRefreshWidgets(); onFeedback(widgetRefreshedMsg) },
-                    onToggleWidgetCompact = { checked ->
-                        scope.launch { actions.updateAllWidgetDefaults(compact = checked); onRefreshWidgets(); onFeedback(widgetCompactMsg) }
-                    },
-                    onToggleWidgetPrivacy = { checked ->
-                        scope.launch { actions.updateAllWidgetDefaults(privacyMode = checked); onRefreshWidgets(); onFeedback(widgetPrivacyMsg) }
-                    },
+                    onToggleWidgetCompact = { changeWidgetDefaults(widgetCompactMsg, compact = it) },
+                    onToggleWidgetPrivacy = { changeWidgetDefaults(widgetPrivacyMsg, privacyMode = it) },
                     onUpdatePeriodTime = { updated, onSuccess, onError ->
                         scope.launch {
                             val res = runCatching { actions.updatePeriodTime(updated) }
