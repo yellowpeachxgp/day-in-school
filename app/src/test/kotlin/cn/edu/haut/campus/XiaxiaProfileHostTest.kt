@@ -103,6 +103,59 @@ class XiaxiaProfileHostTest {
     }
 
     @Test
+    fun sameProfileRepeatedOpenQueuesOnlyOneEditor() = host { _, app ->
+        app.settings(original)
+        val open = app.tag("xiaxia_open").config[SemanticsActions.OnClick].action!!
+        holdingSession {
+            val before = enqueued()
+            open()
+            open()
+            app.requireText("正在读取搭配…")
+            assertEquals(before + 1, enqueued())
+            assertTrue(app.tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
+        }
+        app.requireTestTag("xiaxia_apply")
+        open()
+        app.checkSelection(original)
+        assertTrue(app.tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
+        app.clickExact("取消")
+        app.checkPage(original)
+        assertStored(first.profileId, original)
+    }
+
+    @Test fun sameProfileStaleSaveShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = false)
+
+    @Test fun sameProfileStaleResetShowsConflictAndReopensLatestMix() = checkSameProfileEditor(reset = true)
+
+    // 旧稿走真实应用入口，第二份编辑直接使用协调器。这里不模拟系统创建第二个任务栈。
+    private fun checkSameProfileEditor(reset: Boolean) = host { _, app ->
+        app.edit()
+        if (reset) app.clickExact("恢复原有")
+        val fresh = original.copy(skin = XiaxiaSkin.GEOMETRY)
+        local {
+            val newer = sessions.captureXiaxiaMixWriteToken(first)
+            assertEquals(original, newer.saved)
+            first.repository.campusServicesRepository.setXiaxiaMix(fresh, newer)
+        }
+        assertSame(first, sessions.currentSnapshot())
+        assertStored(first.profileId, fresh)
+        app.checkSelection(if (reset) XiaxiaMix() else changed)
+        app.clickTestTag("xiaxia_apply")
+        waitFor { !app.hasTestTag("xiaxia_apply") || app.hasText("保存失败") }
+        assertStored(first.profileId, fresh)
+        app.requireNoText(receipt)
+        app.requireNoText("保存失败")
+        val expired = "档案已变更，原草稿已失效，请重新打开自由搭配。"
+        app.requireText(expired)
+        assertEquals(1, app.allTexts().count { it == expired })
+        assertFalse(app.tag("xiaxia_open").config.contains(SemanticsProperties.Disabled))
+        app.open(fresh)
+        app.clickExact("取消")
+        app.checkPage(fresh)
+        assertStored(first.profileId, fresh)
+    }
+
+    @Test
     fun switchWhileEditingDropsDraftAndOldActionsEvenAfterReturning() = host { scenario, app ->
         val stale = app.edit()
         local { sessions.switchProfile(otherId) }

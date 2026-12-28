@@ -17,6 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
@@ -55,6 +56,86 @@ class XiaxiaPreferencesTest {
             val token = fixture.freeze(fixture.initialSession)
             services.setXiaxiaMix(mix, token)
             assertEquals(mix, services.preferencesFlow.first().xiaxia)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test fun sameProfileOlderSaveCannotReplaceNewerMix() = checkSameProfileConflict(reset = false)
+
+    @Test fun sameProfileOlderResetCannotDeleteNewerMix() = checkSameProfileConflict(reset = true)
+
+    private fun checkSameProfileConflict(reset: Boolean) = runBlocking {
+        val fixture = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_mix_conflict_$reset")
+        try {
+            fixture.awaitInitialCleanup()
+            val session = fixture.initialSession
+            val services = fixture.repository.campusServicesRepository
+            val initial = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
+            services.setXiaxiaMix(initial, fixture.freeze(session))
+            val older = fixture.freeze(session)
+            val newer = fixture.freeze(session)
+            assertNotSame(older, newer)
+            assertSame(older.session, newer.session)
+            assertEquals(older.wipeGeneration, newer.wipeGeneration)
+            assertEquals(initial, older.saved)
+            assertEquals(initial, newer.saved)
+            // 只改一个分类。原外观与套系仍相同，也不能用旧草稿覆盖新选择。
+            val fresh = initial.copy(overrides = mapOf(MotionSlot.NAV to "37-nav-flip"))
+            services.setXiaxiaMix(fresh, newer)
+            assertEquals(fresh.encode(), fixture.reopenRawMix())
+            val draft = if (reset) XiaxiaMix() else initial.copy(skin = XiaxiaSkin.Y2K)
+            val expired = try {
+                services.setXiaxiaMix(draft, older)
+                false
+            } catch (_: XiaxiaEditExpiredException) {
+                true
+            }
+            assertEquals("旧编辑不能改写持久化搭配", fresh.encode(), fixture.reopenRawMix())
+            assertTrue("拒绝旧编辑须通知弹窗重新打开", expired)
+            val reopened = fixture.freeze(session)
+            assertEquals(fresh, reopened.saved)
+            services.setXiaxiaMix(draft, reopened)
+            assertEquals(if (reset) null else draft.encode(), fixture.reopenRawMix())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test fun sameProfileTransientFailureAndUnrelatedChangeAllowRetry() = runBlocking {
+        val target = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT)
+        var failOnce = true
+        val fixture = RepairTestFixture.create(
+            RuntimeEnvironment.getApplication(), "prof_mix_retry",
+            decoratePreferences = { persisted ->
+                object : DataStore<Preferences> by persisted {
+                    override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+                        persisted.updateData { before ->
+                            val after = transform(before)
+                            if (failOnce && after[CampusRepositoryPrefKeys.XIAXIA_MIX] == target.encode()) {
+                                failOnce = false
+                                throw IOException("模拟搭配落盘失败")
+                            }
+                            after
+                        }
+                }
+            }
+        )
+        try {
+            fixture.awaitInitialCleanup()
+            val services = fixture.repository.campusServicesRepository
+            val token = fixture.freeze(fixture.initialSession)
+            try {
+                services.setXiaxiaMix(target, token)
+                fail("首次写入应失败")
+            } catch (failure: IOException) {
+                assertEquals("模拟搭配落盘失败", failure.message)
+            }
+            assertEquals(XiaxiaMix(), services.preferencesFlow.first().xiaxia)
+            services.setUiDesignStyle("CREAM_PASTEL")
+            services.setXiaxiaMix(target, token)
+            assertEquals(target.encode(), fixture.reopenRawMix())
+            assertEquals("CREAM_PASTEL", services.preferencesFlow.first().uiDesignStyle)
         } finally {
             fixture.close()
         }
