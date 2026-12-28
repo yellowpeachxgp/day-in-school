@@ -1,10 +1,23 @@
 package cn.edu.haut.campus.feature.today.state
 
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.SnoozeChoice
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
 import java.time.LocalDate
+
+/** 从打开编辑器的那一帧起冻结会话身份、读取代次和布局，不保留整份页面状态。 */
+class TodayCardEdit(source: TodayUiState) {
+    internal val session = source.layoutSession
+    val expected = HomeCardLayout(source.prefs)
+    val wipe = source.layoutWipeState
+    private val epoch = source.preferencesReadEpoch.takeIf { source.preferencesLoaded }
+
+    fun matches(state: TodayUiState): Boolean =
+        state.preferencesLoaded && session === state.layoutSession && epoch == state.preferencesReadEpoch &&
+            wipe === state.layoutWipeState && expected == HomeCardLayout(state.prefs)
+}
 
 /** 今日页用户意图。UI 只发送动作，不直接触碰 Repository、平台单例或导航回调。 */
 sealed interface TodayUiAction {
@@ -32,12 +45,10 @@ sealed interface TodayUiAction {
     data class StopSeatDelegation(val plan: LibraryBookingPlanEntity) : TodayUiAction
     data object DismissSeatStopFeedback : TodayUiAction
 
-    data class SaveHomeCardLayout(
-        val order: List<String>,
-        val hidden: Set<String>,
-        val fullWidth: Set<String>
-    ) : TodayUiAction
-    data object ResetHomeCardLayout : TodayUiAction
+    data class CommitHomeCardLayout(val edit: TodayCardEdit, val replacement: HomeCardLayout?) : TodayUiAction
+    data object CardEditExpired : TodayUiAction
+    data object DismissCardLayoutFeedback : TodayUiAction
+    data object RetryPreferences : TodayUiAction
 
     data class SetMealRecommendEnabled(val enabled: Boolean) : TodayUiAction
     data class SaveCanteenDishReview(

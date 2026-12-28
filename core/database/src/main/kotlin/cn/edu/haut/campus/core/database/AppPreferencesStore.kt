@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -17,6 +18,8 @@ import cn.edu.haut.campus.core.model.WidgetInstanceConfig
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -71,6 +74,15 @@ internal class AppPreferencesStore(
         environment.notifyScheduleOrPolicyChanged(reason)
     }
 
+    private fun Preferences.homeCardLayout(): HomeCardLayout {
+        val rawWidth = this[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS]
+        return HomeCardLayout(
+            HomeCardModule.normalizeOrderIds(this[CampusRepositoryPrefKeys.HOME_CARD_ORDER]?.split(",").orEmpty()),
+            HomeCardModule.normalizeHiddenIds(decodeCsvSet(this[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS])),
+            HomeCardModule.normalizeFullWidthIds(rawWidth?.let(::decodeCsvSet))
+        )
+    }
+
     val preferencesFlow: Flow<AppPreferencesState> = preferences.data
         .onStart {
             migrateLegacyAcademicCredentialsIfNeeded()
@@ -94,30 +106,12 @@ internal class AppPreferencesStore(
             credentialResult == AcademicCredentialReadResult.ReauthenticationRequired ||
             (prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] != null && savedStudentId == null)
         val reminderConfig = extractReminderConfig(prefs)
-        val rawOrder = prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER]
-            ?.split(",")
-            ?.map { it.trim() }
-            .orEmpty()
-        val normalizedOrder = HomeCardModule.normalizeOrderIds(rawOrder)
-        val hiddenSet = HomeCardModule.normalizeHiddenIds(
-            prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS]
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                ?.toSet()
-                ?: emptySet()
-        )
-        val fullWidthSet = HomeCardModule.normalizeFullWidthIds(
-            prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS]
-                ?.let { raw ->
-                    if (raw == HomeCardModule.EMPTY_SET_SENTINEL) setOf(HomeCardModule.EMPTY_SET_SENTINEL)
-                    else raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
-                }
-        )
+        val layout = prefs.homeCardLayout()
 
         AppPreferencesState(
             gpaPrivacyShieldEnabled = prefs[CampusRepositoryPrefKeys.GPA_PRIVACY] ?: false,
             useDynamicColor = prefs[CampusRepositoryPrefKeys.DYNAMIC_COLOR] ?: false,
+            xiaxia = XiaxiaMix.decode(prefs[CampusRepositoryPrefKeys.XIAXIA_MIX]),
             themeMode = prefs[CampusRepositoryPrefKeys.THEME_MODE] ?: "SYSTEM",
             uiDesignStyle = prefs[CampusRepositoryPrefKeys.UI_DESIGN_STYLE]
                 ?: if (prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] == "LIQUID_GLASS") "LIQUID_GLASS" else "FRESH_BREEZE",
@@ -145,9 +139,9 @@ internal class AppPreferencesStore(
                 ?.split(",")
                 ?.mapNotNull { it.trim().toLongOrNull() }
                 .orEmpty(),
-            homeCardOrder = normalizedOrder,
-            hiddenHomeCards = hiddenSet,
-            fullWidthHomeCards = fullWidthSet,
+            homeCardOrder = layout.order,
+            hiddenHomeCards = layout.hidden,
+            fullWidthHomeCards = layout.fullWidth,
             timelineZoomScale = ThemeVisualDefaults.clampTimelineZoomScale(
                 prefs[CampusRepositoryPrefKeys.TIMELINE_SCALE] ?: ThemeVisualDefaults.DEFAULT_TIMELINE_ZOOM_SCALE
             ),
@@ -250,6 +244,29 @@ internal class AppPreferencesStore(
     suspend fun setThemeMode(mode: String) {
         preferences.edit { it[CampusRepositoryPrefKeys.THEME_MODE] = mode }
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
+    }
+
+    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken) = token.withActiveSession {
+        if (runtimePort.activeSessionOwner !== token.session ||
+            runtimePort.activeSessionGeneration != token.session.generation
+        ) throw XiaxiaEditExpiredException("账号已切换，请重新打开自由搭配")
+        val written = runtimePort.wiper.withProfileDataAccess(token.wipeGeneration, requireConfiguration = false) {
+            // 只保护已经接纳的本地编辑。取消等待不能让会话锁和擦除屏障早于落盘释放。
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                preferences.edit { prefs ->
+                    // 同一会话可打开多份草稿。只比较事务中的搭配，不让其他偏好变化阻止重试。
+                    val key = CampusRepositoryPrefKeys.XIAXIA_MIX
+                    if (XiaxiaMix.decode(prefs[key]) != token.saved) throw XiaxiaEditExpiredException()
+                    // 编码会过滤未知和错类项，仅含无效覆盖的默认搭配也应删键。
+                    val encoded = mix.encode()
+                    if (encoded == XiaxiaMix().encode()) prefs.remove(key)
+                    else prefs[key] = encoded
+                }
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        if (written == null) throw XiaxiaEditExpiredException("档案已清除或暂不可用，请重新打开自由搭配")
     }
 
     suspend fun setUiDesignStyle(styleKey: String) {
@@ -453,22 +470,62 @@ internal class AppPreferencesStore(
         hidden: Set<String>,
         fullWidth: Set<String>
     ) {
-        val normalizedOrder = HomeCardModule.normalizeOrderIds(order)
-        val normalizedHidden = HomeCardModule.normalizeHiddenIds(hidden)
-        preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER] = normalizedOrder.joinToString(",")
-            prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS] = normalizedHidden.joinToString(",")
-            prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS] =
-                if (fullWidth.isEmpty()) HomeCardModule.EMPTY_SET_SENTINEL else fullWidth.joinToString(",")
-        }
+        editHomeCardLayout(null, HomeCardLayout(order, hidden, fullWidth)) { true }
     }
 
     suspend fun resetHomeCardLayout() {
-        preferences.edit { prefs ->
-            prefs.remove(CampusRepositoryPrefKeys.HOME_CARD_ORDER)
-            prefs.remove(CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS)
-            prefs.remove(CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS)
+        editHomeCardLayout(null, null) { true }
+    }
+
+    suspend fun commitHomeCardLayout(
+        wipe: ProfileDataWipeState,
+        expected: HomeCardLayout,
+        replacement: HomeCardLayout?,
+        isCurrent: () -> Boolean
+    ): Boolean {
+        val wiper = runtimePort.wiper
+        if (!wipe.allowsAccess || wiper.wipeState.value !== wipe || !isCurrent()) return false
+        val caller = currentCoroutineContext()
+        val saved = wiper.withProfileDataAccess(wipe.generation, requireConfiguration = false) {
+            // 只在屏障内等待本地事务，不能因调用者取消而提前释放屏障。排队期间取消仍须拒绝。
+            caller.ensureActive()
+            withContext(NonCancellable) {
+                editHomeCardLayout(expected, replacement) {
+                    caller.ensureActive()
+                    isCurrent()
+                }
+            }
         }
+        caller.ensureActive()
+        return saved == true
+    }
+
+    private suspend fun editHomeCardLayout(
+        expected: HomeCardLayout?,
+        replacement: HomeCardLayout?,
+        isCurrent: () -> Boolean
+    ): Boolean {
+        var committed = false
+        preferences.edit { prefs ->
+            // 读取与写入必须在同一笔事务内，防止从另一页更新后被旧点击覆盖。
+            if (!isCurrent() || (expected != null && prefs.homeCardLayout() != expected)) return@edit
+            if (prefs[wipePhaseKey]?.let { it != ProfileDataWipePhase.SUCCEEDED.name } == true) return@edit
+            if (replacement == null) {
+                prefs.remove(CampusRepositoryPrefKeys.HOME_CARD_ORDER)
+                prefs.remove(CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS)
+                prefs.remove(CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS)
+            } else {
+                prefs[CampusRepositoryPrefKeys.HOME_CARD_ORDER] =
+                    HomeCardModule.normalizeOrderIds(replacement.order).joinToString(",")
+                prefs[CampusRepositoryPrefKeys.HIDDEN_HOME_CARDS] =
+                    HomeCardModule.normalizeHiddenIds(replacement.hidden).joinToString(",")
+                prefs[CampusRepositoryPrefKeys.FULL_WIDTH_HOME_CARDS] =
+                    if (replacement.fullWidth.isEmpty()) HomeCardModule.EMPTY_SET_SENTINEL
+                    else replacement.fullWidth.joinToString(",")
+            }
+            committed = true
+        }
+        return committed
     }
 
     suspend fun getActiveThemeAccentArgb(): Int {

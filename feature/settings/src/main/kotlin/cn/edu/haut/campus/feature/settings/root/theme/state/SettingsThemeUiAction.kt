@@ -1,9 +1,14 @@
 package cn.edu.haut.campus.feature.settings.root.theme.state
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import cn.edu.haut.campus.core.database.WallpaperReadScope
+import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
 
 /** 主题与外观分区用户动作面；粒度与拆分前 Repository 调用一致。 */
 interface SettingsThemeUiAction {
+    suspend fun captureXiaxiaMixWriteToken(): XiaxiaMixWriteToken
+    suspend fun setXiaxiaMix(mix: XiaxiaMix, token: XiaxiaMixWriteToken)
     suspend fun setThemeMode(mode: String)
     suspend fun setUiDesignStyle(styleKey: String)
     suspend fun applyCuratedThemePreset(
@@ -28,10 +33,5 @@ interface SettingsThemeUiAction {
     )
     suspend fun resetWallpaperVisualParams()
     suspend fun clearCustomWallpaperTheme()
-    suspend fun updateHomeCardLayout(
-        order: List<String>,
-        hidden: Set<String>,
-        fullWidth: Set<String>
-    )
-    suspend fun resetHomeCardLayout()
+    suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean
 }

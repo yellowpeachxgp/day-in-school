@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.home.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.xiaxiaProgress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -282,7 +283,7 @@ internal fun SettingsHomeAccountBanner(
 
         LinearProgressIndicator(
             progress = { weekProgress },
-            modifier = Modifier
+            modifier = Modifier.xiaxiaProgress(weekProgress)
                 .fillMaxWidth()
                 .height(SizeTokens.ProgressTrackDefault)
                 .clip(CircleShape)

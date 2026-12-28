@@ -1,12 +1,11 @@
 package cn.edu.haut.campus.core.designsystem.components
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +44,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,7 +71,6 @@ import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun XPeachSectionHeader(
@@ -339,6 +336,7 @@ fun XPeachIconButton(
         Box(
             modifier = Modifier
                 .size(FlutterM3Tokens.IconButtonSize)
+                .xiaxiaPress(interactionSource)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -529,6 +527,7 @@ private fun XPeachFilterPillInternal(
 
     Row(
         modifier = modifier
+            .xiaxiaPress(interactionSource)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -640,7 +639,7 @@ fun <T> XPeachSegmentedTabs(
     val targetFraction = dragFraction ?: selectedIdx.toFloat()
     val animatedIndex by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = MotionTokens.specOrSnap(reducedMotion) {
+        animationSpec = navigationTravel(MotionTokens.specOrSnap(reducedMotion) {
             if (isLiquid) {
                 LiquidGlassSpringPreset.MORPH.toSpringSpec()
             } else {
@@ -650,7 +649,7 @@ fun <T> XPeachSegmentedTabs(
                     stiffness = MotionTokens.SegmentedThumbStiffness
                 )
             }
-        },
+        }, dragging = dragFraction != null),
         label = "segSlidingThumbOffset"
     )
     val pressProgress by animateFloatAsState(
@@ -703,49 +702,10 @@ fun <T> XPeachSegmentedTabs(
                     Modifier.background(trackBg)
                 }
             )
-            .pointerInput(count) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isPressing = true
-                    val totalW = size.width.toFloat().coerceAtLeast(1f)
-                    val slotW = totalW / count
-                    var lastIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
-                    var hasDragged = false
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        if (abs(change.position.x - down.position.x) > viewConfiguration.touchSlop * 0.45f) {
-                            hasDragged = true
-                        }
-                        if (hasDragged) {
-                            change.consume()
-                            val rawFrac = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                            dragFraction = rawFrac
-                            val hovered = rawFrac.roundToInt().coerceIn(0, count - 1)
-                            if (hovered != lastIdx) {
-                                lastIdx = hovered
-                                latestOptions.getOrNull(hovered)?.let { latestOnSelect(it) }
-                            }
-                        }
-                    }
-                    isPressing = false
-                    if (hasDragged) {
-                        val finalIdx = (dragFraction ?: selectedIdx.toFloat()).roundToInt().coerceIn(0, count - 1)
-                        dragFraction = null
-                        latestOptions.getOrNull(finalIdx)?.let { latestOnSelect(it) }
-                    } else {
-                        dragFraction = null
-                        val tappedIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
-                        latestOptions.getOrNull(tappedIdx)?.let { latestOnSelect(it) }
-                    }
-                }
-            }
             .padding(SpacingTokens.Compact)
+            .navigationGesture(options.size, selectedIdx, { isPressing = it }, { dragFraction = it }) { index ->
+                latestOptions.getOrNull(index)?.let(latestOnSelect)
+            }
     ) {
         val slotWidth = maxWidth / count
         val thumbOffsetX = slotWidth * animatedIndex
@@ -776,6 +736,7 @@ fun <T> XPeachSegmentedTabs(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffsetX)
+                    .xiaxiaNav(selectedIdx, animatedIndex)
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
@@ -846,9 +807,9 @@ fun <T> XPeachSegmentedTabs(
                             )
                             .semantics(mergeDescendants = true) {
                                 this.role = Role.Tab
-                                this.selected = isSelected
+                                this.selected = selectedIdx == idx
                                 this.contentDescription = optionLabel
-                                this.stateDescription = if (isSelected) selectedDesc else unselectedDesc
+                                this.stateDescription = if (selectedIdx == idx) selectedDesc else unselectedDesc
                                 this.onClick(label = optionLabel) {
                                     latestOnSelect(option)
                                     true
@@ -858,6 +819,7 @@ fun <T> XPeachSegmentedTabs(
                     ) {
                         Text(
                             text = optionLabel,
+                            modifier = Modifier.navigationItemMotion(idx, animatedIndex, LocalDensity.current.fontScale > 1.15f),
                             style = if (options.size >= 3) {
                                 MaterialTheme.typography.labelMedium
                             } else {

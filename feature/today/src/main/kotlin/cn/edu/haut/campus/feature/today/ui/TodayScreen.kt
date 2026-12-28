@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.today.ui
 
+import cn.edu.haut.campus.core.database.HomeCardLayout
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -45,6 +46,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +83,7 @@ import cn.edu.haut.campus.core.model.ClassStatus
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.feature.today.R
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
+import cn.edu.haut.campus.feature.today.state.TodayCardEdit
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.state.TodayWriteKind
@@ -189,7 +193,7 @@ private fun TodayLegacyContent(
     var selectedOccurrenceForDetail by interactionState.selectedOccurrenceForDetail
     var showTermSwitcherDialog by interactionState.showTermSwitcherDialog
     var showWeeks by remember(term?.id) { mutableStateOf(false) }
-    var showCardCustomizerDialog by interactionState.showCardCustomizerDialog
+    var cardEdit by interactionState.cardEdit
     var showDiningDialog by interactionState.showDiningDialog
     var diningShuffleOffset by interactionState.diningShuffleOffset
     var dismissedMealBlockKey by interactionState.dismissedMealBlockKey
@@ -883,6 +887,21 @@ private fun TodayLegacyContent(
             }
 
             // 3. 下半部分：支持用户自定义排序、显隐与尺寸（通栏/双列）的模块化 Bento 卡片矩阵
+            state.cardLayoutFeedback?.let { feedback ->
+                XPeachCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(
+                            text = feedback,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                        CampusTextButton(
+                            label = "收起布局提示",
+                            onClick = { onAction(TodayUiAction.DismissCardLayoutFeedback) }
+                        )
+                    }
+                }
+            }
             TodayCampusBentoSection(
                 examSchedules = examSchedules,
                 activeTermId = term?.id,
@@ -911,7 +930,10 @@ private fun TodayLegacyContent(
                 competitionsCount = prefs.campusCommunityCatalog.competitions.size,
                 mealRecommendation = mealRecommendation,
                 onOpenDiningDialog = { showDiningDialog = true },
-                onOpenCustomizer = { showCardCustomizerDialog = true },
+                onOpenCustomizer = if (state.preferencesLoaded) ({ cardEdit = TodayCardEdit(state) }) else null,
+                onRetryPreferences = if (state.preferencesReadFailed) {
+                    { onAction(TodayUiAction.RetryPreferences) }
+                } else null,
                 onNavigateToGrades = onNavigateToGrades,
                 onNavigateToMapWithRoom = onNavigateToMapWithRoom,
                 onNavigateToFocus = onNavigateToFocus,
@@ -934,21 +956,30 @@ private fun TodayLegacyContent(
         }
     }
 
-    if (showCardCustomizerDialog) {
-        HomeCardLayoutCustomizerDialog(
-            currentOrder = prefs.homeCardOrder,
-            currentHidden = prefs.hiddenHomeCards,
-            currentFullWidth = prefs.fullWidthHomeCards,
-            onSave = { newOrder, newHidden, newFullWidth ->
-                onAction(TodayUiAction.SaveHomeCardLayout(newOrder, newHidden, newFullWidth))
-                showCardCustomizerDialog = false
-            },
-            onResetDefault = {
-                onAction(TodayUiAction.ResetHomeCardLayout)
-                showCardCustomizerDialog = false
-            },
-            onDismiss = { showCardCustomizerDialog = false }
-        )
+    cardEdit?.let { edit ->
+        val baseline = edit.expected
+        if (!edit.matches(state)) {
+            LaunchedEffect(edit) {
+                if (cardEdit === edit) {
+                    cardEdit = null
+                    if (state.preferencesLoaded) onAction(TodayUiAction.CardEditExpired)
+                }
+            }
+        } else {
+            fun commit(replacement: HomeCardLayout?) {
+                if (cardEdit !== edit) return
+                onAction(TodayUiAction.CommitHomeCardLayout(edit, replacement))
+                cardEdit = null
+            }
+            HomeCardLayoutCustomizerDialog(
+                currentOrder = baseline.order,
+                currentHidden = baseline.hidden,
+                currentFullWidth = baseline.fullWidth,
+                onSave = { order, hidden, wide -> commit(HomeCardLayout(order, hidden, wide)) },
+                onResetDefault = { commit(null) },
+                onDismiss = { if (cardEdit === edit) cardEdit = null }
+            )
+        }
     }
 
     if (supportsHautServices && showDiningDialog) {

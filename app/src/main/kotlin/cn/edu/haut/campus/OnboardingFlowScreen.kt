@@ -105,12 +105,12 @@ internal data class OnboardingAcademicSyncGateway(
 @Composable
 fun OnboardingFlowScreen(
     repository: CampusRepository,
+    prefs: AppPreferencesState,
     activeSchool: SchoolProfile = SchoolDirectory.hautProfile(),
     onOpenSchoolCenter: () -> Unit = {},
     onOpenAdvancedImporter: () -> Unit
 ) {
     val context = LocalContext.current
-    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
     val wipe by repository.profileDataWiper.wipeState.collectAsState()
     val syncGateway = remember(repository, context, wipe) {
         // 旧协程持有旧网关，即使擦除完成后仍是同一会话，也不能借用新世代提交。

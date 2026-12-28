@@ -105,6 +105,12 @@ object XPeachTheme {
             }
         }
 
+    /** 引导和设置的选中风格卡使用强调底色，小字需保留正文对比度。 */
+    @Composable
+    @ReadOnlyComposable
+    fun styleCardSubtitleColor(isSelected: Boolean): Color =
+        if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+
     val secondaryAccentCardColor: Color
         @Composable get() {
             val base = if (isDark) {

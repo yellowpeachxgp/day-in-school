@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 internal interface CampusServicesRuntimePort {
     val preferencesFlow: Flow<AppPreferencesState>
     val activeSessionGeneration: Long?
+    val activeSessionOwner: ActiveSession?
+    val wiper: ProfileDataWiper
 
     suspend fun migrateLegacyAcademicCredentialsIfNeeded()
 

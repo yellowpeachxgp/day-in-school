@@ -83,6 +83,7 @@ internal object CampusRepositoryPrefKeys {
     val CANTEEN_DISH_REVIEWS = stringPreferencesKey("canteen_dish_reviews_v1")
     val SELECTED_FOCUS_MINUTES = intPreferencesKey("selected_focus_minutes_v1")
     val THEME_MODE = stringPreferencesKey("theme_mode_v1")
+    val XIAXIA_MIX = stringPreferencesKey("xiaxia_mix_v1")
     val UI_DESIGN_STYLE = stringPreferencesKey("ui_design_style_v1")
     val THEME_PALETTE_KEY = stringPreferencesKey("theme_palette_key_v1")
     val CUSTOM_THEME_SEED_ARGB = longPreferencesKey("custom_theme_seed_argb_v1")

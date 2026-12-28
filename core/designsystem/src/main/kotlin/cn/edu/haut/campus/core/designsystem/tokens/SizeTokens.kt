@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
  */
 object SizeTokens {
     /** 片区场景的可视高度、选取半径与两层路线标记。 */
+    val RefreshPreviewHeight: Dp = 184.dp
     val DistrictSceneHeight: Dp = 280.dp
     val DistrictHitRadius: Dp = 28.dp
     val MapTrailWidth: Dp = 3.dp

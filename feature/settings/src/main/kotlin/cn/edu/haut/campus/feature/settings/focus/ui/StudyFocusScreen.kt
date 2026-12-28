@@ -6,6 +6,8 @@
  */
 package cn.edu.haut.campus.feature.settings.focus.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,13 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -234,8 +236,6 @@ internal fun StudyFocusScreenContent(
                         val running = activeSession
                         if (running != null) {
                             val remSeconds = (running.remainingMillis(nowMs) / 1_000L).coerceAtLeast(0L)
-                            val mm = remSeconds / 60L
-                            val ss = remSeconds % 60L
 
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -263,8 +263,8 @@ internal fun StudyFocusScreenContent(
 
                             Spacer(modifier = Modifier.height(SpacingTokens.CardInnerHorizontal))
 
-                            Text(
-                                text = "%02d:%02d".format(mm, ss),
+                            XiaxiaCountdown(
+                                seconds = remSeconds,
                                 style = MaterialTheme.typography.displayMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
@@ -328,6 +328,15 @@ internal fun StudyFocusScreenContent(
 
                             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
+                            if (LocalXiaxia.current.effect(MotionSlot.COUNT) != null) {
+                                val draft = customMinutesInput.trim().toIntOrNull()
+                                if (draft != null && draft in 1..180) {
+                                    XiaxiaStepper(draft, 1..180, "分钟") { next ->
+                                        onAction(StudyFocusUiAction.UpdateCustomMinutesInput(next.toString()))
+                                    }
+                                    Spacer(Modifier.height(SpacingTokens.Md))
+                                }
+                            }
                             val minutesField: @Composable (Modifier) -> Unit = { mod ->
                                 OutlinedTextField(
                                     value = customMinutesInput,

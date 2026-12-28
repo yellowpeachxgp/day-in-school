@@ -1,0 +1,175 @@
+package cn.edu.haut.campus.core.designsystem.xiaxia
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
+import cn.edu.haut.campus.core.model.*
+import kotlin.math.*
+
+/** 原控件保留手势和开关语义，替换可见轨道和滑钮。 */
+@Composable
+internal fun Modifier.xiaxiaSwitch(checked: Boolean, enabled: Boolean): Modifier {
+    val fx = LocalXiaxia.current.effect(MotionSlot.SWITCH) ?: return this
+    val reduced = LocalReducedMotion.current
+    val scheme = MaterialTheme.colorScheme
+    val target = if (checked) 1f else 0f
+    val value = animateFloatAsState(target,
+        if (reduced) snap() else if (fx.path == MotionPath.BOUNCE) spring(.48f, 480f) else tween(fx.duration),
+        label = "开关位置"
+    )
+    if (fx.issue == 26) {
+        return graphicsLayer { alpha = if (enabled) 1f else .42f }.drawWithContent {
+            drawSwitchScene(fx, if (reduced) target else value.value, scheme)
+        }
+    }
+    return drawWithContent {
+        val t = if (reduced) target else value.value
+        val p = t.coerceIn(0f, 1f)
+        val pos = if (layoutDirection == LayoutDirection.Rtl) 1f-t else t
+        val width = min(size.width, 52.dp.toPx())
+        val h = min(width*.56f, size.height)
+        val left = center.x-width/2
+        val y = center.y-h/2
+        val dark = scheme.onSurface
+        val opacity = if (enabled) 1f else .42f
+        val accent = fx.tint(scheme.primary)
+        val track = lerp(scheme.outlineVariant, accent, p).copy(alpha = opacity)
+        val knob = if (checked) scheme.surface else dark
+        val form = when (fx.mark) {
+            MotionMark.BLOCK, MotionMark.PIXEL -> 0f
+            MotionMark.FRAME, MotionMark.DIAL -> h*.15f
+            else -> h/2
+        }
+        val at = Offset(left+h/2+(width-h)*pos, center.y)
+        val bulge = sin(PI.toFloat()*p)
+        val r = h*.385f
+        drawRoundRect(track, Offset(left,y), Size(width,h), CornerRadius(form))
+        if (fx.mark == MotionMark.LENS || fx.mark == MotionMark.DIAL) {
+            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.48f), Color.Transparent, dark.copy(.22f)), y, y+h),
+                Offset(left,y), Size(width,h), CornerRadius(form))
+        }
+        val rx = r * when (fx.path) {
+            MotionPath.FLIP -> 1f-.65f*bulge
+            MotionPath.BOUNCE, MotionPath.STRETCH -> 1f+.4f*bulge
+            else -> 1f
+        }
+        val ry = r * if (fx.path == MotionPath.BOUNCE || fx.path == MotionPath.PRESS) 1f-.32f*bulge else 1f
+        rotate(if (fx.path == MotionPath.ROCK) 36*bulge else 0f, at) {
+            drawRoundRect(knob.copy(alpha = opacity), at-Offset(rx,ry), Size(2*rx,2*ry), CornerRadius(form))
+            drawMark(fx, at, r*.78f, p, if (checked) track else scheme.surface.copy(opacity))
+        }
+    }
+}
+
+/** 进度来自真实业务值。绘制层不会把加载中标成完成。 */
+@Composable
+fun Modifier.xiaxiaProgress(fraction: Float): Modifier {
+    val fx = LocalXiaxia.current.effect(MotionSlot.PROGRESS) ?: return this
+    val scheme = MaterialTheme.colorScheme
+    val target = fraction.coerceIn(0f,1f)
+    val reduced = LocalReducedMotion.current
+    if (fx.issue == 27) {
+        val phase = changePhase(fx, target)
+        return heightIn(min = 12.dp).drawWithContent { drawProgressScene(fx, target, phase(), scheme) }
+    }
+    val progress = animateFloatAsState(target, if (reduced) snap() else tween(fx.duration), label = "进度填充")
+    return drawWithContent {
+        val p = if (reduced) target else progress.value
+        val w = size.width
+        val h = size.height
+        val x = w*p
+        val ink = fx.tint(scheme.primary)
+        val accent = scheme.primary
+        if (w <= 0f || h <= 0f) return@drawWithContent
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawRoundRect(scheme.surfaceVariant, cornerRadius = CornerRadius(h/2))
+            clipRect(right = x) {
+                val gradient = Brush.horizontalGradient(listOf(accent, ink, accent), endX = max(1f,x))
+                drawRoundRect(gradient, size = Size(w,h), cornerRadius = CornerRadius(h/2))
+                when (fx.mark) {
+                    MotionMark.TICKS, MotionMark.BLOCK, MotionMark.STACK, MotionMark.PIXEL -> {
+                        val count = if (fx.mark == MotionMark.TICKS) 36 else if (fx.mark == MotionMark.STACK) 10 else 18
+                        repeat(count) { i ->
+                            val left = i*w/count
+                            drawRect(scheme.surface, Offset(left,0f), Size(min(w/count*.15f,2.dp.toPx()), h))
+                        }
+                    }
+                    MotionMark.INK, MotionMark.WAVE -> repeat(25) { i ->
+                        val left = w*i/25
+                        drawCircle(scheme.surface.copy(.28f), h*.24f, Offset(left,h*(.4f+.3f*sin(i+p*TAU))))
+                    }
+                    MotionMark.DUST, MotionMark.CIRCUIT -> repeat(12) { i ->
+                        drawCircle(scheme.surface.copy(.8f), h*.13f, Offset(x-h*i*.7f,h*(.5f+.35f*cos(i*3f))))
+                    }
+                    else -> drawLine(scheme.surface.copy(.45f), Offset(0f,h*.24f), Offset(x,h*.24f), h*.18f)
+                }
+                drawMark(fx, Offset(x-h*.55f,h*.5f), h*.49f, p, scheme.surface)
+            }
+        }
+    }
+}
+
+/** 保持 Material 滑杆的步进、可访问操作和数值约束，附加随指针变化的刻度。 */
+@Composable
+fun XiaxiaSlider(
+    value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0, onValueChangeFinished: (() -> Unit)? = null
+) {
+    val fx = LocalXiaxia.current.effect(MotionSlot.SLIDER)
+    val p = ((value-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+    if (fx == null || !enabled || fx.hasDial) {
+        val control = if (fx != null && enabled && fx.hasDial) {
+            modifier.withDial(fx, p, valueRange, steps, onValueChange, onValueChangeFinished)
+        } else modifier
+        Slider(value, onValueChange, control, enabled, valueRange, steps, onValueChangeFinished)
+        return
+    }
+    IllustratedSlider(fx, modifier, value, p, valueRange, steps, onValueChange, onValueChangeFinished)
+}
+
+/** 只有处于加载状态的组件持续重绘，移出组合后帧钟自动停止。 */
+@Composable
+fun XiaxiaLoader(modifier: Modifier, color: Color, fallback: @Composable () -> Unit) {
+    val fx = activeEffect(MotionSlot.LOADING)
+    if (fx == null) {
+        fallback()
+        return
+    }
+    val ring = if (fx.id == "25-tool-spline") remember { GlassRing() } else null
+    val clock = rememberInfiniteTransition(label = "加载反馈")
+    val phase = clock.animateFloat(0f, 1f, infiniteRepeatable(
+        tween(if (ring != null) fx.sourceMillis else if (fx.issue == 30) 1406 else fx.sourceMillis.coerceIn(900, 2100), easing = LinearEasing)
+    ), label = "循环相位")
+    Canvas(modifier.progressSemantics()) {
+        val t = phase.value
+        if (!fx.upstreamInteractive) {
+            drawStoryboard(fx, t, color)
+            return@Canvas
+        }
+        if (ring != null) {
+            ring.draw(this, .55f + t*TAU, .56f + sin(t*TAU)*.32f, 1f, color, Color(0xFF86CFF8))
+            return@Canvas
+        }
+        if (fx.issue == 30) drawLoadingScene(fx,t,color)
+        else drawMark(fx,center,size.minDimension*.46f,t,fx.tint(color))
+    }
+}

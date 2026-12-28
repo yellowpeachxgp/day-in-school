@@ -1,12 +1,11 @@
 package cn.edu.haut.campus.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,8 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -70,7 +67,6 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * 宿主悬浮椭圆胶囊底栏：
@@ -89,7 +85,6 @@ fun XPeachBottomDock(
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
     val haptic = LocalHapticFeedback.current
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
-    val latestCurrentTab by rememberUpdatedState(currentTab)
     val reducedMotion = XPeachTheme.reducedMotion
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
@@ -99,11 +94,11 @@ fun XPeachBottomDock(
     val targetFraction = dragFraction ?: selectedIndex.toFloat()
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = MotionTokens.springOrSnap(
+        animationSpec = navigationTravel(MotionTokens.springOrSnap(
             reducedMotion = reducedMotion,
             dampingRatio = MotionTokens.CardPressDamping,
             stiffness = 400f
-        ),
+        ), dragging = dragFraction != null),
         label = "liquidOvalFraction"
     )
 
@@ -205,70 +200,9 @@ fun XPeachBottomDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(SpacingTokens.Xs)
-                    .pointerInput(tabs.size) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            isPressing = true
-                            val totalWidthPx = size.width.toFloat().coerceAtLeast(1f)
-                            val slotWidthPx = totalWidthPx / tabs.size
-
-                            var lastTriggeredIndex = (down.position.x / slotWidthPx)
-                                .toInt()
-                                .coerceIn(0, tabs.lastIndex)
-                            var hasDragged = false
-                            var completedAsTap = false
-
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                        ?: event.changes.firstOrNull()
-                                        ?: break
-                                    if (!change.pressed) {
-                                        if (!hasDragged && change.changedToUp()) {
-                                            completedAsTap = true
-                                        }
-                                        change.consume()
-                                        break
-                                    }
-                                    val moveDx = abs(change.position.x - down.position.x)
-                                    if (moveDx > viewConfiguration.touchSlop * 0.45f) {
-                                        hasDragged = true
-                                    }
-                                    if (hasDragged) {
-                                        change.consume()
-                                        val rawFraction = ((change.position.x / slotWidthPx) - 0.5f)
-                                            .coerceIn(0f, (tabs.size - 1).toFloat())
-                                        dragFraction = rawFraction
-                                        val hoveredIndex = rawFraction.roundToInt().coerceIn(0, tabs.lastIndex)
-                                        if (hoveredIndex != lastTriggeredIndex) {
-                                            lastTriggeredIndex = hoveredIndex
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            latestOnSelectTab(tabs[hoveredIndex])
-                                        }
-                                    }
-                                }
-
-                                if (hasDragged) {
-                                    val finalIndex = (dragFraction ?: selectedIndex.toFloat())
-                                        .roundToInt()
-                                        .coerceIn(0, tabs.lastIndex)
-                                    if (tabs[finalIndex] != latestCurrentTab) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestOnSelectTab(tabs[finalIndex])
-                                    }
-                                } else if (completedAsTap) {
-                                    val tappedIndex = (down.position.x / slotWidthPx)
-                                        .toInt()
-                                        .coerceIn(0, tabs.lastIndex)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestOnSelectTab(tabs[tappedIndex])
-                                }
-                            } finally {
-                                isPressing = false
-                                dragFraction = null
-                            }
-                        }
+                    .navigationGesture(tabs.size, selectedIndex, { isPressing = it }, { dragFraction = it }) { index ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnSelectTab(tabs[index])
                     }
             ) {
                 val tabWidth = maxWidth / tabs.size
@@ -297,6 +231,7 @@ fun XPeachBottomDock(
                     Box(
                         modifier = Modifier
                             .offset(x = indicatorOffset)
+                            .xiaxiaNav(selectedIndex, animatedFraction)
                             .width(tabWidth)
                             .fillMaxHeight()
                             .graphicsLayer {
@@ -407,6 +342,7 @@ fun XPeachBottomDock(
                                     contentDescription = null,
                                     tint = contentColor,
                                     modifier = Modifier.size(SizeTokens.IconLg)
+                                        .navigationItemMotion(index, animatedFraction, isLargeFont)
                                 )
                                 Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                                 Text(

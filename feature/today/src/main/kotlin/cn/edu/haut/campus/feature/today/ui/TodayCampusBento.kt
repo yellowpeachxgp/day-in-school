@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +32,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
@@ -49,6 +52,7 @@ import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
 import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton
 import cn.edu.haut.campus.core.domain.CampusStudyRoomCatalog
 import cn.edu.haut.campus.core.domain.ClassEndMealRecommendation
 import cn.edu.haut.campus.core.model.CourseScheduleRule
@@ -103,7 +107,8 @@ internal fun TodayCampusBentoSection(
     competitionsCount: Int = PresetCampusCommunityCatalog.defaultCompetitions.size,
     mealRecommendation: ClassEndMealRecommendation,
     onOpenDiningDialog: () -> Unit,
-    onOpenCustomizer: () -> Unit,
+    onOpenCustomizer: (() -> Unit)?,
+    onRetryPreferences: (() -> Unit)?,
     onNavigateToGrades: () -> Unit,
     onNavigateToMapWithRoom: (String) -> Unit,
     onNavigateToFocus: () -> Unit,
@@ -124,11 +129,15 @@ internal fun TodayCampusBentoSection(
         title = stringResource(R.string.cis_today_section_common_features),
         modifier = Modifier.padding(horizontal = SpacingTokens.Xxs),
         trailing = {
-            XPeachFilterPill(
-                label = stringResource(R.string.cis_today_action_edit_cards),
-                selected = false,
-                onClick = onOpenCustomizer
-            )
+            when {
+                onOpenCustomizer != null -> XPeachFilterPill(
+                    label = stringResource(R.string.cis_today_action_edit_cards),
+                    selected = false,
+                    onClick = onOpenCustomizer
+                )
+                onRetryPreferences != null -> CampusTextButton("重试读取卡片布局", onRetryPreferences)
+                else -> Text("正在读取卡片布局", style = MaterialTheme.typography.bodySmall)
+            }
         }
     )
 
@@ -373,6 +382,7 @@ internal fun TodayCampusBentoSection(
         .mapNotNull { specsById[it] }
 
     if (visibleSpecs.isEmpty()) {
+        if (onOpenCustomizer == null) return
         XPeachWell(
             modifier = Modifier
                 .fillMaxWidth()
@@ -680,11 +690,9 @@ internal fun HomeCardLayoutCustomizerDialog(
                                     }
                                 }
                             )
-                            XPeachFilterPill(
-                                label = "↑",
-                                selected = false,
-                                compact = true,
-                                modifier = Modifier.semantics { contentDescription = moveUpDesc },
+                            XiaxiaIconButton(
+                                enabled = index > 0,
+                                modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                 onClick = {
                                     if (index > 0) {
                                         val mut = workingOrder.toMutableList()
@@ -694,12 +702,12 @@ internal fun HomeCardLayoutCustomizerDialog(
                                         workingOrder = mut
                                     }
                                 }
-                            )
-                            XPeachFilterPill(
-                                label = "↓",
-                                selected = false,
-                                compact = true,
-                                modifier = Modifier.semantics { contentDescription = moveDownDesc },
+                            ) {
+                                Icon(imageVector = Icons.Rounded.ArrowUpward, contentDescription = moveUpDesc)
+                            }
+                            XiaxiaIconButton(
+                                enabled = index < workingOrder.lastIndex,
+                                modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                 onClick = {
                                     if (index < workingOrder.lastIndex) {
                                         val mut = workingOrder.toMutableList()
@@ -709,7 +717,9 @@ internal fun HomeCardLayoutCustomizerDialog(
                                         workingOrder = mut
                                     }
                                 }
-                            )
+                            ) {
+                                Icon(imageVector = Icons.Rounded.ArrowDownward, contentDescription = moveDownDesc)
+                            }
                         }
                     }
                 }

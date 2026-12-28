@@ -5,12 +5,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.model.StudentProfile
 import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiAction
 import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiEffect
 import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
+import cn.edu.haut.campus.feature.settings.state.SettingsPreferencesReader
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import cn.edu.haut.campus.feature.settings.state.resetTransientForExit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,11 +30,19 @@ class SettingsHomeViewModel(
     private val repository: CampusRepository,
     sessionStates: StateFlow<AccountSessionState>
 ) : ProfileSessionScopedViewModel(repository, sessionStates) {
-    private val mutableUiState = MutableStateFlow(SettingsHomeUiState())
+    private val mutableUiState = MutableStateFlow(SettingsHomeUiState(matrix = SettingsUiMatrix.Loading))
     val uiState: StateFlow<SettingsHomeUiState> = mutableUiState.asStateFlow()
     private val mutableEffects = MutableSharedFlow<SettingsHomeUiEffect>(extraBufferCapacity = 8)
     val effects: SharedFlow<SettingsHomeUiEffect> = mutableEffects.asSharedFlow()
     private var dynamicSyncJob: Job? = null
+
+    internal val preferences = SettingsPreferencesReader(
+        repository, viewModelScope,
+        sessionValid = ::isSessionValidForEmission,
+        launchRead = { read -> launchSessionJob { read() } }
+    ) { matrix, prefs ->
+        mutableUiState.update { it.copy(matrix = matrix, prefs = prefs ?: AppPreferencesState()) }
+    }
 
     init {
         collectFlows()
@@ -50,7 +61,6 @@ class SettingsHomeViewModel(
         launchSessionCollect(repository.timetableRepository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
         launchSessionCollect(repository.timetableRepository.importAuditsFlow) { v -> mutableUiState.update { it.copy(importAudits = v) } }
         launchSessionCollect(repository.examRepository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
-        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
         launchSessionCollect(repository.campusServicesRepository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
         launchSessionCollect(repository.campusServicesRepository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
         launchSessionCollect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
@@ -63,6 +73,7 @@ class SettingsHomeViewModel(
     }
 
     fun onAction(action: SettingsHomeUiAction) {
+        if (!preferences.accepts(uiState.value.matrix)) return
         when (action) {
             SettingsHomeUiAction.PerformDynamicSync -> performDynamicSync()
             is SettingsHomeUiAction.SelectCurrentTerm -> selectCurrentTerm(action.termId)

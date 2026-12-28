@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.timetable.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,8 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -513,7 +514,7 @@ internal fun TimetableEditingDialogs(
                         )
                     }
                     if (targetRule != null && editScopeMode == 0) {
-                        androidx.compose.material3.TextButton(
+                        TextButton(
                             onClick = {
                                 if (!confirmDelete) {
                                     confirmDelete = true
@@ -800,7 +801,7 @@ internal fun TimetableEditingDialogs(
                         selectedColor = selectedColor,
                         onSelect = { selectedColor = it }
                     )
-                    androidx.compose.material3.TextButton(
+                    TextButton(
                         onClick = { onConfirmDeleteMasterRuleChange(masterRuleToEdit) },
                         enabled = !writePending,
                         modifier = Modifier

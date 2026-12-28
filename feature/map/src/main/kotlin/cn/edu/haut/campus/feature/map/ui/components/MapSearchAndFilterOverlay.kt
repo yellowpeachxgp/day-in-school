@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults

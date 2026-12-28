@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.feature.settings.root.academic.ui.SettingsAcademicSectionContent
+import cn.edu.haut.campus.feature.settings.state.showStatus
 
 /** 设置二级「学期/小组件/提醒」分区 Route。 */
 @Composable
@@ -28,11 +29,14 @@ fun SettingsAcademicRouteSection(
         factory = SettingsAcademicViewModel.factory(repository, reminderCoordinator)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val source = state.matrix
+    if (viewModel.preferences.showStatus(source, "教务")) return
     SettingsAcademicSectionContent(
         state = state,
         actions = viewModel,
         onNavigateToImporter = onNavigateToImporter,
         onFeedback = onFeedback,
-        onRefreshWidgets = onRefreshWidgets
+        onRefreshWidgets = onRefreshWidgets,
+        acceptsWidgetChange = { viewModel.preferences.accepts(source) }
     )
 }

@@ -1,7 +1,9 @@
 package cn.edu.haut.campus.feature.today.state
 
 import androidx.compose.runtime.Immutable
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
@@ -87,6 +89,11 @@ data class TodayUiState(
     val examSchedules: List<ExamScheduleItem> = emptyList(),
     val unscheduledCourses: List<UnscheduledAcademicCourseEntity> = emptyList(),
     val prefs: AppPreferencesState = AppPreferencesState(),
+    val preferencesLoaded: Boolean = false,
+    val preferencesReadFailed: Boolean = false,
+    val preferencesReadEpoch: Long = 0L,
+    val layoutSession: ActiveSession.Identity? = null,
+    val layoutWipeState: ProfileDataWipeState? = null,
     val activeFocusSession: FocusSessionDomain? = null,
     val completedFocusSessions: List<FocusSessionDomain> = emptyList(),
     val onlineRooms: List<UtilityOnlineRoomDomain> = emptyList(),
@@ -100,6 +107,7 @@ data class TodayUiState(
     // 异步操作结果状态（不是筛选/输入等纯界面瞬态）；ViewModel 仍随组合作用域销毁。
     val stoppingSeatPlanId: String? = null,
     val seatStopFeedback: String? = null,
+    val cardLayoutFeedback: String? = null,
     val isDynamicSyncing: Boolean = false,
     val dynamicSyncBanner: String? = null,
     val pendingLegacyRestoreTargets: List<OccurrenceOverride> = emptyList(),

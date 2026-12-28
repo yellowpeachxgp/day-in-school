@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.designsystem.theme
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -41,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cn.edu.haut.campus.core.designsystem.LiquidGlassOptics
 import cn.edu.haut.campus.core.designsystem.LocalLiquidGlassWallpaperBitmap
-import cn.edu.haut.campus.core.designsystem.tokens.CampusShapes
-import cn.edu.haut.campus.core.designsystem.tokens.CampusTypography
 import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
@@ -72,6 +72,7 @@ fun HautCampusTheme(
     wallpaperBlurDp: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_BLUR_DP,
     wallpaperCardAlpha: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_CARD_ALPHA,
     userReducedMotion: Boolean? = null,
+    xiaxia: XiaxiaMix = XiaxiaMix(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -105,7 +106,7 @@ fun HautCampusTheme(
             }
         }
     }
-    val effectiveReducedMotion = userReducedMotion ?: systemReducedMotion
+    val effectiveReducedMotion = xiaxia.reduced || (userReducedMotion ?: systemReducedMotion)
     val effectiveDark = when (themeMode) {
         "LIGHT" -> false
         "DARK" -> true
@@ -157,8 +158,9 @@ fun HautCampusTheme(
             uiDesignStyle = effectiveDesignStyle
         )
     }
-    val colorScheme = applyGlassBackdropToScheme(
-        scheme = rawScheme,
+    val colorScheme = xiaxia.rememberColorScheme(
+        base = rawScheme,
+        dark = effectiveDark,
         hasActiveBackdrop = hasActiveBackdrop,
         cardTemplateAlpha = safeCardAlpha
     )
@@ -205,6 +207,9 @@ fun HautCampusTheme(
     }
 
     CompositionLocalProvider(
+        LocalXiaxia provides xiaxia,
+        LocalBaseScheme provides rawScheme,
+        LocalSystemMotionOff provides (userReducedMotion ?: systemReducedMotion),
         LocalIsDarkTheme provides effectiveDark,
         LocalUiDesignStyle provides effectiveDesignStyle,
         LocalHasActiveBackdrop provides hasActiveBackdrop,
@@ -216,8 +221,8 @@ fun HautCampusTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = CampusTypography,
-            shapes = CampusShapes
+            typography = remember(xiaxia.skin) { xiaxia.skin.typography() },
+            shapes = remember(xiaxia.skin) { xiaxia.skin.shapes() }
         ) {
             val activeBmp = wallpaperBitmap
             if (activeBmp != null) {

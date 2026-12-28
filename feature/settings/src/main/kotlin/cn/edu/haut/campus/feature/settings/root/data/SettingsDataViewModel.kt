@@ -5,29 +5,26 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.root.data.state.SettingsDataUiAction
 import cn.edu.haut.campus.feature.settings.root.data.state.SettingsDataUiState
+import cn.edu.haut.campus.feature.settings.state.SettingsPreferencesReader
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** 隐私与数据分区状态 holder。 */
 class SettingsDataViewModel(
     private val repository: CampusRepository
 ) : ViewModel(), SettingsDataUiAction {
-    private val mutableUiState = MutableStateFlow(SettingsDataUiState())
+    private val mutableUiState = MutableStateFlow(SettingsDataUiState(matrix = SettingsUiMatrix.Loading))
     val uiState: StateFlow<SettingsDataUiState> = mutableUiState.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            repository.campusServicesRepository.preferencesFlow.collectLatest { prefs ->
-                mutableUiState.update { it.copy(prefs = prefs) }
-            }
-        }
+    internal val preferences = SettingsPreferencesReader(repository, viewModelScope) { matrix, prefs ->
+        mutableUiState.update { it.copy(matrix = matrix, prefs = prefs ?: AppPreferencesState()) }
     }
 
     override suspend fun setCampusServiceFeatureFlag(

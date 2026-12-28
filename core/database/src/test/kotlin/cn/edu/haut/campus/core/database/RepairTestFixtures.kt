@@ -28,6 +28,9 @@ internal data class RepairTestFixture(
     private val storeFile: File
 ) {
     val dao: CampusDao get() = database.campusDao()
+    val initialSession = ActiveSession(profile.id, 1L, repository, profile.school(), profile.label)
+
+    fun copyPreferencesForRestart(target: File) { storeFile.copyTo(target, overwrite = true) }
 
     /** 需要保留原始输入的测试必须先等启动清洗结束，超时直接失败。 */
     suspend fun awaitInitialCleanup() {
@@ -76,7 +79,8 @@ internal data class RepairTestFixture(
             context: Context,
             profileSeed: String = "prof_repair_test",
             isLegacy: Boolean = false,
-            academicEntityWritePort: AcademicEntityWritePort = DirectAcademicEntityWritePort
+            academicEntityWritePort: AcademicEntityWritePort = DirectAcademicEntityWritePort,
+            decoratePreferences: (DataStore<Preferences>) -> DataStore<Preferences> = { it }
         ): RepairTestFixture {
             val n = ++counter
             val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java)
@@ -84,10 +88,11 @@ internal data class RepairTestFixture(
                 .build()
             val storeFile = File.createTempFile("haut_repair_test_${n}_", ".preferences_pb")
             storeFile.deleteOnExit()
-            val dataStore = PreferenceDataStoreFactory.create(
+            val persisted = PreferenceDataStoreFactory.create(
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
                 produceFile = { storeFile }
             )
+            val dataStore = decoratePreferences(persisted)
             val storage = isolatedAccountStoragePartition(profileSeed)
             val profile = AccountProfileEntity(
                 id = profileSeed,
@@ -113,7 +118,9 @@ internal data class RepairTestFixture(
             )
             repository.repositoryEnvironment.academicEntityWritePort = academicEntityWritePort
             repository.activateSession(1L)
-            return RepairTestFixture(database, repository, dataStore, profile, storeFile)
+            return RepairTestFixture(database, repository, dataStore, profile, storeFile).also {
+                repository.bindActiveSession(it.initialSession)
+            }
         }
     }
 }

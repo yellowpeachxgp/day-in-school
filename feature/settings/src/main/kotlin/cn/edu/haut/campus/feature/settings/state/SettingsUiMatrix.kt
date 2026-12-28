@@ -14,7 +14,9 @@ import androidx.compose.runtime.Immutable
 data class SettingsUiMatrix(
     val status: Status,
     val message: String? = null,
-    val retryable: Boolean = false
+    val retryable: Boolean = false,
+    // 重试后即使读回相同偏好，旧控件也不属于本次读取。
+    val preferenceAttempt: Long = 0L
 ) {
     enum class Status {
         LOADING,

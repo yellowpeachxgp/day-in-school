@@ -1,5 +1,10 @@
 package cn.edu.haut.campus.feature.settings.root.ui
 
+import cn.edu.haut.campus.core.model.MotionSlot
+import cn.edu.haut.campus.core.model.MotionKit
+import cn.edu.haut.campus.core.model.XiaxiaSkin
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaDeck
+import cn.edu.haut.campus.core.designsystem.xiaxia.paletteSkin
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,15 +26,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.Icon
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaSlider as Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.database.AppPreferencesState
@@ -68,6 +79,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.ThemeVisualDefaults
 import cn.edu.haut.campus.feature.settings.R
@@ -75,6 +87,33 @@ import cn.edu.haut.campus.feature.settings.root.data.ui.isSecondaryLargeFontScal
 import cn.edu.haut.campus.feature.settings.root.data.ui.toSecondaryCampusViewState
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlin.math.abs
+
+/** 名称和带单位的读数与屏幕文案共用，读屏调节继续使用原滑杆的实际范围。 */
+@Composable
+private fun ThemeSettingSlider(
+    label: String,
+    displayValue: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    labelModifier: Modifier = Modifier
+) {
+    Text(
+        text = stringResource(R.string.settings_sec_theme_slider_label, label, displayValue),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = labelModifier
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        modifier = Modifier.semantics {
+            contentDescription = label
+            stateDescription = displayValue
+        }
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,11 +132,14 @@ internal fun ThemePaletteAndCardLayoutSection(
     onClearWallpaper: () -> Unit,
     onUpdateCardLayout: (List<String>, Set<String>, Set<String>) -> Unit,
     onResetCardLayout: () -> Unit,
+    openXiaxiaEdit: suspend () -> XiaxiaStudioEdit = { XiaxiaStudioEdit(prefs.xiaxia) {} },
+    preferencesLoaded: Boolean = true,
+    layoutWipeGeneration: Long? = null,
+    retryPreferences: (() -> Unit)? = null,
     matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val largeFont = isSecondaryLargeFontScale()
     var expandCustomPalette by remember { mutableStateOf(prefs.themePaletteKey == "CUSTOM") }
-    var expandCardManager by remember { mutableStateOf(false) }
     var localWallpaperAlpha by remember(prefs.wallpaperAlpha) { mutableFloatStateOf(prefs.wallpaperAlpha) }
     var localWallpaperBlur by remember(prefs.wallpaperBlurDp) { mutableFloatStateOf(prefs.wallpaperBlurDp) }
     var localCardAlpha by remember(prefs.wallpaperCardAlpha) { mutableFloatStateOf(prefs.wallpaperCardAlpha) }
@@ -127,6 +169,15 @@ internal fun ThemePaletteAndCardLayoutSection(
     val isLiquidGlassActive = currentStyle == UiDesignStyle.LIQUID_GLASS
     val hasCustomWallpaper = !prefs.customWallpaperPath.isNullOrBlank()
     val showGlassControls = isLiquidGlassActive || hasCustomWallpaper
+    val paletteSkin = prefs.xiaxia.paletteSkin
+    val activeColor = paletteSkin?.let { "当前使用「${it.title}」配色" }
+    val dynamicColor = prefs.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val savedPalette = when {
+        dynamicColor -> "系统取色"
+        prefs.themePaletteKey == "CUSTOM" -> String.format("#%06X", 0xFFFFFF and prefs.customThemeSeedArgb.toInt())
+        else -> PresetThemePalette.fromKey(prefs.themePaletteKey)?.label ?: PresetThemePalette.HAUT_BLUE.label
+    }
+    val savedColorState = activeColor?.let { "已保存为基础配色，$it" }
 
     val viewState = matrix.toSecondaryCampusViewState(
         loadingTitle = stringResource(R.string.settings_sec_theme_loading_title),
@@ -141,12 +192,11 @@ internal fun ThemePaletteAndCardLayoutSection(
     ) {
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
             val currentPaletteLabel = when {
+                paletteSkin != null -> "夏夏 · ${paletteSkin.title}配色"
                 isLiquidGlassActive && hasCustomWallpaper -> "Liquid Glass · 桌面背景"
                 isLiquidGlassActive -> "Liquid Glass"
                 hasCustomWallpaper -> "${currentStyle.label} · 壁纸"
-                prefs.useDynamicColor -> "${currentStyle.label} · 系统取色"
-                prefs.themePaletteKey == "CUSTOM" -> "${currentStyle.label} · $customHexText"
-                else -> "${currentStyle.label} · ${PresetThemePalette.fromKey(prefs.themePaletteKey)?.label ?: "薄荷晨风"}"
+                else -> "${currentStyle.label} · $savedPalette"
             }
 
             if (largeFont) {
@@ -201,6 +251,14 @@ internal fun ThemePaletteAndCardLayoutSection(
                 }
             }
 
+            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
+
+            XiaxiaStudioEntry(
+                prefs.xiaxia,
+                enabled = preferencesLoaded,
+                retryPreferences = retryPreferences,
+                openEdit = openXiaxiaEdit
+            )
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0. 界面风格选择
@@ -276,7 +334,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                 Text(
                                     text = style.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = XPeachTheme.styleCardSubtitleColor(isSelected),
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -289,6 +347,14 @@ internal fun ThemePaletteAndCardLayoutSection(
             Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
             // 0.2 预设主题组合
+            if (activeColor != null) {
+                Text(
+                    "$activeColor。已保存的基础配色为「$savedPalette」。在「自由搭配」中开启「沿用原配色」即可使用。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(SpacingTokens.Sm))
+            }
             Text(
                 text = stringResource(R.string.settings_sec_theme_curated_suites),
                 style = MaterialTheme.typography.labelMedium,
@@ -308,25 +374,26 @@ internal fun ThemePaletteAndCardLayoutSection(
                     Triple("FLUTTER_M3", "HAUT_BLUE", "工大蓝")
                 )
             }
+            val suiteButtons: @Composable () -> Unit = {
+                curatedSuites.forEach { (sKey, pKey, title) ->
+                    val saved = !dynamicColor && currentStyle.key == sKey && prefs.themePaletteKey == pKey
+                    XPeachFilterPill(
+                        label = title,
+                        selected = saved && activeColor == null,
+                        compact = false,
+                        onClick = { onApplyCuratedPreset(sKey, pKey, title) },
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget).semantics {
+                            if (saved && activeColor != null) stateDescription = "已保存套装，$activeColor"
+                        }
+                    )
+                }
+            }
             if (largeFont) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                ) {
-                    curatedSuites.forEach { (sKey, pKey, title) ->
-                        val isSuiteSelected = !prefs.useDynamicColor &&
-                            currentStyle.key == sKey &&
-                            prefs.themePaletteKey == pKey
-                        XPeachFilterPill(
-                            label = title,
-                            selected = isSuiteSelected,
-                            compact = false,
-                            onClick = { onApplyCuratedPreset(sKey, pKey, title) },
-                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
-                        )
-                    }
-                }
+                ) { suiteButtons() }
             } else {
                 Row(
                     modifier = Modifier
@@ -334,20 +401,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
-                    curatedSuites.forEach { (sKey, pKey, title) ->
-                        val isSuiteSelected = !prefs.useDynamicColor &&
-                            currentStyle.key == sKey &&
-                            prefs.themePaletteKey == pKey
-                        XPeachFilterPill(
-                            label = title,
-                            selected = isSuiteSelected,
-                            compact = false,
-                            onClick = { onApplyCuratedPreset(sKey, pKey, title) },
-                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
-                        )
-                    }
-                }
+                ) { suiteButtons() }
             }
 
             Spacer(modifier = Modifier.height(SpacingTokens.Md))
@@ -487,6 +541,7 @@ internal fun ThemePaletteAndCardLayoutSection(
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val dynamicTitle = stringResource(R.string.settings_sec_theme_dynamic_color_title)
                 Spacer(modifier = Modifier.height(SpacingTokens.Md))
                 Row(
                     modifier = Modifier
@@ -501,18 +556,25 @@ internal fun ThemePaletteAndCardLayoutSection(
                             .padding(end = SpacingTokens.Md)
                     ) {
                         Text(
-                            text = stringResource(R.string.settings_sec_theme_dynamic_color_title),
+                            text = dynamicTitle,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = stringResource(R.string.settings_sec_theme_dynamic_color_desc),
+                            text = activeColor?.let { "$it，系统取色需开启「沿用原配色」才会生效" }
+                                ?: stringResource(R.string.settings_sec_theme_dynamic_color_desc),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     XPeachSwitch(
                         checked = prefs.useDynamicColor,
+                        modifier = Modifier.semantics {
+                            contentDescription = dynamicTitle
+                            if (activeColor != null) {
+                                stateDescription = if (dynamicColor) "已开启，$activeColor" else "已关闭，$activeColor"
+                            }
+                        },
                         onCheckedChange = onToggleDynamicColor
                     )
                 }
@@ -543,9 +605,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             for (swatchArgb in prefs.extractedWallpaperColors) {
-                                val isSelectedSwatch = !prefs.useDynamicColor &&
+                                val savedSwatch = !dynamicColor &&
                                     prefs.themePaletteKey == "CUSTOM" &&
                                     (prefs.customThemeSeedArgb and 0xFFFFFFL) == (swatchArgb and 0xFFFFFFL)
+                                val isSelectedSwatch = savedSwatch && activeColor == null
                                 val swatchHex = String.format("#%06X", 0xFFFFFF and swatchArgb.toInt())
                                 val rawSwatchColor = Color(swatchArgb)
                                 val readableSwatch = XPeachTheme.readableAccent(rawSwatchColor)
@@ -565,6 +628,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                         )
                                         .semantics(mergeDescendants = true) {
                                             selected = isSelectedSwatch
+                                            if (savedSwatch && savedColorState != null) stateDescription = savedColorState
                                         }
                                         .clickable(role = Role.RadioButton) { onSelectPalette("CUSTOM", swatchArgb) }
                                         .padding(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Sm),
@@ -649,12 +713,9 @@ internal fun ThemePaletteAndCardLayoutSection(
 
                         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_card_opacity, (localCardAlpha * 100).toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_card_opacity),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_percent, (localCardAlpha * 100).toInt()),
                             value = ThemeVisualDefaults.clampGlassOpacity(localCardAlpha),
                             onValueChange = {
                                 localCardAlpha = it
@@ -663,12 +724,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                             valueRange = ThemeVisualDefaults.MIN_GLASS_OPACITY..ThemeVisualDefaults.MAX_GLASS_OPACITY
                         )
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_blur_radius, localWallpaperBlur.toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_blur_radius),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_dp, localWallpaperBlur.toInt()),
                             value = ThemeVisualDefaults.clampBlurRadiusDp(localWallpaperBlur),
                             onValueChange = {
                                 localWallpaperBlur = it
@@ -677,12 +735,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                             valueRange = ThemeVisualDefaults.MIN_BLUR_RADIUS_DP..ThemeVisualDefaults.MAX_BLUR_RADIUS_DP
                         )
 
-                        Text(
-                            text = stringResource(R.string.settings_sec_theme_bg_opacity, (localWallpaperAlpha * 100).toInt()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
+                        ThemeSettingSlider(
+                            label = stringResource(R.string.settings_sec_theme_bg_opacity),
+                            displayValue = stringResource(R.string.settings_sec_theme_value_percent, (localWallpaperAlpha * 100).toInt()),
                             value = localWallpaperAlpha.coerceIn(0.05f, 1.0f),
                             onValueChange = {
                                 localWallpaperAlpha = it
@@ -698,7 +753,8 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             // 2. 主题配色
             Text(
-                text = stringResource(R.string.settings_sec_theme_palette_section),
+                text = if (activeColor != null) "基础配色 · $savedPalette（$activeColor）"
+                    else stringResource(R.string.settings_sec_theme_palette_section),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -712,7 +768,8 @@ internal fun ThemePaletteAndCardLayoutSection(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                     ) {
                         for (palette in rowPalettes) {
-                            val isSelected = !prefs.useDynamicColor && prefs.themePaletteKey == palette.key
+                            val saved = !dynamicColor && prefs.themePaletteKey == palette.key
+                            val isSelected = saved && activeColor == null
                             val swatchColor = Color(palette.seedArgb)
                             val readableSwatch = XPeachTheme.readableAccent(swatchColor)
                             val paletteShape = RoundedCornerShape(RadiusTokens.Control)
@@ -741,6 +798,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                                     )
                                     .semantics(mergeDescendants = true) {
                                         selected = isSelected
+                                        if (saved && savedColorState != null) stateDescription = savedColorState
                                     }
                                     .clickable(role = Role.RadioButton) { onSelectPalette(palette.key, null) }
                                     .padding(vertical = SpacingTokens.Md, horizontal = SpacingTokens.Sm),
@@ -812,10 +870,14 @@ internal fun ThemePaletteAndCardLayoutSection(
                     } else {
                         stringResource(R.string.settings_sec_theme_palette_toggle)
                     },
-                    selected = prefs.themePaletteKey == "CUSTOM" && !prefs.useDynamicColor,
+                    selected = prefs.themePaletteKey == "CUSTOM" && !dynamicColor && activeColor == null,
                     compact = false,
                     onClick = { expandCustomPalette = !expandCustomPalette },
-                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget).semantics {
+                        if (prefs.themePaletteKey == "CUSTOM" && !dynamicColor && savedColorState != null) {
+                            stateDescription = savedColorState
+                        }
+                    }
                 )
             }
 
@@ -833,13 +895,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                             .clip(CircleShape)
                             .background(Brush.horizontalGradient(CategoryColorTokens.HueSpectrumStops))
                     )
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_hue, hue.toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = SpacingTokens.Sm)
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_hue),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_degrees, hue.toInt()),
+                        labelModifier = Modifier.padding(top = SpacingTokens.Sm),
                         value = hue.coerceIn(0f, 360f),
                         onValueChange = {
                             hue = it
@@ -849,12 +908,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                         valueRange = 0f..360f
                     )
 
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_saturation, (saturation * 100).toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_saturation),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_percent, (saturation * 100).toInt()),
                         value = saturation.coerceIn(0.05f, 1f),
                         onValueChange = {
                             saturation = it
@@ -864,12 +920,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                         valueRange = 0.05f..1f
                     )
 
-                    Text(
-                        text = stringResource(R.string.settings_sec_theme_brightness, (brightness * 100).toInt()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
+                    ThemeSettingSlider(
+                        label = stringResource(R.string.settings_sec_theme_brightness),
+                        displayValue = stringResource(R.string.settings_sec_theme_value_percent, (brightness * 100).toInt()),
                         value = brightness.coerceIn(0.20f, 1f),
                         onValueChange = {
                             brightness = it
@@ -952,7 +1005,16 @@ internal fun ThemePaletteAndCardLayoutSection(
 
             XPeachInsetDivider(verticalPadding = SpacingTokens.Regular)
 
-            // 4. 首页模块化卡片排序与显隐管理
+            // 4. 整个编辑区随读取失效立即退出组合，清除已展开的卡片和退出动画中的旧操作。
+            if (!preferencesLoaded) {
+                if (retryPreferences != null) {
+                    TextButton(onClick = retryPreferences) { Text("卡片布局读取失败，点此重试") }
+                } else {
+                    Text(stringResource(R.string.settings_sec_theme_loading_title))
+                }
+                return@XPeachCard
+            }
+            var expandCardManager by remember(layoutWipeGeneration) { mutableStateOf(false) }
             val totalCards = HomeCardModule.defaultOrderIds.size
             val visibleCount = (totalCards - prefs.hiddenHomeCards.size).coerceAtLeast(0)
             FlowRow(
@@ -989,7 +1051,7 @@ internal fun ThemePaletteAndCardLayoutSection(
                 )
             }
 
-            ReducedAnimatedVisibility(visible = expandCardManager) {
+            val cardManager: @Composable () -> Unit = {
                 val currentOrder = remember(prefs.homeCardOrder) {
                     HomeCardModule.normalizeOrderIds(prefs.homeCardOrder)
                 }
@@ -999,7 +1061,20 @@ internal fun ThemePaletteAndCardLayoutSection(
                         .padding(top = SpacingTokens.Md)
                 ) {
                     XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+                    val cardMotion = prefs.xiaxia.effect(MotionSlot.CARD)
+                    val useDeck = prefs.xiaxia.skin == XiaxiaSkin.INK || cardMotion?.issue == 23 ||
+                        (prefs.xiaxia.kit == MotionKit.INK && MotionSlot.CARD !in prefs.xiaxia.overrides)
+                    var selectedCard by remember { mutableStateOf<String?>(null) }
+                    if (useDeck) {
+                        XiaxiaDeck(
+                            items = currentOrder,
+                            title = { HomeCardModule.fromId(it)?.title ?: it },
+                            selected = selectedCard,
+                            onSelect = { selectedCard = it }
+                        )
+                    }
                     currentOrder.forEachIndexed { index, cardId ->
+                        if (useDeck && selectedCard != cardId) return@forEachIndexed
                         if (index > 0) {
                             XPeachInsetDivider(verticalPadding = SpacingTokens.Sm)
                         }
@@ -1071,10 +1146,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                                     },
                                     modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
                                 )
-                                XPeachFilterPill(
-                                    label = "↑",
-                                    selected = false,
-                                    compact = false,
+                                XiaxiaIconButton(
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                     onClick = {
                                         if (index > 0) {
                                             val mut = currentOrder.toMutableList()
@@ -1083,18 +1157,13 @@ internal fun ThemePaletteAndCardLayoutSection(
                                             mut[index] = tmp
                                             onUpdateCardLayout(mut, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = TouchTargetTokens.MinTouchTarget,
-                                            minHeight = TouchTargetTokens.MinTouchTarget
-                                        )
-                                        .semantics { contentDescription = moveUpDesc }
-                                )
-                                XPeachFilterPill(
-                                    label = "↓",
-                                    selected = false,
-                                    compact = false,
+                                    }
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.ArrowUpward, contentDescription = moveUpDesc)
+                                }
+                                XiaxiaIconButton(
+                                    enabled = index < currentOrder.lastIndex,
+                                    modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                     onClick = {
                                         if (index < currentOrder.lastIndex) {
                                             val mut = currentOrder.toMutableList()
@@ -1103,14 +1172,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                                             mut[index] = tmp
                                             onUpdateCardLayout(mut, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = TouchTargetTokens.MinTouchTarget,
-                                            minHeight = TouchTargetTokens.MinTouchTarget
-                                        )
-                                        .semantics { contentDescription = moveDownDesc }
-                                )
+                                    }
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.ArrowDownward, contentDescription = moveDownDesc)
+                                }
                             }
                         }
                     }
@@ -1126,6 +1191,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                         Text(stringResource(R.string.settings_sec_action_reset_default))
                     }
                 }
+            }
+            // 即使两帧之间已经清除完毕，也要丢弃旧编辑区及其退出动画中的点击。
+            key(layoutWipeGeneration) {
+                ReducedAnimatedVisibility(visible = expandCardManager) { cardManager() }
             }
         }
     }

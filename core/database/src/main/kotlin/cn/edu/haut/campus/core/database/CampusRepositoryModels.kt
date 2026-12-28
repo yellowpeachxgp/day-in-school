@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.CalendarOverride
@@ -75,7 +76,8 @@ data class AppPreferencesState(
     val selectedFocusMinutes: Int = 25,
     val networkProxyConfig: NetworkProxyConfig = NetworkProxyConfig(),
     val selectedCampusId: String = "auto",
-    val customCampusZonesJson: String = "[]"
+    val customCampusZonesJson: String = "[]",
+    val xiaxia: XiaxiaMix = XiaxiaMix()
 )
 
 data class DirectScheduleData(

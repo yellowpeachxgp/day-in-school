@@ -46,7 +46,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
@@ -70,6 +72,7 @@ import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
 import cn.edu.haut.campus.feature.settings.root.home.SettingsHomeRouteSection
 import cn.edu.haut.campus.feature.settings.root.network.SettingsNetworkRouteSection
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
+import cn.edu.haut.campus.feature.settings.root.theme.isPinnedThemeFeedback
 import cn.edu.haut.campus.feature.settings.root.ui.SyncHistoryDialog
 import cn.edu.haut.campus.feature.settings.root.update.SettingsUpdateRouteSection
 import cn.edu.haut.campus.feature.settings.root.update.SettingsUpdateViewModel
@@ -169,7 +172,7 @@ fun SettingsScreen(
     }
 
     var showImportHistoryDialog by remember { mutableStateOf(false) }
-    var feedbackText by remember { mutableStateOf<String?>(null) }
+    var feedbackText by remember(rootSessionKey) { mutableStateOf<String?>(null) }
 
     SettingsRootScaffold(
         showSystemSettingsMenu = showSystemSettingsMenu,
@@ -242,6 +245,7 @@ fun SettingsScreen(
             SettingsThemeRouteSection(
                 repository = repository,
                 onFeedback = { feedbackText = it },
+                currentFeedback = { feedbackText },
                 onRefreshWidgets = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) },
                 viewModelStoreOwner = rootViewModelStoreOwner
             )
@@ -299,7 +303,6 @@ internal fun SettingsRootScaffold(
     profileHomeContent: @Composable () -> Unit,
     systemSettingsContent: @Composable () -> Unit
 ) {
-    val isSingleColumn = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val topBarActionModifier = Modifier.sizeIn(
         minWidth = TouchTargetTokens.MinInteractive,
         minHeight = TouchTargetTokens.MinInteractive
@@ -373,6 +376,14 @@ internal fun SettingsRootScaffold(
             }
         )
 
+        // 搭配和卡片布局都在长页下方。回执单独占位，保留编辑处的滚动位置。
+        val pinnedReceipt = isPinnedThemeFeedback(feedbackText)
+        SettingsFeedbackBanner(
+            feedbackText = feedbackText.takeIf { pinnedReceipt },
+            onDismissFeedback = onDismissFeedback,
+            modifier = Modifier.padding(horizontal = SpacingTokens.PageHorizontal)
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -380,62 +391,7 @@ internal fun SettingsRootScaffold(
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Regular),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
-            ReducedAnimatedVisibility(
-                visible = feedbackText != null,
-                enter = expandVertically(tween(MotionTokens.MediumMs)) + fadeIn(tween(MotionTokens.ToggleMs)),
-                exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs)),
-                label = "settingsRootFeedbackBanner"
-            ) {
-                feedbackText?.let { msg ->
-                    XPeachCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_root_feedback_card"),
-                        containerColor = XPeachTheme.primaryAccentCardColor,
-                        borderColor = Color.Transparent
-                    ) {
-                        if (isSingleColumn) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                            ) {
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                CampusTextButton(
-                                    label = stringResource(R.string.settings_home_feedback_ack),
-                                    onClick = onDismissFeedback,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_root_feedback_dismiss")
-                                )
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = SpacingTokens.Md)
-                                )
-                                CampusTextButton(
-                                    label = stringResource(R.string.settings_home_feedback_ack),
-                                    onClick = onDismissFeedback,
-                                    modifier = Modifier.testTag("settings_root_feedback_dismiss")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            SettingsFeedbackBanner(feedbackText.takeUnless { pinnedReceipt }, onDismissFeedback)
 
             ReducedAnimatedContent(
                 targetState = showSystemSettingsMenu,
@@ -476,6 +432,63 @@ internal fun SettingsRootScaffold(
                     .navigationBarsPadding()
                     .height(SpacingTokens.FloatingDockClearance)
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsFeedbackBanner(
+    feedbackText: String?,
+    onDismissFeedback: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isSingleColumn = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    ReducedAnimatedVisibility(
+        visible = feedbackText != null,
+        enter = expandVertically(tween(MotionTokens.MediumMs)) + fadeIn(tween(MotionTokens.ToggleMs)),
+        exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs)),
+        label = "settingsRootFeedbackBanner"
+    ) {
+        feedbackText?.let { msg ->
+            XPeachCard(
+                modifier = modifier.fillMaxWidth().testTag("settings_root_feedback_card"),
+                containerColor = XPeachTheme.primaryAccentCardColor,
+                borderColor = Color.Transparent
+            ) {
+                val message: @Composable (Modifier) -> Unit = { textModifier ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = textModifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+                val confirm: @Composable (Modifier) -> Unit = { buttonModifier ->
+                    CampusTextButton(
+                        label = stringResource(R.string.settings_home_feedback_ack),
+                        onClick = onDismissFeedback,
+                        modifier = buttonModifier.testTag("settings_root_feedback_dismiss")
+                    )
+                }
+                if (isSingleColumn) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                    ) {
+                        message(Modifier)
+                        confirm(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        message(Modifier.weight(1f).padding(end = SpacingTokens.Md))
+                        confirm(Modifier)
+                    }
+                }
+            }
         }
     }
 }

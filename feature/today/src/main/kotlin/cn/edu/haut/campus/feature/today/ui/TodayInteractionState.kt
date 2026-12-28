@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
+import cn.edu.haut.campus.feature.today.state.TodayCardEdit
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
@@ -17,7 +18,7 @@ internal class TodayInteractionState(initialNow: ZonedDateTime) {
     val selectedDate = mutableStateOf<LocalDate>(initialNow.toLocalDate())
     val selectedOccurrenceForDetail = mutableStateOf<TimelineOccurrenceState?>(null)
     val showTermSwitcherDialog = mutableStateOf(false)
-    val showCardCustomizerDialog = mutableStateOf(false)
+    val cardEdit = mutableStateOf<TodayCardEdit?>(null)
     val showDiningDialog = mutableStateOf(false)
     val diningShuffleOffset = mutableIntStateOf(0)
     val dismissedMealBlockKey = mutableStateOf<String?>(null)

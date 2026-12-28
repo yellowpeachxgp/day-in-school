@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.update.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.xiaxiaProgress
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,7 +267,7 @@ internal fun SettingsUpdateSectionContent(
                     Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                     LinearProgressIndicator(
                         progress = { state.apkDownloadProgress.coerceIn(0f, 1f) },
-                        modifier = Modifier
+                        modifier = Modifier.xiaxiaProgress(state.apkDownloadProgress)
                             .fillMaxWidth()
                             .height(SizeTokens.ProgressTrackDefault)
                             .clip(CircleShape),

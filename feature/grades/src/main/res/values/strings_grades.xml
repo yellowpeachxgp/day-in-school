@@ -64,8 +64,11 @@
     <string name="cis_grades_gpa_stat_credits">已修学分</string>
     <string name="cis_grades_gpa_current_term_pending">当前学期 (%1$s) 暂未出分，下方展示历史已出分成绩</string>
     <string name="cis_grades_gpa_projected_label">预计总绩点</string>
-    <string name="cis_grades_gpa_sim_credits">新增学分：%1$d</string>
-    <string name="cis_grades_gpa_sim_gpa">预期绩点：%1$s</string>
+    <string name="cis_grades_gpa_sim_credits_label">新增学分</string>
+    <string name="cis_grades_gpa_sim_gpa_label">预期绩点</string>
+    <string name="cis_grades_gpa_sim_readout">%1$s：%2$s</string>
+    <string name="cis_grades_gpa_sim_credits_state">%1$s 学分</string>
+    <string name="cis_grades_gpa_sim_gpa_state">%1$s 绩点</string>
     <string name="cis_grades_gpa_trend_title">学期走势</string>
     <string name="cis_grades_metric_gpa">GPA</string>
     <string name="cis_grades_metric_avg">均分</string>

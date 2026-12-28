@@ -1,5 +1,9 @@
 package cn.edu.haut.campus.feature.settings.root.theme.preview
 
+import cn.edu.haut.campus.core.model.MotionKit
+import cn.edu.haut.campus.core.model.MotionSlot
+import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.model.XiaxiaSkin
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.database.AppPreferencesState
@@ -45,6 +49,11 @@ object SettingsThemePreviewFixtures {
     )
 
     // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val mixed = SettingsThemeUiState(prefs = AppPreferencesState(
+        xiaxia = XiaxiaMix(XiaxiaSkin.INK, MotionKit.LIGHT, mapOf(MotionSlot.NAV to "37-nav-flip"))
+    ))
+    val quiet = mixed.copy(prefs = mixed.prefs.copy(xiaxia = mixed.prefs.xiaxia.copy(reduced = true)))
+
     val richHautBlue = SettingsThemeUiState(
         matrix = SettingsUiMatrix.Content,
         prefs = AppPreferencesState(

@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.designsystem
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import cn.edu.haut.campus.core.model.MotionSlot
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -829,7 +831,7 @@ fun XPeachSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    if (XPeachTheme.isLiquidGlass && onCheckedChange != null) {
+    if (XPeachTheme.isLiquidGlass && onCheckedChange != null && LocalXiaxia.current.effect(MotionSlot.SWITCH) == null) {
         LiquidGlassSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -840,7 +842,7 @@ fun XPeachSwitch(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = modifier,
+            modifier = modifier.xiaxiaSwitch(checked, enabled),
             enabled = enabled
         )
     }

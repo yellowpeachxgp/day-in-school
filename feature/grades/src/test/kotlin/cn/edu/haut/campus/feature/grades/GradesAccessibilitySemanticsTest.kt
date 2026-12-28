@@ -4,26 +4,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.height
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaSampleTheme
+import cn.edu.haut.campus.core.model.MotionSlot
+import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.feature.grades.preview.GradesPreviewFixtures
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
@@ -240,6 +249,51 @@ class GradesAccessibilitySemanticsTest {
         styleKey = UiDesignStyle.LIQUID_GLASS.key
         composeRule.waitForIdle()
         assertEquals(Color.Transparent, observedBg)
+    }
+
+    @Test
+    fun simulatorSlidersOriginal() = checkSimulatorSliders(XiaxiaMix())
+
+    @Test
+    fun simulatorSlidersIllustrated() = checkSimulatorSliders(
+        XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to "33-slider-gravity"))
+    )
+
+    @Test
+    fun simulatorSlidersDial() = checkSimulatorSliders(
+        XiaxiaMix(overrides = mapOf(MotionSlot.SLIDER to "34-knob-jelly"))
+    )
+
+    private fun checkSimulatorSliders(mix: XiaxiaMix) {
+        assertEquals(mix.overrides[MotionSlot.SLIDER], mix.effect(MotionSlot.SLIDER)?.id)
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                XiaxiaSampleTheme(mix) {
+                    GradesScreen(
+                        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.CONTENT),
+                        onAction = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("grades_toggle_simulator").performScrollTo().performClick()
+        composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .assertCountEquals(2)
+        val credits = composeRule.onNodeWithContentDescription("新增学分")
+        val gpa = composeRule.onNodeWithContentDescription("预期绩点")
+        credits.performScrollTo().assert(hasStateDescription("22 学分"))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(22f, 2f..60f))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(23.5f) }
+        credits.assert(hasStateDescription("23.5 学分"))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(23.5f, 2f..60f))
+        gpa.performScrollTo().assert(hasStateDescription("3.80 绩点"))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(3.8f, 2f..4.5f))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(3.25f) }
+        gpa.assert(hasStateDescription("3.25 绩点"))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(3.25f, 2f..4.5f))
+        credits.assert(hasStateDescription("23.5 学分"))
+        composeRule.onNodeWithText("新增学分：23.5").assertExists()
+        composeRule.onNodeWithText("预期绩点：3.25").assertExists()
     }
 
     @Test

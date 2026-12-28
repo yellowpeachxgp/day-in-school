@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.moments.ui
 
+import cn.edu.haut.campus.core.designsystem.xiaxia.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,13 +26,13 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
-import androidx.compose.material3.FilledTonalButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -79,6 +81,8 @@ internal fun MomentsPostCard(
     onToggleFavorite: () -> Unit,
     onCopyContact: () -> Unit
 ) {
+    val likeSource = remember(post.id) { MutableInteractionSource() }
+    val favoriteSource = remember(post.id) { MutableInteractionSource() }
     val likeA11y = stringResource(R.string.settings_hub_moments_like_a11y, post.likesCount)
     val favoriteA11y = stringResource(
         if (isFavorited) R.string.settings_hub_moments_unfavorite_a11y else R.string.settings_hub_moments_favorite_a11y
@@ -199,6 +203,7 @@ internal fun MomentsPostCard(
         ) {
             TextButton(
                 onClick = onLike,
+                interactionSource = likeSource,
                 contentPadding = PaddingValues(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Sm),
                 modifier = Modifier
                     .defaultMinSize(
@@ -213,14 +218,15 @@ internal fun MomentsPostCard(
                 Icon(
                     imageVector = Icons.Rounded.ThumbUpOffAlt,
                     contentDescription = null,
-                    modifier = Modifier.size(SizeTokens.IconXs)
+                    modifier = Modifier.size(SizeTokens.IconXs).xiaxiaReaction(likeSource, post.likesCount)
                 )
                 Spacer(modifier = Modifier.width(SpacingTokens.Compact))
-                Text("${post.likesCount}", style = MaterialTheme.typography.labelSmall)
+                XiaxiaNumber(post.likesCount, style = MaterialTheme.typography.labelSmall)
             }
 
             IconButton(
                 onClick = onToggleFavorite,
+                interactionSource = favoriteSource,
                 modifier = Modifier
                     .defaultMinSize(
                         minWidth = TouchTargetTokens.MinTouchTarget,
@@ -235,7 +241,7 @@ internal fun MomentsPostCard(
                     imageVector = if (isFavorited) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = favoriteA11y,
                     tint = if (isFavorited) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(SizeTokens.IconMd)
+                    modifier = Modifier.size(SizeTokens.IconMd).xiaxiaReaction(favoriteSource, isFavorited)
                 )
             }
 
@@ -289,6 +295,7 @@ internal fun MomentsTextbookCard(
     onCopyContact: () -> Unit
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val favoriteSource = remember(book.id) { MutableInteractionSource() }
     val favoriteState = stringResource(
         if (isFavorited) R.string.settings_hub_moments_favorited_state else R.string.settings_hub_moments_unfavorited_state
     )
@@ -405,19 +412,21 @@ internal fun MomentsTextbookCard(
         ) {
             TextButton(
                 onClick = onToggleFavorite,
+                interactionSource = favoriteSource,
                 contentPadding = PaddingValues(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Sm),
                 modifier = Modifier
                     .defaultMinSize(
                         minWidth = TouchTargetTokens.MinTouchTarget,
                         minHeight = TouchTargetTokens.MinTouchTarget
                     )
+                    .testTag("moments_book_favorite_${book.id}")
                     .semantics { stateDescription = favoriteState }
             ) {
                 Icon(
                     imageVector = if (isFavorited) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = null,
                     tint = if (isFavorited) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(TouchTargetTokens.IconSm)
+                    modifier = Modifier.size(TouchTargetTokens.IconSm).xiaxiaReaction(favoriteSource, isFavorited)
                 )
                 Spacer(modifier = Modifier.width(SpacingTokens.Compact))
                 Text(if (isFavorited) "已收藏" else "收藏", style = MaterialTheme.typography.labelSmall)

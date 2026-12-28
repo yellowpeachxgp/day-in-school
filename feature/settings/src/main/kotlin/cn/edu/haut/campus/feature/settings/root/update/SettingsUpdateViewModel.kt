@@ -9,15 +9,20 @@ import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.ProxyMode
 import cn.edu.haut.campus.feature.settings.root.update.state.SettingsUpdateUiAction
 import cn.edu.haut.campus.feature.settings.root.update.state.SettingsUpdateUiState
+import cn.edu.haut.campus.feature.settings.state.SettingsPreferencesReader
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import cn.edu.haut.campus.feature.settings.state.resetTransientForExit
 import java.io.File
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 版本更新分区状态 holder；只属于设置根页的更新卡片，不承担整页聚合。 */
@@ -34,35 +39,47 @@ class SettingsUpdateViewModel(
     }
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
-        SettingsUpdateUiState(currentInstalledVersion = currentInstalledVersion)
+        SettingsUpdateUiState(matrix = SettingsUiMatrix.Loading, currentInstalledVersion = currentInstalledVersion)
     )
     val uiState: StateFlow<SettingsUpdateUiState> = mutableUiState.asStateFlow()
     private var checkJob: Job? = null
     private var autoCheckJob: Job? = null
     private var downloadJob: Job? = null
     private var transientEpoch: Long = 0L
-    private var lastAutoCheckKey: String? = null
+    private var lastAutoCheckKey: Pair<ProxyMode, String?>? = null
 
-    init {
-        viewModelScope.launch {
-            repository.campusServicesRepository.preferencesFlow.collect { prefs ->
-                val key = prefs.networkProxyConfig.mode.key + ":" + prefs.networkProxyConfig.presetMirrorKey
-                val shouldRestartAutoCheck = key != lastAutoCheckKey
+    internal val preferences = SettingsPreferencesReader(repository, viewModelScope) { matrix, prefs ->
+        if (prefs == null) {
+            lastAutoCheckKey = null
+            resetTransientStateOnExit()
+            mutableUiState.value = SettingsUpdateUiState(matrix = matrix, currentInstalledVersion = currentInstalledVersion)
+        } else {
+            val key = prefs.networkProxyConfig.releaseCheckKey()
+            if (key == lastAutoCheckKey) {
+                mutableUiState.update { it.copy(matrix = matrix, prefs = prefs) }
+            } else {
                 lastAutoCheckKey = key
-                mutableUiState.update { it.copy(prefs = prefs) }
-                if (shouldRestartAutoCheck) {
-                    // 与拆分前 LaunchedEffect(mode, presetMirrorKey) 对齐：线路 key 变化时
-                    // 立即取消仍在等待的旧线路检查，并用新线路重新检查；其它偏好变化不影响在途检查。
-                    autoCheckJob?.cancel()
-                    autoCheckJob = viewModelScope.launch {
-                        runReleaseCheck(manual = false, proxyConfig = prefs.networkProxyConfig)
-                    }
+                cancelReleaseChecks()
+                // 新线路和检查状态一起发布，避免沿用旧版本、提示或弹窗。下载有独立的生命周期。
+                mutableUiState.update {
+                    it.copy(
+                        matrix = matrix,
+                        prefs = prefs,
+                        isCheckingRelease = true,
+                        releaseInfo = null,
+                        releaseStatusMessage = if (it.isDownloadingApk) it.releaseStatusMessage else null,
+                        showReleaseNotesDialog = false
+                    )
+                }
+                autoCheckJob = viewModelScope.launch {
+                    runReleaseCheck(manual = false, proxyConfig = prefs.networkProxyConfig)
                 }
             }
         }
     }
 
     fun onAction(action: SettingsUpdateUiAction) {
+        if (!preferences.accepts(uiState.value.matrix)) return
         when (action) {
             is SettingsUpdateUiAction.SetAutoCheckUpdateEnabled -> viewModelScope.launch {
                 repository.campusServicesRepository.setAutoCheckUpdateEnabled(action.enabled)
@@ -81,6 +98,13 @@ class SettingsUpdateViewModel(
         if (epoch == transientEpoch) {
             mutableUiState.update(transform)
         }
+    }
+
+    private fun cancelReleaseChecks() {
+        checkJob?.cancel()
+        autoCheckJob?.cancel()
+        checkJob = null
+        autoCheckJob = null
     }
 
     private fun checkLatestRelease(manual: Boolean) {
@@ -104,10 +128,12 @@ class SettingsUpdateViewModel(
             )
         }
         val checkRes = releaseChecker(currentInstalledVersion, proxyConfig)
-        updateIfCurrent(epoch) { it.copy(isCheckingRelease = false) }
+        // 检查器可能在取消后仍然返回。即使切回同一线路，旧作业也不能结束新检查。
+        if (!currentCoroutineContext().isActive) return
         checkRes.onSuccess { info ->
             updateIfCurrent(epoch) {
                 it.copy(
+                    isCheckingRelease = false,
                     releaseInfo = info,
                     showReleaseNotesDialog = if (manual) true else it.showReleaseNotesDialog,
                     releaseStatusMessage = if (info.hasNewerVersion) {
@@ -124,10 +150,13 @@ class SettingsUpdateViewModel(
                 )
             }
         }.onFailure { err ->
-            if (manual) {
-                updateIfCurrent(epoch) {
-                    it.copy(releaseStatusMessage = "检查失败：" + (err.message ?: "请尝试在上方切换加速镜像或代理"))
-                }
+            updateIfCurrent(epoch) {
+                it.copy(
+                    isCheckingRelease = false,
+                    releaseStatusMessage = if (manual) {
+                        "检查失败：" + (err.message ?: "请尝试在上方切换加速镜像或代理")
+                    } else it.releaseStatusMessage
+                )
             }
         }
     }
@@ -153,7 +182,11 @@ class SettingsUpdateViewModel(
         }
         if (mutableUiState.value.isDownloadingApk) return
         val epoch = transientEpoch
+        val source = mutableUiState.value.matrix
         downloadJob = viewModelScope.launch {
+            // 已取消的调用仍可能返回结果，切档也可能早于分区卸载。
+            fun isCurrentDownload() = isActive && epoch == transientEpoch && preferences.accepts(source)
+
             val proxyConfig = mutableUiState.value.prefs.networkProxyConfig
             updateIfCurrent(epoch) {
                 it.copy(
@@ -164,6 +197,7 @@ class SettingsUpdateViewModel(
             }
             val targetInfo = mutableUiState.value.releaseInfo
                 ?: releaseChecker(currentInstalledVersion, proxyConfig).getOrNull()
+            if (!isCurrentDownload()) return@launch
             if (targetInfo == null) {
                 updateIfCurrent(epoch) {
                     it.copy(
@@ -179,18 +213,23 @@ class SettingsUpdateViewModel(
                     val progress = dl.toFloat() / total.toFloat()
                     val dlMb = String.format("%.1f", dl / (1024.0 * 1024.0))
                     val totalMb = String.format("%.1f", total / (1024.0 * 1024.0))
-                    updateIfCurrent(epoch) {
-                        it.copy(
-                            apkDownloadProgress = progress,
-                            releaseStatusMessage = "正在加速下载 " + targetInfo.tagName + "：" + (progress * 100).toInt() + "% (" + dlMb + " / " + totalMb + " MB)"
-                        )
+                    // 下载器从后台上报，回到本次下载的主线程协程再核对读取来源。
+                    launch report@{
+                        if (!isCurrentDownload() || !mutableUiState.value.isDownloadingApk) return@report
+                        mutableUiState.update {
+                            it.copy(
+                                apkDownloadProgress = progress,
+                                releaseStatusMessage = "正在加速下载 " + targetInfo.tagName + "：" + (progress * 100).toInt() + "% (" + dlMb + " / " + totalMb + " MB)"
+                            )
+                        }
                     }
                 }
             }
+            if (!isCurrentDownload()) return@launch
             updateIfCurrent(epoch) { it.copy(isDownloadingApk = false) }
             dlRes.onSuccess { apkFile ->
                 updateIfCurrent(epoch) { it.copy(downloadedApkFile = apkFile) }
-                if (epoch != transientEpoch) return@onSuccess
+                if (!isCurrentDownload()) return@onSuccess
                 apkInstaller(apkFile).onSuccess { installed ->
                     updateIfCurrent(epoch) {
                         it.copy(
@@ -218,18 +257,14 @@ class SettingsUpdateViewModel(
      */
     fun resetTransientStateOnExit() {
         transientEpoch += 1L
-        checkJob?.cancel()
-        autoCheckJob?.cancel()
+        cancelReleaseChecks()
         downloadJob?.cancel()
-        checkJob = null
-        autoCheckJob = null
         downloadJob = null
         mutableUiState.update { it.resetTransientForExit() }
     }
 
     override fun onCleared() {
-        checkJob?.cancel()
-        autoCheckJob?.cancel()
+        cancelReleaseChecks()
         downloadJob?.cancel()
         super.onCleared()
     }
@@ -252,4 +287,12 @@ class SettingsUpdateViewModel(
             }
         }
     }
+}
+
+/** 只比较版本检查正在使用的线路，忽略云端地址和未启用的代理选项。 */
+private fun NetworkProxyConfig.releaseCheckKey() = mode to when (mode) {
+    ProxyMode.PRESET_MIRROR -> presetMirrorKey
+    ProxyMode.CUSTOM_REVERSE_PROXY -> activeReverseProxyPrefix()
+    ProxyMode.HTTP_PROXY, ProxyMode.SOCKS_PROXY -> "${proxyHost.trim()}:$proxyPort"
+    ProxyMode.DIRECT -> null
 }

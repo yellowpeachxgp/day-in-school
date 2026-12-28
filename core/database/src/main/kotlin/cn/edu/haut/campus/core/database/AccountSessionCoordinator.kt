@@ -30,7 +30,11 @@ data class ActiveSession(
     val repository: CampusRepository,
     val school: SchoolProfile,
     val label: String
-)
+) {
+    // 身份只随本次绑定存在，不参与数据类等值比较。等值复制也要获得独立身份。
+    class Identity internal constructor()
+    internal val identity = Identity()
+}
 
 sealed interface AccountSessionState {
     data object Loading : AccountSessionState
@@ -127,6 +131,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 }
                 repository.initializeForSession()
                 val session = ActiveSession(profile.id, active.generation, repository, profile.school(), profile.label)
+                repository.bindActiveSession(session)
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
                 val restored = publishReady(session, hasSavedProfile)
@@ -212,6 +217,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
                     repository.campusServicesRepository.preferencesFlow.first()
                 }
                 val session = ActiveSession(profile.id, generation, repository, profile.school(), profile.label)
+                repository.bindActiveSession(session)
                 registry.withTransaction { dao.saveActive(ActiveProfileEntity(profileId = profile.id, generation = generation)) }
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
@@ -246,6 +252,10 @@ class AccountSessionCoordinator private constructor(context: Context) {
             ?: return@withLock null
         block(active)
     }
+
+    /** 打开与提交都按会话锁、擦除屏障的顺序执行。 */
+    suspend fun captureXiaxiaMixWriteToken(session: ActiveSession): XiaxiaMixWriteToken =
+        session.repository.campusServicesRepository.captureXiaxiaMixWriteToken(session, mutex, ::currentSnapshot)
 
     private fun publishReady(
         session: ActiveSession,

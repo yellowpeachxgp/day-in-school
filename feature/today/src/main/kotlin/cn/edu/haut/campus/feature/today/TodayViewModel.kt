@@ -3,10 +3,12 @@ package cn.edu.haut.campus.feature.today
 import androidx.lifecycle.ViewModel
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.today.state.withTerms
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.withHomeCardWipeState
 import cn.edu.haut.campus.core.database.ParcelSyncStatus
 import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.refreshParcels
@@ -67,8 +69,10 @@ class TodayViewModel internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshingParcels = AtomicBoolean(false)
     private val writeSequence = AtomicLong(0L)
+    private val layoutAttempt = AtomicLong(0L)
 
-    private val _uiState = MutableStateFlow(TodayUiState())
+    private val layoutSession = repository.sessionIdentity
+    private val _uiState = MutableStateFlow(TodayUiState(layoutSession = layoutSession))
     val uiState = _uiState.asStateFlow()
 
     private val _effects = MutableSharedFlow<TodayUiEffect>(extraBufferCapacity = 32)
@@ -96,7 +100,7 @@ class TodayViewModel internal constructor(
         collect(repository.timetableRepository.buildingsFlow) { value -> _uiState.update { it.copy(buildings = value) } }
         collect(repository.examRepository.examSchedulesFlow) { value -> _uiState.update { it.copy(examSchedules = value) } }
         collect(repository.timetableRepository.unscheduledCoursesFlow) { value -> _uiState.update { it.copy(unscheduledCourses = value) } }
-        collect(repository.campusServicesRepository.preferencesFlow) { value -> _uiState.update { it.copy(prefs = value) } }
+        observePreferences()
         collect(repository.campusServicesRepository.activeFocusSessionFlow) { value -> _uiState.update { it.copy(activeFocusSession = value) } }
         collect(repository.campusServicesRepository.completedFocusSessionsFlow) { value -> _uiState.update { it.copy(completedFocusSessions = value) } }
         collect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
@@ -106,6 +110,29 @@ class TodayViewModel internal constructor(
         collect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
         collect(repository.campusServicesRepository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
         collect(repository.campusServicesRepository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
+    }
+
+    private fun observePreferences() {
+        val source = repository.campusServicesRepository.preferencesFlow.withHomeCardWipeState(repository.profileDataWiper)
+        val flow = source.catch { failure ->
+            if (failure is CancellationException || failure !is Exception) throw failure
+            if (isCurrentSession()) {
+                _uiState.update {
+                    it.copy(
+                        preferencesLoaded = false,
+                        layoutWipeState = null,
+                        preferencesReadFailed = true,
+                        preferencesReadEpoch = it.preferencesReadEpoch + 1
+                    )
+                }
+            }
+        }
+        collect(flow) { frame ->
+            _uiState.update {
+                if (frame == null) it.copy(preferencesLoaded = false, layoutWipeState = null)
+                else it.copy(prefs = frame.first, preferencesLoaded = true, preferencesReadFailed = false, layoutWipeState = frame.second)
+            }
+        }
     }
 
     fun onAction(action: TodayUiAction) {
@@ -156,11 +183,44 @@ class TodayViewModel internal constructor(
             }
             is TodayUiAction.StopSeatDelegation -> stopSeatDelegation(action.plan)
             TodayUiAction.DismissSeatStopFeedback -> _uiState.update { it.copy(seatStopFeedback = null) }
-            is TodayUiAction.SaveHomeCardLayout -> launchOperation {
-                repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
+            TodayUiAction.RetryPreferences -> if (uiState.value.preferencesReadFailed) {
+                _uiState.update { it.copy(preferencesReadFailed = false) }
+                observePreferences()
             }
-            TodayUiAction.ResetHomeCardLayout -> launchOperation {
-                repository.campusServicesRepository.resetHomeCardLayout()
+            TodayUiAction.CardEditExpired -> {
+                if (!isCurrentLayoutSession()) return
+                layoutAttempt.incrementAndGet()
+                _uiState.update { it.copy(cardLayoutFeedback = "卡片布局已变化，请重新打开编辑") }
+            }
+            TodayUiAction.DismissCardLayoutFeedback -> {
+                if (isCurrentLayoutSession()) _uiState.update { it.copy(cardLayoutFeedback = null) }
+            }
+            is TodayUiAction.CommitHomeCardLayout -> {
+                // 先拒绝其他会话的编辑，不能让迟到的动作抢占新页面正在排队的提交。
+                if (action.edit.session !== layoutSession || !isCurrentLayoutSession()) return
+                val attempt = layoutAttempt.incrementAndGet()
+                val wipe = action.edit.wipe
+                // 重开后可能提交相同布局。事务放行前仍须核对点击顺序，已放行的写入继续完成。
+                fun current() = isCurrentLayoutSession() && wipe === repository.profileDataWiper.wipeState.value &&
+                    action.edit.matches(uiState.value) && attempt == layoutAttempt.get()
+                fun finish(message: String?) {
+                    _uiState.update {
+                        if (attempt == layoutAttempt.get() && isCurrentLayoutSession()) it.copy(cardLayoutFeedback = message)
+                        else it
+                    }
+                }
+                val conflict = "卡片布局未保存，原布局已失效，请重新打开编辑"
+                if (wipe == null || !current()) return finish(conflict)
+                launchOperation {
+                    val committed = try {
+                        repository.campusServicesRepository.commitHomeCardLayout(
+                            wipe, action.edit.expected, action.replacement, ::current
+                        )
+                    } catch (_: java.io.IOException) {
+                        return@launchOperation finish("卡片布局未保存，请重新打开编辑后重试")
+                    }
+                    finish(if (committed) null else conflict)
+                }
             }
             is TodayUiAction.SetMealRecommendEnabled -> launchOperation {
                 repository.campusServicesRepository.setMealRecommendEnabled(action.enabled)
@@ -725,6 +785,9 @@ class TodayViewModel internal constructor(
             ensureSessionCurrent()
         }
     }
+
+    private fun isCurrentLayoutSession(): Boolean =
+        layoutSession != null && isCurrentSession() && repository.sessionIdentity === layoutSession
 
     private fun isCurrentSession(): Boolean =
         expectedSessionGeneration != null &&

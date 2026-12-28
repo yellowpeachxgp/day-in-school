@@ -6,12 +6,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,7 +25,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -34,6 +40,11 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import cn.edu.haut.campus.core.model.HomeCardModule
+import cn.edu.haut.campus.core.database.HomeCardLayout
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
+import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
 import cn.edu.haut.campus.feature.today.preview.TodayStageNPreviewHarness
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
@@ -47,6 +58,7 @@ import cn.edu.haut.campus.feature.today.ui.computeWeekStripStartIndex
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,6 +82,142 @@ class TodayAccessibilitySemanticsTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun cardLayoutBlocksBothEntrancesUntilPreferencesArrive() {
+        val initial = TodayUiState(status = TodayScreenStatus.CONTENT)
+        var state by mutableStateOf(initial)
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        composeRule.onNodeWithText("常用功能").assertExists()
+        composeRule.onNodeWithText("编辑").assertDoesNotExist()
+        val hidden = HomeCardModule.defaultOrderIds.toSet()
+        composeRule.runOnIdle { state = initial.copy(prefs = initial.prefs.copy(hiddenHomeCards = hidden)) }
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").assertDoesNotExist()
+        composeRule.runOnIdle { state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT).copy(prefs = state.prefs) }
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").performScrollTo().performClick()
+        composeRule.onNodeWithText("卡片管理").assertExists()
+        composeRule.runOnIdle { state = state.copy(preferencesLoaded = false, preferencesReadFailed = true) }
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        composeRule.onNodeWithText("卡片已全部隐藏，点击恢复").assertDoesNotExist()
+        composeRule.onNodeWithText("重试读取卡片布局").performScrollTo().performClick()
+        assertEquals(listOf(TodayUiAction.RetryPreferences), actions)
+        composeRule.runOnIdle { state = initial }
+        composeRule.onNodeWithText("编辑").assertDoesNotExist()
+        composeRule.runOnIdle { state = initial.copy(preferencesLoaded = true) }
+        composeRule.onNodeWithText("编辑").performScrollTo().performClick()
+        composeRule.onNodeWithText("卡片管理").assertExists()
+    }
+
+    @Test
+    fun layoutMoveButtonsOnlyCommitTheSavedDraft() {
+        val state = TodayUiState(status = TodayScreenStatus.CONTENT, preferencesLoaded = true)
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        fun open() = composeRule.onNodeWithText("编辑").performScrollTo().performClick()
+        val original = HomeCardLayout(state.prefs)
+        val last = original.order.lastIndex
+        val tail = requireNotNull(HomeCardModule.fromId(original.order.last())).title
+        val penultimate = requireNotNull(HomeCardModule.fromId(original.order[last - 1])).title
+        // 先采集各位置的语义，再统一断言，保证首尾误触、取消和保存都实际执行。
+        val issues = mutableListOf<String>()
+        fun arrow(name: String, enabled: Boolean) = composeRule.onNodeWithContentDescription(name).apply {
+            performScrollTo().assertIsDisplayed()
+                .assertWidthIsAtLeast(TouchTargetTokens.MinTouchTarget)
+                .assertHeightIsAtLeast(TouchTargetTokens.MinTouchTarget)
+            val config = fetchSemanticsNode().config
+            assertEquals(listOf(name), config[SemanticsProperties.ContentDescription])
+            assertNull("按钮不应再朗读箭头字符", config.getOrNull(SemanticsProperties.Text))
+            val role = config.getOrNull(SemanticsProperties.Role)
+            if (role != Role.Button) issues += "$name 角色为 $role"
+            if (config.getOrNull(SemanticsProperties.Selected) != null ||
+                config.getOrNull(SemanticsProperties.StateDescription) != null
+            ) issues += "$name 带选择态"
+            if ((config.getOrNull(SemanticsProperties.Disabled) == null) != enabled) issues += "$name 可用性不符"
+            if (enabled) assertHasClickAction()
+            else {
+                performTouchInput { click() }
+                performSemanticsAction(SemanticsActions.OnClick)
+            }
+        }
+
+        open()
+        arrow("上移 近期考试", false)
+        arrow("下移 $tail", false)
+        arrow("下移 自习专注", true)
+        arrow("上移 自习专注", true).performClick()
+        composeRule.onNodeWithText("1. 自习专注").assertExists()
+        arrow("上移 自习专注", false)
+        arrow("上移 近期考试", true)
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        assertTrue(actions.isEmpty())
+
+        open()
+        composeRule.onNodeWithText("1. 近期考试").assertExists()
+        arrow("下移 $penultimate", true).performClick()
+        composeRule.onNodeWithText("${last + 1}. $penultimate").assertExists()
+        arrow("下移 $penultimate", false)
+        arrow("下移 $tail", true)
+        assertTrue(actions.isEmpty())
+        composeRule.onNodeWithText("保存").performClick()
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        val commit = actions.single() as TodayUiAction.CommitHomeCardLayout
+        assertTrue(commit.edit.matches(state))
+        val saved = original.order.toMutableList().apply { add(last - 1, removeAt(last)) }
+        assertEquals(original.copy(order = saved), commit.replacement)
+        assertTrue(issues.joinToString(), issues.isEmpty())
+    }
+
+    @Test
+    fun cardEditorCannotSurviveConflatedSameValueRetry() = checkConflatedEdit(wipe = false)
+
+    @Test
+    fun layoutWipeClosesEditorEvenIfBothFramesShowDefaultLayout() = checkConflatedEdit(wipe = true)
+
+    private fun checkConflatedEdit(wipe: Boolean) {
+        val before = ProfileDataWipeState(1L, ProfileDataWipePhase.SUCCEEDED)
+        var state by mutableStateOf(
+            TodayUiState(status = TodayScreenStatus.CONTENT, preferencesLoaded = true, layoutWipeState = before)
+        )
+        val actions = mutableListOf<TodayUiAction>()
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        fun open() = composeRule.onNodeWithText("编辑").performScrollTo().performClick()
+        open()
+        val oldSave = composeRule.onNodeWithText("保存").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        // 同值重读或完整擦除发生在两帧之间，界面只见到新的代次。
+        composeRule.runOnIdle {
+            state = if (wipe) state.copy(layoutWipeState = before.copy(generation = 2L))
+            else state.copy(preferencesReadEpoch = 1)
+        }
+        composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(TodayUiAction.CardEditExpired, actions.single())
+            actions.clear()
+        }
+        open()
+        composeRule.runOnIdle { oldSave() }
+        composeRule.onNodeWithText("卡片管理").assertExists()
+        composeRule.onNodeWithText("恢复默认").performScrollTo().performClick()
+        val commit = actions.single() as TodayUiAction.CommitHomeCardLayout
+        assertTrue(commit.edit.matches(state))
+        assertEquals(null, commit.replacement)
+    }
+
+    @Test
+    fun layoutFeedbackCanBeDismissedSeparatelyFromSync() {
+        val actions = mutableListOf<TodayUiAction>()
+        val state = TodayUiState(
+            status = TodayScreenStatus.CONTENT,
+            cardLayoutFeedback = "卡片布局未保存",
+            dynamicSyncBanner = "正在同步快递…"
+        )
+        composeRule.setContent { TodayStageNPreviewHarness(state = state, reduceMotion = true) { actions += it } }
+        composeRule.onNodeWithText("正在同步快递…").assertExists()
+        composeRule.onNodeWithText("卡片布局未保存").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("收起布局提示").performScrollTo().performClick()
+        assertEquals(listOf(TodayUiAction.DismissCardLayoutFeedback), actions)
+    }
 
     @Test
     fun weekSelectorArrowsExposeContentDescriptionAnd48dpTouchTargets() {

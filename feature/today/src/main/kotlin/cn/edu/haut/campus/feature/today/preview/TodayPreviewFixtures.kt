@@ -126,6 +126,7 @@ object TodayPreviewFixtures {
     }
 
     private val contentState = TodayUiState(
+        preferencesLoaded = true,
         status = TodayScreenStatus.CONTENT,
         terms = listOf(previewTerm),
         currentTerm = previewTerm,
@@ -135,6 +136,7 @@ object TodayPreviewFixtures {
     ).withPreviewTimelineEvents()
 
     private val emptyState = TodayUiState(
+        preferencesLoaded = true,
         status = TodayScreenStatus.EMPTY,
         terms = listOf(previewTerm),
         currentTerm = previewTerm
