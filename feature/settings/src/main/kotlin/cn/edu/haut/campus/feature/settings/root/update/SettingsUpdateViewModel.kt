@@ -11,6 +11,8 @@ import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.feature.settings.root.update.state.SettingsUpdateUiAction
 import cn.edu.haut.campus.feature.settings.root.update.state.SettingsUpdateUiState
+import cn.edu.haut.campus.feature.settings.state.SettingsPreferencesReader
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import cn.edu.haut.campus.feature.settings.state.resetTransientForExit
 import java.io.File
 import kotlinx.coroutines.Job
@@ -34,7 +36,7 @@ class SettingsUpdateViewModel(
     }
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
-        SettingsUpdateUiState(currentInstalledVersion = currentInstalledVersion)
+        SettingsUpdateUiState(matrix = SettingsUiMatrix.Loading, currentInstalledVersion = currentInstalledVersion)
     )
     val uiState: StateFlow<SettingsUpdateUiState> = mutableUiState.asStateFlow()
     private var checkJob: Job? = null
@@ -43,26 +45,27 @@ class SettingsUpdateViewModel(
     private var transientEpoch: Long = 0L
     private var lastAutoCheckKey: String? = null
 
-    init {
-        viewModelScope.launch {
-            repository.campusServicesRepository.preferencesFlow.collect { prefs ->
-                val key = prefs.networkProxyConfig.mode.key + ":" + prefs.networkProxyConfig.presetMirrorKey
-                val shouldRestartAutoCheck = key != lastAutoCheckKey
+    internal val preferences = SettingsPreferencesReader(repository, viewModelScope) { matrix, prefs ->
+        if (prefs == null) {
+            lastAutoCheckKey = null
+            resetTransientStateOnExit()
+            mutableUiState.value = SettingsUpdateUiState(matrix = matrix, currentInstalledVersion = currentInstalledVersion)
+        } else {
+            mutableUiState.update { it.copy(matrix = matrix, prefs = prefs) }
+            val key = prefs.networkProxyConfig.mode.key + ":" + prefs.networkProxyConfig.presetMirrorKey
+            if (key != lastAutoCheckKey) {
                 lastAutoCheckKey = key
-                mutableUiState.update { it.copy(prefs = prefs) }
-                if (shouldRestartAutoCheck) {
-                    // 与拆分前 LaunchedEffect(mode, presetMirrorKey) 对齐：线路 key 变化时
-                    // 立即取消仍在等待的旧线路检查，并用新线路重新检查；其它偏好变化不影响在途检查。
-                    autoCheckJob?.cancel()
-                    autoCheckJob = viewModelScope.launch {
-                        runReleaseCheck(manual = false, proxyConfig = prefs.networkProxyConfig)
-                    }
+                // 只在线路变化或重新获得有效快照时重启检查。
+                autoCheckJob?.cancel()
+                autoCheckJob = viewModelScope.launch {
+                    runReleaseCheck(manual = false, proxyConfig = prefs.networkProxyConfig)
                 }
             }
         }
     }
 
     fun onAction(action: SettingsUpdateUiAction) {
+        if (!preferences.accepts(uiState.value.matrix)) return
         when (action) {
             is SettingsUpdateUiAction.SetAutoCheckUpdateEnabled -> viewModelScope.launch {
                 repository.campusServicesRepository.setAutoCheckUpdateEnabled(action.enabled)

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.model.CalendarOverride
 import cn.edu.haut.campus.core.model.PeriodTime
@@ -13,6 +14,8 @@ import cn.edu.haut.campus.core.reminder.ReconcileReport
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.feature.settings.root.academic.state.SettingsAcademicUiAction
 import cn.edu.haut.campus.feature.settings.root.academic.state.SettingsAcademicUiState
+import cn.edu.haut.campus.feature.settings.state.SettingsPreferencesReader
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +29,12 @@ class SettingsAcademicViewModel(
     private val repository: CampusRepository,
     private val reminderCoordinator: ReminderCoordinator
 ) : ViewModel(), SettingsAcademicUiAction {
-    private val mutableUiState = MutableStateFlow(SettingsAcademicUiState())
+    private val mutableUiState = MutableStateFlow(SettingsAcademicUiState(matrix = SettingsUiMatrix.Loading))
     val uiState: StateFlow<SettingsAcademicUiState> = mutableUiState.asStateFlow()
+
+    internal val preferences = SettingsPreferencesReader(repository, viewModelScope) { matrix, prefs ->
+        mutableUiState.update { it.copy(matrix = matrix, prefs = prefs ?: AppPreferencesState()) }
+    }
 
     init {
         viewModelScope.launch { repository.termRepository.termsFlow.collectLatest { v -> mutableUiState.update { it.copy(terms = v) } } }
@@ -40,7 +47,6 @@ class SettingsAcademicViewModel(
             }
         }
         viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { v -> mutableUiState.update { it.copy(calendarOverrides = v) } } }
-        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { v -> mutableUiState.update { it.copy(prefs = v) } } }
         viewModelScope.launch { repository.campusServicesRepository.activeReminderTasksFlow.collectLatest { v -> mutableUiState.update { it.copy(activeReminderTasks = v) } } }
     }
 

@@ -3,7 +3,6 @@ package cn.edu.haut.campus.feature.settings.root.data
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,9 +15,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import cn.edu.haut.campus.feature.settings.contentpack.SettingsContentPackDestination
 import cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRouteSection
 import cn.edu.haut.campus.feature.settings.root.data.ui.SettingsDataSectionContent
+import cn.edu.haut.campus.feature.settings.state.showStatus
 
 /** 设置「外观、隐私与数据」分区 Route。 */
 @Composable
@@ -36,6 +37,7 @@ fun SettingsDataRouteSection(
         factory = SettingsDataViewModel.factory(repository)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    if (viewModel.preferences.showStatus(state.matrix, "数据")) return
     var showContentPacks by remember(repository, repository.sessionGeneration) { mutableStateOf(false) }
     if (showContentPacks) SettingsContentPackDestination(repository) { showContentPacks = false }
     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.CardInnerHorizontal)) {
