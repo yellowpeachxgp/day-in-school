@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 版本更新分区状态 holder；只属于设置根页的更新卡片，不承担整页聚合。 */
@@ -156,7 +157,11 @@ class SettingsUpdateViewModel(
         }
         if (mutableUiState.value.isDownloadingApk) return
         val epoch = transientEpoch
+        val source = mutableUiState.value.matrix
         downloadJob = viewModelScope.launch {
+            // 已取消的调用仍可能返回结果，切档也可能早于分区卸载。
+            fun isCurrentDownload() = isActive && epoch == transientEpoch && preferences.accepts(source)
+
             val proxyConfig = mutableUiState.value.prefs.networkProxyConfig
             updateIfCurrent(epoch) {
                 it.copy(
@@ -167,6 +172,7 @@ class SettingsUpdateViewModel(
             }
             val targetInfo = mutableUiState.value.releaseInfo
                 ?: releaseChecker(currentInstalledVersion, proxyConfig).getOrNull()
+            if (!isCurrentDownload()) return@launch
             if (targetInfo == null) {
                 updateIfCurrent(epoch) {
                     it.copy(
@@ -182,18 +188,23 @@ class SettingsUpdateViewModel(
                     val progress = dl.toFloat() / total.toFloat()
                     val dlMb = String.format("%.1f", dl / (1024.0 * 1024.0))
                     val totalMb = String.format("%.1f", total / (1024.0 * 1024.0))
-                    updateIfCurrent(epoch) {
-                        it.copy(
-                            apkDownloadProgress = progress,
-                            releaseStatusMessage = "正在加速下载 " + targetInfo.tagName + "：" + (progress * 100).toInt() + "% (" + dlMb + " / " + totalMb + " MB)"
-                        )
+                    // 下载器从后台上报，回到本次下载的主线程协程再核对读取来源。
+                    launch report@{
+                        if (!isCurrentDownload() || !mutableUiState.value.isDownloadingApk) return@report
+                        mutableUiState.update {
+                            it.copy(
+                                apkDownloadProgress = progress,
+                                releaseStatusMessage = "正在加速下载 " + targetInfo.tagName + "：" + (progress * 100).toInt() + "% (" + dlMb + " / " + totalMb + " MB)"
+                            )
+                        }
                     }
                 }
             }
+            if (!isCurrentDownload()) return@launch
             updateIfCurrent(epoch) { it.copy(isDownloadingApk = false) }
             dlRes.onSuccess { apkFile ->
                 updateIfCurrent(epoch) { it.copy(downloadedApkFile = apkFile) }
-                if (epoch != transientEpoch) return@onSuccess
+                if (!isCurrentDownload()) return@onSuccess
                 apkInstaller(apkFile).onSuccess { installed ->
                     updateIfCurrent(epoch) {
                         it.copy(
