@@ -325,8 +325,11 @@ class SettingsLayoutFeedbackTest {
         val issues = mutableListOf<String>()
         fun arrow(name: String, enabled: Boolean) = compose.onNodeWithContentDescription(name).apply {
             performScrollTo().assertIsDisplayed()
+                .assertWidthIsAtLeast(TouchTargetTokens.MinTouchTarget)
+                .assertHeightIsAtLeast(TouchTargetTokens.MinTouchTarget)
             val config = fetchSemanticsNode().config
             assertEquals(listOf(name), config[SemanticsProperties.ContentDescription])
+            assertNull("按钮不应再朗读箭头字符", config.getOrNull(SemanticsProperties.Text))
             val role = config.getOrNull(SemanticsProperties.Role)
             if (role != Role.Button) issues += "$name 角色为 $role"
             if (config.getOrNull(SemanticsProperties.Selected) != null ||

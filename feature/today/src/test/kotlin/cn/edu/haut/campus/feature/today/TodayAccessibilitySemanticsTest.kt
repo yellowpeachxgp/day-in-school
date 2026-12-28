@@ -41,8 +41,8 @@ import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.HomeCardModule
-import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.HomeCardLayout
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
@@ -58,6 +58,7 @@ import cn.edu.haut.campus.feature.today.ui.computeWeekStripStartIndex
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -122,8 +123,11 @@ class TodayAccessibilitySemanticsTest {
         val issues = mutableListOf<String>()
         fun arrow(name: String, enabled: Boolean) = composeRule.onNodeWithContentDescription(name).apply {
             performScrollTo().assertIsDisplayed()
+                .assertWidthIsAtLeast(TouchTargetTokens.MinTouchTarget)
+                .assertHeightIsAtLeast(TouchTargetTokens.MinTouchTarget)
             val config = fetchSemanticsNode().config
             assertEquals(listOf(name), config[SemanticsProperties.ContentDescription])
+            assertNull("按钮不应再朗读箭头字符", config.getOrNull(SemanticsProperties.Text))
             val role = config.getOrNull(SemanticsProperties.Role)
             if (role != Role.Button) issues += "$name 角色为 $role"
             if (config.getOrNull(SemanticsProperties.Selected) != null ||
@@ -160,7 +164,8 @@ class TodayAccessibilitySemanticsTest {
         composeRule.onNodeWithText("卡片管理").assertDoesNotExist()
         val commit = actions.single() as TodayUiAction.CommitHomeCardLayout
         assertTrue(commit.edit.matches(state))
-        assertEquals(original.copy(order = original.order.toMutableList().apply { add(last - 1, removeAt(last)) }), commit.replacement)
+        val saved = original.order.toMutableList().apply { add(last - 1, removeAt(last)) }
+        assertEquals(original.copy(order = saved), commit.replacement)
         assertTrue(issues.joinToString(), issues.isEmpty())
     }
 
