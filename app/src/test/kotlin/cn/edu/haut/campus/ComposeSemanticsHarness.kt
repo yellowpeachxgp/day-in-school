@@ -2,6 +2,8 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
@@ -26,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +50,18 @@ class ComposeSemanticsHarnessActivity : ComponentActivity()
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ComposeSemanticsHarness private constructor(
     private val scenario: ActivityScenario<out ComponentActivity>,
+    private val host: ComponentActivity,
     private val rootForTest: RootForTest
 ) : Closeable {
 
-    private fun composeRoots(): List<RootForTest> = (listOf(rootForTest) +
-        WindowInspector.getGlobalWindowViews().mapNotNull(::findViewRootForTest)).distinct()
+    private fun composeRoots(): List<RootForTest> {
+        if (host.lifecycle.currentState == Lifecycle.State.DESTROYED) return emptyList()
+        // 弹窗有独立的装饰视图。按其 Compose 视图的上下文找宿主，不能按全局窗口顺序猜测。
+        val children = WindowInspector.getGlobalWindowViews()
+            .filterNot { it === host.window.decorView }
+            .mapNotNull { findViewRootForTest(it, host) }
+        return (listOf(rootForTest) + children).distinct()
+    }
 
     fun pump() {
         Robolectric.flushForegroundThreadScheduler()
@@ -293,17 +303,29 @@ class ComposeSemanticsHarness private constructor(
         }
 
         internal fun attach(scenario: ActivityScenario<out ComponentActivity>): ComposeSemanticsHarness {
+            lateinit var host: ComponentActivity
             var root: RootForTest? = null
-            scenario.onActivity { activity -> root = findViewRootForTest(activity.window.decorView) }
+            scenario.onActivity { activity ->
+                host = activity
+                root = findViewRootForTest(activity.window.decorView)
+            }
             val resolved = root ?: throw AssertionError("Compose ViewRootForTest 未创建")
-            return ComposeSemanticsHarness(scenario, resolved).also { it.pump() }
+            return ComposeSemanticsHarness(scenario, host, resolved).also { it.pump() }
         }
 
-        private fun findViewRootForTest(view: View): ViewRootForTest? {
-            if (view is ViewRootForTest) return view
+        private tailrec fun Context.hostActivity(): ComponentActivity? = when (this) {
+            is ComponentActivity -> this
+            is ContextWrapper -> baseContext.hostActivity()
+            else -> null
+        }
+
+        private fun findViewRootForTest(view: View, owner: ComponentActivity? = null): ViewRootForTest? {
+            if (view is ViewRootForTest) {
+                return view.takeIf { owner == null || view.context.hostActivity() === owner }
+            }
             if (view is ViewGroup) {
                 for (index in 0 until view.childCount) {
-                    findViewRootForTest(view.getChildAt(index))?.let { return it }
+                    findViewRootForTest(view.getChildAt(index), owner)?.let { return it }
                 }
             }
             return null
