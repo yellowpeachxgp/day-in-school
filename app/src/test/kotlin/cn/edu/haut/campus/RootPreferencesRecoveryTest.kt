@@ -356,8 +356,9 @@ class RootPreferencesRecoveryTest {
 
     private fun endDataRead(cancel: Boolean = false) {
         val index = Section.DATA.index
+        // 主线程关闭通道会同步唤醒分区读取。这里不能排空消息，否则窗口可能先卸载开关。
+        assertEquals(Looper.getMainLooper(), Looper.myLooper())
         assertTrue(reads[index].close(if (cancel) CancellationException() else IOException("合成分区异常")))
-        shadowOf(Looper.getMainLooper()).idle()
         assertTrue("分区已处理终止事件", readJobs[index].isCompleted)
         assertEquals(cancel, readJobs[index].isCancelled)
         assertEquals(6, collecting)
