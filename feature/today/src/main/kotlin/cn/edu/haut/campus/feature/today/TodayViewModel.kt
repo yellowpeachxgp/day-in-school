@@ -194,8 +194,9 @@ class TodayViewModel internal constructor(
             is TodayUiAction.CommitHomeCardLayout -> {
                 val attempt = layoutAttempt.incrementAndGet()
                 val wipe = action.edit.wipe
+                // 重开后可能提交相同布局。事务放行前仍须核对点击顺序，已放行的写入继续完成。
                 fun current() = isCurrentSession() && wipe === repository.profileDataWiper.wipeState.value &&
-                    action.edit.matches(uiState.value)
+                    action.edit.matches(uiState.value) && attempt == layoutAttempt.get()
                 fun finish(message: String?) {
                     _uiState.update {
                         if (attempt == layoutAttempt.get() && isCurrentSession()) it.copy(cardLayoutFeedback = message)
