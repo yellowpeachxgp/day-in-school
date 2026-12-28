@@ -156,17 +156,23 @@ class SettingsLayoutFeedbackTest {
         val screen = compose.onNodeWithTag("settings_root_container").getUnclippedBoundsInRoot()
         val card = compose.onNodeWithTag("settings_root_feedback_card").getUnclippedBoundsInRoot()
         assertTrue(card.top >= screen.top && card.bottom <= screen.bottom)
-        for ((index, node) in listOf(body, ack).withIndex()) {
+        val label = compose.onNodeWithText("知道了", useUnmergedTree = true).assertIsDisplayed()
+        for ((index, node) in listOf(body, label).withIndex()) {
             val rect = node.getUnclippedBoundsInRoot()
             assertTrue(rect.top >= card.top && rect.bottom <= card.bottom && rect.left >= card.left && rect.right <= card.right)
+            val visible = node.fetchSemanticsNode().boundsInRoot
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             with(layouts.single()) {
-                val right = (0 until lineCount).maxOf { getLineRight(it) }
+                // 语义排版的段落可能宽于按内容测量的节点，居中行的右端还包含行首空白。
+                // 对照实际可见区域检查各行字宽、行底、省略和末字符，允许取整差一像素。
+                val width = (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) }
                 val bottom = getLineBottom(lineCount - 1)
-                val geometry = "排版 $index ${size.width} ${size.height} $lineCount $right $bottom " +
-                    "${getLineEnd(lineCount - 1)} ${layoutInput.text.length}"
-                assertFalse(geometry, hasVisualOverflow)
+                val geometry = "排版 $index ${size.width} ${size.height} $lineCount $width $bottom " +
+                    "${visible.width} ${visible.height}"
+                assertTrue(geometry, width <= visible.width + 1 && bottom <= visible.height + 1)
+                assertFalse(geometry, didOverflowHeight || (0 until lineCount).any { isLineEllipsized(it) })
+                assertEquals(geometry, layoutInput.text.length, getLineEnd(lineCount - 1))
             }
         }
         val writes = jobs.size
