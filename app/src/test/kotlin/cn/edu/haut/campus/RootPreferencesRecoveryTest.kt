@@ -15,14 +15,17 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
 import cn.edu.haut.campus.core.model.XiaxiaMix
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -45,6 +48,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 
 /** 启动真实宿主，仅对合成离线档案的前台偏好收集控制发射时序。 */
@@ -53,13 +58,14 @@ import org.robolectric.util.ReflectionHelpers
 @Config(
     sdk = [36], qualifiers = "w411dp-h1000dp-xhdpi",
     application = DegreeNavigationTestApplication::class,
-    shadows = [OfflineSandboxStartupContent::class]
+    shadows = [OfflineSandboxStartupContent::class, OfflineSettingsReleaseCheck::class]
 )
 class RootPreferencesRecoveryTest {
     private lateinit var sessions: AccountSessionCoordinator
     private lateinit var active: ActiveSession
     private val reads = mutableListOf<Channel<AppPreferencesState>>()
     private var collecting = 0
+    private var bypassOtherReads = false
     private val welcome = "onboarding_step_progress"
     private val failure = "无法读取当前档案的偏好设置"
     private val first = AppPreferencesState(
@@ -78,7 +84,7 @@ class RootPreferencesRecoveryTest {
             val services = session.repository.campusServicesRepository
             val original = services.preferencesFlow
             val controlled = flow {
-                if (Looper.myLooper() != Looper.getMainLooper()) {
+                if (Looper.myLooper() != Looper.getMainLooper() || bypassOtherReads) {
                     emitAll(original)
                     return@flow
                 }
@@ -228,6 +234,163 @@ class RootPreferencesRecoveryTest {
         assertFalse(hasTestTag(welcome))
     }
 
+    // 先让今日页正常读取，只在“我的”和系统设置实际挂载时接管新增的前台订阅。
+    private val mounted = second.copy(hasCompletedOnboarding = true, autoSyncEnabled = false)
+    private val settings = "settings_root_settings_button"
+    private val sectionFailure = "偏好读取失败"
+    private val profile = PrimaryBottomTab.PROFILE.dockTestTag
+
+    private fun ComposeSemanticsHarness.openSettings(homeOnly: Boolean = false) {
+        bypassOtherReads = true
+        deliver(mounted)
+        requireTestTag(profile)
+        bypassOtherReads = false
+        clickTestTag(profile)
+        requireTestTag(settings)
+        assertEquals("根、更新、首页", 3, reads.size)
+        if (!homeOnly) {
+            clickTestTag(settings)
+            requireTestTag("settings_root_back_button")
+            assertEquals("另有教务、数据、网络和主题", 7, reads.size)
+        }
+    }
+
+    private enum class Section(val index: Int) { UPDATE(1), HOME(2), ACADEMIC(3), DATA(4), NETWORK(5) }
+
+    private fun ComposeSemanticsHarness.contentVisible(section: Section) = when (section) {
+        Section.UPDATE -> hasText("启动时自动检查更新")
+        Section.HOME -> hasTestTag("settings_home_account_banner")
+        Section.ACADEMIC -> hasTestTag("settings_academic_ready_body")
+        Section.DATA -> hasText("清除个人数据")
+        Section.NETWORK -> hasText("直连模式")
+    }
+
+    private fun checkSection(section: Section, initial: Boolean) = host {
+        val services = active.repository.campusServicesRepository
+        val proxy = mounted.networkProxyConfig.copy(autoFallbackMirror = false)
+        local { services.updateNetworkProxyConfig(proxy) }
+        openSettings(homeOnly = section == Section.HOME)
+        val target = reads[section.index]
+        val size = reads.size
+        reads.drop(1).filterNot { initial && it === target }.forEach {
+            assertTrue(it.trySend(mounted.copy(networkProxyConfig = proxy)).isSuccess)
+        }
+        pump()
+        val stale = if (!initial && section == Section.NETWORK) captureClick("直连模式") else null
+        if (!initial) assertTrue("异常前分区应已可用", contentVisible(section))
+        assertTrue(target.close(IOException("合成分区异常")))
+        pump()
+        stale?.invoke()
+        pump()
+        assertEquals(proxy, local { services.getNetworkProxyConfigSnapshot() })
+        assertTrue("根保持可用", hasTestTag(profile))
+        assertFalse(hasText("合成分区异常"))
+        assertFalse("失效分区仍可编辑", contentVisible(section))
+        assertTrue("没有分区重试入口", hasText(sectionFailure))
+        assertEquals(size, reads.size)
+        assertEquals(size - 1, collecting)
+        val retry = captureClick("重试")
+        retry()
+        retry()
+        pump()
+        assertEquals(size + 1, reads.size)
+        assertFalse(contentVisible(section))
+        assertFalse(hasText(sectionFailure))
+        reads.last().close(IOException())
+        pump()
+        retry()
+        pump()
+        assertEquals("旧重试不能影响新失败", size + 1, reads.size)
+        clickExact("重试")
+        assertEquals(size + 2, reads.size)
+        deliver(mounted.copy(networkProxyConfig = proxy))
+        assertTrue("重试收到相同值后应恢复", contentVisible(section))
+        assertEquals(size, collecting)
+        stale?.invoke()
+        pump()
+        assertEquals("重读后也不能执行旧点击", proxy, local { services.getNetworkProxyConfigSnapshot() })
+    }
+
+    @Test fun settingsUpdateFirstRead() = checkSection(Section.UPDATE, true)
+    @Test fun settingsUpdateLaterRead() = checkSection(Section.UPDATE, false)
+    @Test fun settingsHomeFirstRead() = checkSection(Section.HOME, true)
+    @Test fun settingsHomeLaterRead() = checkSection(Section.HOME, false)
+    @Test fun settingsAcademicFirstRead() = checkSection(Section.ACADEMIC, true)
+    @Test fun settingsAcademicLaterRead() = checkSection(Section.ACADEMIC, false)
+    @Test fun settingsDataFirstRead() = checkSection(Section.DATA, true)
+    @Test fun settingsDataLaterRead() = checkSection(Section.DATA, false)
+    @Test fun settingsNetworkFirstRead() = checkSection(Section.NETWORK, true)
+    @Test fun settingsNetworkLaterRead() = checkSection(Section.NETWORK, false)
+
+    @Test
+    fun settingsPendingReadsDoNotExposeDefaultActions() = host {
+        openSettings(homeOnly = true)
+        assertFalse(contentVisible(Section.HOME))
+        clickTestTag(settings)
+        requireTestTag("settings_root_back_button")
+        for (section in Section.entries) assertFalse(section.name, contentVisible(section))
+    }
+
+    private fun checkCommonFailure(initial: Boolean) = host {
+        openSettings()
+        if (!initial) {
+            reads.drop(1).forEach { assertTrue(it.trySend(mounted).isSuccess) }
+            requireTestTag("xiaxia_open")
+        }
+        // 根首读失败时子树不会挂载。这里同时中断根更新与分区首读或分区更新。
+        reads.toList().asReversed().forEach { assertTrue(it.close(IOException())) }
+        requireFailure()
+        assertFalse(hasTestTag("settings_root_container"))
+        assertFalse(hasText(sectionFailure))
+        clickExact("重试")
+        requireLoading()
+        assertEquals(8, reads.size)
+        bypassOtherReads = true
+        deliver(mounted)
+        requireTestTag(profile)
+    }
+
+    @Test fun settingsCommonFailureWhileStarting() = checkCommonFailure(true)
+    @Test fun settingsCommonFailureAfterMount() = checkCommonFailure(false)
+
+    @Test
+    fun settingsSwitchInvalidatesAllSectionsAndRetry() = host {
+        openSettings()
+        val old = reads.toList()
+        old[Section.UPDATE.index].close(IOException())
+        pump()
+        val retry = captureClick("重试")
+        local { sessions.switchProfile(sessions.createOfflineProfile(active.school, "偏好乙").id) }
+        requireLoading()
+        retry()
+        pump()
+        assertEquals(8, reads.size)
+        assertEquals(1, collecting)
+        old.forEach { assertFalse(it.trySend(mounted).isSuccess) }
+        openNewProfile()
+    }
+
+    private fun ComposeSemanticsHarness.openNewProfile() {
+        bypassOtherReads = true
+        deliver(mounted)
+        requireTestTag(profile)
+        clickTestTag(profile)
+        requireText("偏好乙")
+        assertFalse(hasText(sectionFailure))
+    }
+
+    @Test
+    fun settingsCancellationNeverOffersRetry() = host {
+        openSettings()
+        reads.drop(1).forEach { it.close(CancellationException()) }
+        pump()
+        assertEquals(1, collecting)
+        assertEquals(7, reads.size)
+        assertFalse(hasText(sectionFailure))
+        assertFalse(hasText(failure))
+        assertTrue(hasTestTag(profile))
+    }
+
     // 只驱动宿主读取的屏障状态，不执行实际清除。
     private fun wipeState(): MutableStateFlow<ProfileDataWipeState> =
         ReflectionHelpers.getField(active.repository.profileDataWiper, "mutableWipeState")
@@ -303,4 +466,17 @@ class RootPreferencesRecoveryTest {
         }
         return worker.get(100, TimeUnit.MILLISECONDS)
     }
+}
+
+/** 设置页自带线路检测，宿主测试不访问外网。 */
+@Implements(GitHubReleaseUpdater::class)
+class OfflineSettingsReleaseCheck {
+    @Implementation
+    @Suppress("UNUSED_PARAMETER")
+    fun openProxiedConnection(
+        targetUrl: String,
+        proxyConfig: NetworkProxyConfig,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): HttpURLConnection = throw IOException("合成离线线路")
 }
