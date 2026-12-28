@@ -18,6 +18,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaOutlinedButton as OutlinedButton
 import cn.edu.haut.campus.feature.settings.contentpack.SettingsContentPackDestination
 import cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRouteSection
+import cn.edu.haut.campus.feature.settings.root.data.state.SettingsDataUiAction
 import cn.edu.haut.campus.feature.settings.root.data.ui.SettingsDataSectionContent
 import cn.edu.haut.campus.feature.settings.state.showStatus
 
@@ -37,7 +38,16 @@ fun SettingsDataRouteSection(
         factory = SettingsDataViewModel.factory(repository)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    if (viewModel.preferences.showStatus(state.matrix, "数据")) return
+    val source = state.matrix
+    if (viewModel.preferences.showStatus(source, "数据")) return
+    // 偏好读取可能先于下一帧失效。写入时核对显示开关的那次读取，不能改用重试后的来源。
+    val actions = remember(viewModel, source) {
+        object : SettingsDataUiAction by viewModel {
+            override suspend fun setGpaPrivacyShield(enabled: Boolean) {
+                if (viewModel.preferences.accepts(source)) viewModel.setGpaPrivacyShield(enabled)
+            }
+        }
+    }
     var showContentPacks by remember(repository, repository.sessionGeneration) { mutableStateOf(false) }
     if (showContentPacks) SettingsContentPackDestination(repository) { showContentPacks = false }
     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.CardInnerHorizontal)) {
@@ -48,7 +58,7 @@ fun SettingsDataRouteSection(
         )
         SettingsDataSectionContent(
             state = state,
-            actions = viewModel,
+            actions = actions,
             onBack = onBack,
             isHautCampus = isHautCampus,
             onFeedback = onFeedback,
