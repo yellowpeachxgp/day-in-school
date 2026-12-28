@@ -1,3 +1,5 @@
+@file:Suppress("UNUSED_PARAMETER")
+
 package cn.edu.haut.campus
 
 import android.content.Context
@@ -8,6 +10,7 @@ import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusServicesRepository
 import cn.edu.haut.campus.core.database.CommunityCacheWipeRegistration
+import cn.edu.haut.campus.core.database.GradesRepository
 import cn.edu.haut.campus.core.database.LibrarySeatRepository
 import cn.edu.haut.campus.core.database.ParcelHubRepository
 import cn.edu.haut.campus.core.database.ProfileDataWiper
@@ -149,6 +152,18 @@ class OfflineCampusStartup {
 @Implements(LauncherIconAliasReconciler::class)
 class OfflineLauncherAlias {
     @Implementation fun reconcile(context: Context) = false
+}
+
+/** 只记录到达写入口的点击，新旧操作都不能写入实际档案。 */
+@Implements(GradesRepository::class)
+class OfflinePrivacyWrites {
+    companion object {
+        val requests = mutableListOf<Boolean>()
+    }
+
+    @Implementation suspend fun setGpaPrivacyShield(enabled: Boolean) {
+        requests.add(enabled)
+    }
 }
 
 @Implements(FocusNotificationFactory::class)

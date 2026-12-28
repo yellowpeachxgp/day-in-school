@@ -56,7 +56,7 @@ import org.robolectric.util.ReflectionHelpers
         OfflineBrowserRestore::class, OfflineParcelAccounts::class, OfflineCloudStartup::class,
         OfflineCampusStartup::class, OfflineSandboxStartupContent::class, OfflineSettingsReleaseCheck::class,
         OfflineWidgetRefresh::class, OfflineLauncherAlias::class, OfflineFocusChannel::class,
-        OfflineFocusLifecycle::class, OfflineReminderLifecycle::class
+        OfflineFocusLifecycle::class, OfflineReminderLifecycle::class, OfflinePrivacyWrites::class
     ]
 )
 class ProfileWipeReadHostTest {
@@ -89,6 +89,7 @@ class ProfileWipeReadHostTest {
     @Before
     fun prepare() {
         OfflineWidgetRefresh.reset()
+        OfflinePrivacyWrites.requests.clear()
         sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         active = runBlocking {
             withTimeout(30_000) {
@@ -295,6 +296,53 @@ class ProfileWipeReadHostTest {
         }
         requireText(if (fail) dataError else "清除个人数据")
         return data
+    }
+
+    @Test
+    fun successfulWipeReplacesLiveReadersAndRejectsOldPrivacyClick() = host {
+        val root = reads.single()
+        val data = openData(fail = false)
+        scrollToPrivacy()
+        val stale = privacyClick(checked = false)
+        val previous = wipe.generation
+        val pause = sandbox.next()
+        val job = CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.UNDISPATCHED) {
+            sandbox.wiper.wipeAllPersonalData()
+        }
+        try {
+            assertTrue(pause.reached.isCompleted)
+            assertEquals(ProfileDataWipePhase.WIPING, wipe.phase)
+            assertTrue(stale())
+            pump()
+            assertTrue(hasText("清除个人数据"))
+            assertFalse(root.finished || data.finished)
+            assertTrue(OfflinePrivacyWrites.requests.isEmpty())
+            assertTrue(pause.release.complete(Unit))
+            requireText("正在加载")
+            assertTrue(job.isCompleted && !job.isCancelled)
+            assertEquals(ProfileDataWipePhase.SUCCEEDED, wipe.phase)
+            assertEquals(previous + 1, wipe.generation)
+            assertEquals(1, sandbox.cacheSteps)
+            assertEquals(1, sandbox.journal.localSteps)
+            assertEquals(1, sandbox.journal.resets)
+            assertSame(active, sessions.currentSnapshot())
+            assertTrue(root.finished && data.finished)
+            assertTrue(root.input.trySend(welcome).isFailure)
+            assertTrue(data.input.trySend(ready).isFailure)
+            assertFalse(hasTestTag(profile))
+            // 主题可能在成功与卸载之间短暂重订阅。只允许根的那条新读取继续存活。
+            assertSame(reads.last(), reads.single { !it.finished })
+            openData(fail = false)
+            scrollToPrivacy()
+            stale()
+            pump()
+            assertTrue(OfflinePrivacyWrites.requests.isEmpty())
+            assertTrue(privacyClick(checked = false).invoke())
+            pump()
+            assertEquals(listOf(true), OfflinePrivacyWrites.requests)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test
