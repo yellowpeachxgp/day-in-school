@@ -161,23 +161,23 @@ fun SettingsThemeRouteSection(
     key(viewModel) {
         val state = viewModel.uiState.collectAsStateWithLifecycle().value
         val layoutScope = rememberCoroutineScope()
-        var latestLayoutClick by remember { mutableStateOf<Any?>(null) }
-        // 两种编辑共用一个提示区。搭配保存成功后，先前的布局回执不能再覆盖它。
+        var latestLayoutFeedback by remember { mutableStateOf<Any?>(null) }
+        // 两种编辑共用一个提示区。搭配保存成功只屏蔽之前的布局回执，不撤销布局写入。
         fun studioFeedback(message: String?) {
-            if (message == XiaxiaSavedFeedback) latestLayoutClick = null
+            if (message == XiaxiaSavedFeedback) latestLayoutFeedback = null
             onFeedback(message)
         }
 
         // 冻结产生点击的那一帧。协程真正执行时不能借用新一轮读取的就绪状态。
         fun commitLayout(replacement: HomeCardLayout?) {
-            if (!viewModel.acceptsLayoutFeedback(state)) return
+            val commit = viewModel.prepareHomeCardLayout(state, replacement) ?: return
             val click = Any()
-            latestLayoutClick = click
+            latestLayoutFeedback = click
             layoutScope.launch {
                 if (!viewModel.acceptsLayoutFeedback(state)) return@launch
-                if (latestLayoutClick === click && isLayoutFeedback(currentFeedback())) onFeedback(null)
+                if (latestLayoutFeedback === click && isLayoutFeedback(currentFeedback())) onFeedback(null)
                 val message = try {
-                    if (viewModel.commitHomeCardLayout(state, replacement)) {
+                    if (commit()) {
                         if (replacement == null) LayoutReset else LayoutSaved
                     } else {
                         LayoutConflict
@@ -188,7 +188,7 @@ fun SettingsThemeRouteSection(
                     LayoutWriteFailed
                 }
                 currentCoroutineContext().ensureActive()
-                if (latestLayoutClick === click && viewModel.acceptsLayoutFeedback(state)) {
+                if (latestLayoutFeedback === click && viewModel.acceptsLayoutFeedback(state)) {
                     onFeedback(message)
                 }
             }

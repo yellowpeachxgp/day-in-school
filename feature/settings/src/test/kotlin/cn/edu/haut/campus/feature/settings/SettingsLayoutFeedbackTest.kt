@@ -52,6 +52,7 @@ class SettingsLayoutFeedbackTest {
         HOLD, HOLD_THEN_ERROR, BEFORE_TRANSFORM, AFTER_TRANSFORM
     }
     private lateinit var services: CampusServicesRepository
+    private lateinit var model: SettingsThemeViewModel
     private lateinit var defaults: HomeCardLayout
     private lateinit var scroll: ScrollState
     private val jobs = mutableListOf<Job>()
@@ -145,7 +146,7 @@ class SettingsLayoutFeedbackTest {
                 CampusPreviewHarness(fontScale = if (large) 2f else 1f, reduceMotion = large) {
                     val key = SettingsThemeViewModel.key(active)
                     val owner = rememberSettingsSessionViewModelStoreOwner(key)
-                    viewModel<SettingsThemeViewModel>(viewModelStoreOwner = owner, key = key, factory = factory)
+                    model = viewModel(viewModelStoreOwner = owner, key = key, factory = factory)
                     scroll = rememberScrollState()
                     SettingsRootScaffold(
                         showSystemSettingsMenu = true, hasExternalBack = false,
@@ -284,6 +285,21 @@ class SettingsLayoutFeedbackTest {
     @Test fun layoutOrderResetBeatsHeldSave() = checkOvertake(resetFirst = false)
     @Test fun layoutOrderSaveBeatsHeldReset() = checkOvertake(resetFirst = true)
     @Test fun layoutOrderFailedResetDoesNotReviveSave() = checkOvertake(resetFirst = false, fail = true)
+
+    @Test fun layoutOrderOlderCoroutineStartsAfterReset() = withEditor(FirstWrite.SAVE) {
+        // 单独控制协程启动顺序。旧操作只完成路由的同步登记，新操作经真实按钮先执行完。
+        val startOld = compose.runOnIdle {
+            val moved = defaults.copy(order = defaults.order.reversed())
+            requireNotNull(model.prepareHomeCardLayout(model.uiState.value, moved))
+        }
+        assertTrue(jobs.isEmpty())
+        edit(reset = true)
+        val message = "已恢复默认首页卡片布局"
+        assertLayout(false, message)
+        assertFalse(storage { startOld() })
+        assertEquals("迟启动的旧协程不应到达写入口", 1, jobs.size)
+        assertLayout(false, message)
+    }
 
     private fun checkOvertake(resetFirst: Boolean, fail: Boolean = false) =
         withEditor(if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD) {

@@ -16,6 +16,7 @@ import cn.edu.haut.campus.core.database.XiaxiaMixWriteToken
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiAction
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ class SettingsThemeViewModel internal constructor(
         this(session, sessions, session.repository.campusServicesRepository.preferencesFlow)
 
     private val repository = session.repository
+    private val layoutAttempt = AtomicLong()
     private val mutableUiState = MutableStateFlow(SettingsThemeUiState())
     val uiState: StateFlow<SettingsThemeUiState> = mutableUiState.asStateFlow()
 
@@ -108,14 +110,23 @@ class SettingsThemeViewModel internal constructor(
             isSessionValidForEmission() && sessions.currentSnapshot() === session
     }
 
-    override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean {
-        val wipe = source.layoutWipeState ?: return false
+    // 在点击时登记顺序。后一次失败也不能让尚未通过存储转换检查的旧操作重新生效。
+    internal fun prepareHomeCardLayout(
+        source: SettingsThemeUiState,
+        replacement: HomeCardLayout?
+    ): (suspend () -> Boolean)? {
+        val wipe = source.layoutWipeState ?: return null
+        if (!acceptsLayoutFeedback(source)) return null
+        val attempt = layoutAttempt.incrementAndGet()
         val expected = HomeCardLayout(source.prefs)
-        fun current() = matchesLayoutSource(source, expected)
-        if (!current()) return false
-        val committed = writeLayout(wipe, expected, replacement, ::current)
-        return committed && acceptsLayoutFeedback(source)
+        fun current() = matchesLayoutSource(source, expected) && layoutAttempt.get() == attempt
+        return {
+            current() && writeLayout(wipe, expected, replacement, ::current) && acceptsLayoutFeedback(source)
+        }
     }
+
+    override suspend fun commitHomeCardLayout(source: SettingsThemeUiState, replacement: HomeCardLayout?): Boolean =
+        prepareHomeCardLayout(source, replacement)?.invoke() == true
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = SettingsThemeUiState()
