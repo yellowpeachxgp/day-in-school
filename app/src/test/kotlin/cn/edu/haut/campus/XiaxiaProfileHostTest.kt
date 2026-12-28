@@ -142,7 +142,8 @@ class XiaxiaProfileHostTest {
         val order = defaults.order.reversed()
         local { services.updateHomeCardLayout(order, emptySet(), emptySet()) }
         val initial = stored()
-        fun title(index: Int) = "1. " + checkNotNull(HomeCardModule.fromId(order[index])).title
+        fun card(index: Int) = checkNotNull(HomeCardModule.fromId(order[index])).title
+        fun title(index: Int) = "1. " + card(index)
         sessions.registerLifecycleHook(
             "today_rebind", beforeSwitch = { if (it === first) error("模拟切换登记前失败") }, afterSwitch = {}
         )
@@ -161,7 +162,7 @@ class XiaxiaProfileHostTest {
                 app.requireText(title(0))
             }
             open()
-            assertTrue(app.clickText("↓"))
+            assertTrue(app.clickText("下移 " + card(0)))
             app.requireText(title(1))
             val old = app.captureClick(if (reset) "恢复默认" else "保存")
             if (retryScreen) {
@@ -187,7 +188,7 @@ class XiaxiaProfileHostTest {
             app.requireNoText("卡片管理")
             assertEquals(initial, stored())
             open()
-            assertTrue(app.clickText("↓"))
+            assertTrue(app.clickText("下移 " + card(0)))
             app.requireText(title(1))
             app.clickExact("保存")
             val expected = initial.copy(order = listOf(order[1], order[0]) + order.drop(2))
