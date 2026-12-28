@@ -34,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -63,7 +64,7 @@ import org.robolectric.util.ReflectionHelpers
 @Config(
     sdk = [36], qualifiers = "w411dp-h1000dp-xhdpi",
     application = DegreeNavigationTestApplication::class,
-    shadows = [OfflineSandboxStartupContent::class, OfflineSettingsReleaseCheck::class]
+    shadows = [OfflineSandboxStartupContent::class, OfflineSettingsReleaseCheck::class, OfflineWidgetRefresh::class]
 )
 class RootPreferencesRecoveryTest {
     private lateinit var sessions: AccountSessionCoordinator
@@ -84,6 +85,7 @@ class RootPreferencesRecoveryTest {
 
     @Before
     fun prepare() {
+        OfflineWidgetRefresh.requests = 0
         sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val school = local { sessions.initialize().school }
         sessions.registerLifecycleHook("root_preferences_fixture", beforeSwitch = {}, afterSwitch = { session ->
@@ -354,8 +356,8 @@ class RootPreferencesRecoveryTest {
         SettingsPrivacyProbe(grades).use { block(it) }
     }
 
-    private fun endDataRead(cancel: Boolean = false) {
-        val index = Section.DATA.index
+    private fun endSectionRead(section: Section, cancel: Boolean = false) {
+        val index = section.index
         // 主线程关闭通道会同步唤醒分区读取。这里不能排空消息，否则窗口可能先卸载开关。
         assertEquals(Looper.getMainLooper(), Looper.myLooper())
         assertTrue(reads[index].close(if (cancel) CancellationException() else IOException("合成分区异常")))
@@ -376,7 +378,7 @@ class RootPreferencesRecoveryTest {
     }
 
     private fun clickBeforeFrame(cancel: Boolean) = privacySession { probe ->
-        endDataRead(cancel)
+        endSectionRead(Section.DATA, cancel)
         // 重新从尚未卸载的窗口取可见开关，动作没有跨帧保存。只排空当前主队列。
         assertTrue(privacyClick(checked = true).invoke())
         shadowOf(Looper.getMainLooper()).idle()
@@ -394,7 +396,7 @@ class RootPreferencesRecoveryTest {
     @Test
     fun settingsDataPrivacyReplayAfterUnloadAndSameValueRetry() = privacySession { probe ->
         val stale = privacyClick(checked = true)
-        endDataRead()
+        endSectionRead(Section.DATA)
         checkDataUnmounted()
         // 以下两次调用是受控重放，失效的开关已经离开语义树。
         stale()
@@ -433,12 +435,119 @@ class RootPreferencesRecoveryTest {
         pump()
         val pending = probe.writes.single()
         assertTrue(pending.isActive)
-        endDataRead()
+        endSectionRead(Section.DATA)
         checkDataUnmounted()
         assertTrue(pending.isCancelled && pending.isCompleted)
         assertTrue(storedShield())
         assertEquals(1, probe.writes.size)
     }
+
+    private val widgetPrefs = mounted.copy(widgetDefaultCompact = false, widgetDefaultPrivacyMode = true)
+
+    private fun widgetSession(
+        toggle: WidgetToggle,
+        block: ComposeSemanticsHarness.(SettingsWidgetProbe) -> Unit
+    ) = host {
+        val services = active.repository.campusServicesRepository
+        SettingsWidgetProbe(active.repository).use { seed ->
+            // 初始化也拦截通知。正式观察从启动刷新已结束、开关已可见时开始。
+            local {
+                services.updateAllWidgetDefaults(compact = false, privacyMode = true)
+                toggle.fixtures.forEach { services.saveWidgetConfig(it) }
+            }
+            assertEquals(1, seed.writes.size)
+        }
+        openSettings()
+        reads.drop(1).forEach { assertTrue(it.trySend(widgetPrefs).isSuccess) }
+        scrollToWidget(toggle)
+        local { while (OfflineWidgetRefresh.requests == 0) delay(10) }
+        assertEquals(1, OfflineWidgetRefresh.requests)
+        widgetClick(toggle)
+        SettingsWidgetProbe(active.repository).use { probe ->
+            checkWidgetEffects(toggle, probe)
+            block(probe)
+        }
+    }
+
+    private fun ComposeSemanticsHarness.checkWidgetEffects(
+        toggle: WidgetToggle, probe: SettingsWidgetProbe, committed: Boolean = false, entries: Int = 0
+    ) {
+        val feedback = hasTestTag("settings_root_feedback_card")
+        local { probe.verify(toggle, committed, entries, feedback) }
+        assertEquals(if (committed) 1 else 0, allTexts().count { it == toggle.feedback })
+    }
+
+    private fun ComposeSemanticsHarness.checkAcademicUnmounted(cancel: Boolean = false) {
+        pump()
+        assertFalse(contentVisible(Section.ACADEMIC))
+        WidgetToggle.entries.forEach { assertFalse(hasTestTag(it.tag)) }
+        assertEquals(!cancel, hasText("教务偏好读取失败"))
+        assertEquals(cancel, hasText("正在读取教务偏好"))
+        assertEquals(!cancel, hasText("重试"))
+        assertTrue(hasTestTag("settings_root_back_button"))
+    }
+
+    private fun widgetBeforeFrame(toggle: WidgetToggle, cancel: Boolean) = widgetSession(toggle) { probe ->
+        endSectionRead(Section.ACADEMIC, cancel)
+        // 此处不能推进帧。读取作业已结束，再从当前窗口取得可见开关的动作。
+        assertTrue(widgetClick(toggle).invoke())
+        shadowOf(Looper.getMainLooper()).idle()
+        local { probe.writes.toList().joinAll() }
+        checkAcademicUnmounted(cancel)
+        checkWidgetEffects(toggle, probe)
+    }
+
+    private fun widgetReplay(toggle: WidgetToggle) = widgetSession(toggle) { probe ->
+        val stale = widgetClick(toggle)
+        endSectionRead(Section.ACADEMIC)
+        checkAcademicUnmounted()
+        // 以下两次为受控重放，不代表卸载后仍有可点击节点。
+        stale()
+        checkAcademicUnmounted()
+        checkWidgetEffects(toggle, probe)
+        clickExact("重试")
+        assertEquals(8, reads.size)
+        deliver(widgetPrefs)
+        assertEquals(7, collecting)
+        scrollToWidget(toggle)
+        widgetClick(toggle)
+        stale()
+        pump()
+        checkWidgetEffects(toggle, probe)
+
+        assertTrue(widgetClick(toggle).invoke())
+        pump()
+        val write = probe.writes.single()
+        local { write.join() }
+        assertFalse(write.isCancelled)
+        checkWidgetEffects(toggle, probe, committed = true, entries = 1)
+        val fresh = local { active.repository.campusServicesRepository.preferencesFlow.first() }
+        deliver(widgetPrefs.copy(widgetDefaultCompact = fresh.widgetDefaultCompact,
+            widgetDefaultPrivacyMode = fresh.widgetDefaultPrivacyMode))
+        widgetClick(toggle, checked = !toggle.initial)
+        checkWidgetEffects(toggle, probe, committed = true, entries = 1)
+    }
+
+    private fun pendingWidget(toggle: WidgetToggle) = widgetSession(toggle) { probe ->
+        probe.holdBeforeTransaction = true
+        assertTrue(widgetClick(toggle).invoke())
+        pump()
+        val pending = probe.writes.single()
+        assertTrue(pending.isActive)
+        endSectionRead(Section.ACADEMIC)
+        checkAcademicUnmounted()
+        assertTrue(pending.isCancelled && pending.isCompleted)
+        checkWidgetEffects(toggle, probe, entries = 1)
+    }
+
+    @Test fun settingsWidgetCompactFailureBeforeFrame() = widgetBeforeFrame(WidgetToggle.COMPACT, false)
+    @Test fun settingsWidgetCompactCancellationBeforeFrame() = widgetBeforeFrame(WidgetToggle.COMPACT, true)
+    @Test fun settingsWidgetPrivacyFailureBeforeFrame() = widgetBeforeFrame(WidgetToggle.PRIVACY, false)
+    @Test fun settingsWidgetPrivacyCancellationBeforeFrame() = widgetBeforeFrame(WidgetToggle.PRIVACY, true)
+    @Test fun settingsWidgetCompactReplayAndFreshClick() = widgetReplay(WidgetToggle.COMPACT)
+    @Test fun settingsWidgetPrivacyReplayAndFreshClick() = widgetReplay(WidgetToggle.PRIVACY)
+    @Test fun settingsWidgetCompactUnloadCancelsPendingClick() = pendingWidget(WidgetToggle.COMPACT)
+    @Test fun settingsWidgetPrivacyUnloadCancelsPendingClick() = pendingWidget(WidgetToggle.PRIVACY)
 
     @Test
     fun settingsPendingReadsDoNotExposeDefaultActions() = host {
