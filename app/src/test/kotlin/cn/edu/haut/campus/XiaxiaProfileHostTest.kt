@@ -149,7 +149,7 @@ class XiaxiaProfileHostTest {
         )
         suspend fun failSwitch() {
             val failure = runCatching { sessions.switchProfile(otherId) }.exceptionOrNull()
-            assertEquals("模拟切换登记前失败", failure?.cause?.message)
+            assertEquals("模拟切换登记前失败", generateSequence(failure) { it.cause }.lastOrNull()?.message)
             assertTrue(sessions.states.value is AccountSessionState.Failure)
         }
         host { _, app ->
