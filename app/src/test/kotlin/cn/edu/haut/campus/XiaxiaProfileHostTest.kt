@@ -2,6 +2,7 @@ package cn.edu.haut.campus
 
 import android.os.Looper
 import android.view.Choreographer
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.platform.AndroidUiFrameClock
@@ -12,6 +13,7 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
@@ -160,6 +162,93 @@ class XiaxiaProfileHostTest {
         lateinit var activity: MainActivity
         onActivity { activity = it }
         return activity
+    }
+
+    private fun MainActivity.ready(): AccountSessionState.Ready {
+        val coordinator = AccountSessionCoordinator.getInstance(applicationContext)
+        assertSame(sessions, coordinator)
+        val ready = coordinator.states.value as AccountSessionState.Ready
+        assertSame(first, ready.active)
+        assertSame(first, coordinator.currentSnapshot())
+        assertSame(first.repository, ready.active.repository)
+        return ready
+    }
+
+    @Test
+    fun dualHostDraftsAreIndependentAndSecondCanSaveAfterFirstIsDestroyed() = host { scenarioA, a ->
+        val activityA = scenarioA.instance()
+        val ready = activityA.ready()
+        val rootA = activityA.window.decorView
+        val geometry = original.copy(skin = XiaxiaSkin.GEOMETRY)
+        fun windows() = WindowInspector.getGlobalWindowViews().toSet()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenarioB ->
+            val activityB = scenarioB.instance()
+            val rootB = activityB.window.decorView
+            val b = ComposeSemanticsHarness.attach(scenarioB)
+            b.requireTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+            assertNotSame(activityA, activityB)
+            assertNotSame(rootA, rootB)
+            assertSame(ready, activityB.ready())
+            assertSame(ready, activityA.ready())
+            a.settings(original)
+            assertFalse(b.hasTestTag("xiaxia_open"))
+            b.settings(original)
+            a.checkPage(original)
+
+            // 用每次开关前后的窗口集合独立核对归属，不依赖窗口枚举顺序。
+            val hosts = windows()
+            assertTrue(rootA in hosts && rootB in hosts)
+            a.open(original)
+            val dialogA = (windows() - hosts).single()
+            b.checkPage(original)
+            b.open(original)
+            val dialogB = (windows() - hosts - dialogA).single()
+            assertEquals(hosts + dialogA + dialogB, windows())
+            assertNotSame(a.captureClick("取消"), b.captureClick("取消"))
+            assertNotSame(
+                a.tag("xiaxia_apply").config[SemanticsActions.OnClick].action,
+                b.tag("xiaxia_apply").config[SemanticsActions.OnClick].action
+            )
+            a.clickTestTag("xiaxia_skin_INK")
+            a.checkSelection(changed)
+            b.checkSelection(original)
+            b.clickTestTag("xiaxia_skin_GEOMETRY")
+            b.checkSelection(geometry)
+            a.checkSelection(changed)
+            assertStored(first.profileId, original)
+
+            // 后开的弹窗先取消，再次打开须取存储初值，另一边的墨晶草稿仍保留。
+            b.clickExact("取消")
+            b.checkPage(original)
+            a.checkSelection(changed)
+            assertEquals(hosts + dialogA, windows())
+            b.open(original)
+            val reopenedB = (windows() - hosts - dialogA).single()
+            b.clickTestTag("xiaxia_skin_GEOMETRY")
+            b.checkSelection(geometry)
+            a.checkSelection(changed)
+            assertSame(ready, activityA.ready())
+            assertSame(ready, activityB.ready())
+
+            scenarioA.close()
+            b.pump()
+            assertEquals(Lifecycle.State.DESTROYED, activityA.lifecycle.currentState)
+            assertTrue(a.currentNodes().isEmpty())
+            assertEquals(hosts - rootA + reopenedB, windows())
+            assertSame(activityB, scenarioB.instance())
+            assertSame(ready, activityB.ready())
+            b.checkSelection(geometry)
+            assertStored(first.profileId, original)
+            b.clickTestTag("xiaxia_apply")
+            b.requireText(receipt, 10_000)
+            b.checkPage(geometry, saved = true)
+            assertEquals(hosts - rootA, windows())
+            assertStored(first.profileId, geometry)
+            b.open(geometry)
+            b.clickExact("取消")
+            assertStored(first.profileId, geometry)
+        }
     }
 
     @Test fun todayRebindRetryDropsSave() = checkTodayRebind(retryScreen = true, reset = false)
