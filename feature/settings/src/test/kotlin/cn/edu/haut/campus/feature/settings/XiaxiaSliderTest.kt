@@ -130,6 +130,7 @@ class XiaxiaSliderTest {
         assertEquals(20f, state(0), 0f)
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun keyboardAdjustsOnlyTheFocusedEndpointInRtl() {
         showRange(chrome, LayoutDirection.Rtl)
         handles[0].performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
