@@ -83,6 +83,12 @@ private class DurableWriteViewModelFixture(
 
     fun storedBytes() = storeFile.readBytes()
 
+    suspend fun awaitInitialCleanup() {
+        val field = CampusRepository::class.java.getDeclaredField("repoScope").apply { isAccessible = true }
+        val scope = field.get(repository) as CoroutineScope
+        withTimeout(10_000L) { scope.coroutineContext.job.children.toList().forEach { it.join() } }
+    }
+
     fun startViewModel(reminderCoordinator: ReminderCoordinator, writeExecutor: TodayWriteExecutor): TodayViewModel =
         TodayViewModel(repository, reminderCoordinator, writeExecutor).also { viewModels += it }
 
@@ -312,14 +318,30 @@ class TodayViewModelDurableWriteTest {
 
     private fun checkResetOnLeave(approved: Boolean) = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        lateinit var store: LayoutTestStore
-        val fixture = DurableWriteViewModelFixture.create(context, "layout_reset_leave") {
-            LayoutTestStore(it).also { wrapped -> store = wrapped }
-        }
-        val harness = TodayCompositionHarness()
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
+        val armed = CompletableDeferred<Unit>()
+        val fixture = DurableWriteViewModelFixture.create(context, "layout_reset_leave") { store ->
+            object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    if (!armed.isCompleted) return store.updateData(transform)
+                    return store.updateData { prefs ->
+                        if (!approved) { entered.complete(Unit); release.await() }
+                        transform(prefs).also { result ->
+                            // 只把实际删除三键的转换视作恢复默认，空编辑不算放行。
+                            if (approved && (prefs.asMap().keys - result.asMap().keys).size == 3) {
+                                entered.complete(Unit)
+                                release.await()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val harness = TodayCompositionHarness()
         try {
+            // 仓库启动清洗也会编辑偏好，不能用它的转换来触发离页。
+            fixture.awaitInitialCleanup()
             val services = fixture.repository.campusServicesRepository
             val defaults = HomeCardLayout(services.preferencesFlow.first())
             val custom = HomeCardLayout(defaults.order.reversed(), setOf(defaults.order[1]), setOf(defaults.order[2]))
@@ -344,8 +366,7 @@ class TodayViewModelDurableWriteTest {
                 // 成功会清空旧提示，冲突会改写它。取消必须让原提示保持不变。
                 old.onAction(TodayUiAction.CardEditExpired)
                 val previous = checkNotNull(old.uiState.value.cardLayoutFeedback)
-                val pause: suspend () -> Unit = { entered.complete(Unit); release.await() }
-                if (approved) store.afterTransform = pause else store.beforeWrite = pause
+                armed.complete(Unit)
                 old.onAction(TodayUiAction.CommitHomeCardLayout(TodayCardEdit(source), null))
                 entered.await()
                 harness.dispose()
