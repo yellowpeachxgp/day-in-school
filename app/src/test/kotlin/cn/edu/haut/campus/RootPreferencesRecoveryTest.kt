@@ -30,11 +30,16 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -64,6 +69,7 @@ class RootPreferencesRecoveryTest {
     private lateinit var sessions: AccountSessionCoordinator
     private lateinit var active: ActiveSession
     private val reads = mutableListOf<Channel<AppPreferencesState>>()
+    private val readJobs = mutableListOf<Job>()
     private var collecting = 0
     private var bypassOtherReads = false
     private val welcome = "onboarding_step_progress"
@@ -90,6 +96,7 @@ class RootPreferencesRecoveryTest {
                 }
                 val input = Channel<AppPreferencesState>(Channel.UNLIMITED)
                 reads.add(input)
+                readJobs.add(currentCoroutineContext().job)
                 collecting++
                 try {
                     for (prefs in input) emit(prefs)
@@ -328,6 +335,109 @@ class RootPreferencesRecoveryTest {
     @Test fun settingsDataLaterRead() = checkSection(Section.DATA, false)
     @Test fun settingsNetworkFirstRead() = checkSection(Section.NETWORK, true)
     @Test fun settingsNetworkLaterRead() = checkSection(Section.NETWORK, false)
+
+    private val shielded = mounted.copy(gpaPrivacyShieldEnabled = true)
+
+    private fun storedShield() = local {
+        active.repository.campusServicesRepository.preferencesFlow.first().gpaPrivacyShieldEnabled
+    }
+
+    private fun privacySession(block: ComposeSemanticsHarness.(SettingsPrivacyProbe) -> Unit) = host {
+        val grades = active.repository.gradesRepository
+        local { grades.setGpaPrivacyShield(true) }
+        assertTrue(storedShield())
+        openSettings()
+        reads.drop(1).forEach { assertTrue(it.trySend(shielded).isSuccess) }
+        scrollToPrivacy()
+        privacyClick(checked = true)
+        assertFalse(hasTestTag("settings_root_feedback_card"))
+        SettingsPrivacyProbe(grades).use { block(it) }
+    }
+
+    private fun endDataRead(cancel: Boolean = false) {
+        val index = Section.DATA.index
+        assertTrue(reads[index].close(if (cancel) CancellationException() else IOException("合成分区异常")))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("分区已处理终止事件", readJobs[index].isCompleted)
+        assertEquals(cancel, readJobs[index].isCancelled)
+        assertEquals(6, collecting)
+    }
+
+    private fun ComposeSemanticsHarness.checkDataUnmounted(cancel: Boolean = false) {
+        pump()
+        assertFalse(contentVisible(Section.DATA))
+        assertFalse(hasText("隐藏成绩与学号"))
+        assertEquals(!cancel, hasText("数据偏好读取失败"))
+        assertEquals(cancel, hasText("正在读取数据偏好"))
+        assertEquals(!cancel, hasText("重试"))
+        assertTrue(hasTestTag("settings_root_back_button"))
+        assertFalse(hasTestTag("settings_root_feedback_card"))
+    }
+
+    private fun clickBeforeFrame(cancel: Boolean) = privacySession { probe ->
+        endDataRead(cancel)
+        // 重新从尚未卸载的窗口取可见开关，动作没有跨帧保存。只排空当前主队列。
+        assertTrue(privacyClick(checked = true).invoke())
+        shadowOf(Looper.getMainLooper()).idle()
+        local { probe.writes.toList().joinAll() }
+        val stored = storedShield()
+        checkDataUnmounted(cancel)
+        assertTrue("旧点击不应关闭已存的隐私保护，写入次数 ${probe.writes.size}", stored)
+        assertEquals(0, probe.writes.size)
+        assertTrue(storedShield())
+    }
+
+    @Test fun settingsDataPrivacyFailureBeforeFrame() = clickBeforeFrame(cancel = false)
+    @Test fun settingsDataPrivacyCancellationBeforeFrame() = clickBeforeFrame(cancel = true)
+
+    @Test
+    fun settingsDataPrivacyReplayAfterUnloadAndSameValueRetry() = privacySession { probe ->
+        val stale = privacyClick(checked = true)
+        endDataRead()
+        checkDataUnmounted()
+        // 以下两次调用是受控重放，失效的开关已经离开语义树。
+        stale()
+        checkDataUnmounted()
+        assertTrue(storedShield())
+        assertEquals(0, probe.writes.size)
+        clickExact("重试")
+        assertEquals(8, reads.size)
+        deliver(shielded)
+        assertEquals(7, collecting)
+        scrollToPrivacy()
+        stale()
+        pump()
+        assertTrue(storedShield())
+        assertEquals(0, probe.writes.size)
+        assertFalse(hasTestTag("settings_root_feedback_card"))
+
+        assertTrue(privacyClick(checked = true).invoke())
+        pump()
+        val write = probe.writes.single()
+        local { write.join() }
+        assertFalse(write.isCancelled)
+        val actual = storedShield()
+        assertFalse(actual)
+        deliver(shielded.copy(gpaPrivacyShieldEnabled = actual))
+        privacyClick(checked = false)
+        assertEquals(1, probe.writes.size)
+        assertFalse(hasText(sectionFailure))
+        assertFalse(hasTestTag("settings_root_feedback_card"))
+    }
+
+    @Test
+    fun settingsDataPrivacyUnloadCancelsPendingClick() = privacySession { probe ->
+        probe.holdFirstWrite = true
+        assertTrue(privacyClick(checked = true).invoke())
+        pump()
+        val pending = probe.writes.single()
+        assertTrue(pending.isActive)
+        endDataRead()
+        checkDataUnmounted()
+        assertTrue(pending.isCancelled && pending.isCompleted)
+        assertTrue(storedShield())
+        assertEquals(1, probe.writes.size)
+    }
 
     @Test
     fun settingsPendingReadsDoNotExposeDefaultActions() = host {

@@ -66,6 +66,11 @@ class ComposeSemanticsHarness private constructor(
 
     fun nodes(): List<SemanticsNode> {
         pump()
+        return currentNodes()
+    }
+
+    /** 不推进主队列或帧，供核对状态已变化、界面尚未重组的瞬间。 */
+    internal fun currentNodes(): List<SemanticsNode> {
         return composeRoots().flatMap { root ->
             root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false, skipDeactivatedNodes = true)
         }
