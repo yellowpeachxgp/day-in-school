@@ -72,7 +72,7 @@ import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
 import cn.edu.haut.campus.feature.settings.root.home.SettingsHomeRouteSection
 import cn.edu.haut.campus.feature.settings.root.network.SettingsNetworkRouteSection
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
-import cn.edu.haut.campus.feature.settings.root.theme.XiaxiaSavedFeedback
+import cn.edu.haut.campus.feature.settings.root.theme.isPinnedThemeFeedback
 import cn.edu.haut.campus.feature.settings.root.ui.SyncHistoryDialog
 import cn.edu.haut.campus.feature.settings.root.update.SettingsUpdateRouteSection
 import cn.edu.haut.campus.feature.settings.root.update.SettingsUpdateViewModel
@@ -376,8 +376,8 @@ internal fun SettingsRootScaffold(
             }
         )
 
-        // 搭配入口在长页中段。回执单独占位，不滚回页首或覆盖设置控件。
-        val pinnedReceipt = feedbackText == XiaxiaSavedFeedback
+        // 搭配和卡片布局都在长页下方。回执单独占位，保留编辑处的滚动位置。
+        val pinnedReceipt = isPinnedThemeFeedback(feedbackText)
         SettingsFeedbackBanner(
             feedbackText = feedbackText.takeIf { pinnedReceipt },
             onDismissFeedback = onDismissFeedback,

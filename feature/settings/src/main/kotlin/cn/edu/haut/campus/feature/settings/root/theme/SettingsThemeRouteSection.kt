@@ -33,6 +33,15 @@ import kotlinx.coroutines.launch
 internal const val XiaxiaSavedFeedback = "已保存当前档案的界面与动效搭配"
 private const val LayoutSaved = "已更新首页卡片布局"
 private const val LayoutReset = "已恢复默认首页卡片布局"
+private const val LayoutConflict = "首页卡片布局已变化，本次操作未保存，请重新调整"
+private const val LayoutWriteFailed = "卡片布局保存失败，请重试"
+
+private fun isLayoutFeedback(message: String?) = when (message) {
+    LayoutSaved, LayoutReset, LayoutConflict, LayoutWriteFailed -> true
+    else -> false
+}
+
+internal fun isPinnedThemeFeedback(message: String?) = message == XiaxiaSavedFeedback || isLayoutFeedback(message)
 
 /** 打开新草稿时先撤下上次的搭配回执。冻结或写入失败都不能沿用旧成功提示。 */
 internal suspend fun freezeXiaxiaWithFeedback(
@@ -153,6 +162,12 @@ fun SettingsThemeRouteSection(
         val state = viewModel.uiState.collectAsStateWithLifecycle().value
         val layoutScope = rememberCoroutineScope()
         var latestLayoutClick by remember { mutableStateOf<Any?>(null) }
+        // 两种编辑共用一个提示区。搭配保存成功后，先前的布局回执不能再覆盖它。
+        fun studioFeedback(message: String?) {
+            if (message == XiaxiaSavedFeedback) latestLayoutClick = null
+            onFeedback(message)
+        }
+
         // 冻结产生点击的那一帧。协程真正执行时不能借用新一轮读取的就绪状态。
         fun commitLayout(replacement: HomeCardLayout?) {
             if (!viewModel.acceptsLayoutFeedback(state)) return
@@ -160,21 +175,17 @@ fun SettingsThemeRouteSection(
             latestLayoutClick = click
             layoutScope.launch {
                 if (!viewModel.acceptsLayoutFeedback(state)) return@launch
-                if (latestLayoutClick === click) {
-                    when (currentFeedback()) {
-                        LayoutSaved, LayoutReset -> onFeedback(null)
-                    }
-                }
+                if (latestLayoutClick === click && isLayoutFeedback(currentFeedback())) onFeedback(null)
                 val message = try {
                     if (viewModel.commitHomeCardLayout(state, replacement)) {
                         if (replacement == null) LayoutReset else LayoutSaved
                     } else {
-                        "首页卡片布局已变化，本次操作未保存，请重新调整"
+                        LayoutConflict
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: java.io.IOException) {
-                    "卡片布局保存失败，请重试"
+                    LayoutWriteFailed
                 }
                 currentCoroutineContext().ensureActive()
                 if (latestLayoutClick === click && viewModel.acceptsLayoutFeedback(state)) {
@@ -188,7 +199,7 @@ fun SettingsThemeRouteSection(
                 preferencesLoaded = state.preferencesLoaded,
                 retryPreferences = if (state.preferencesReadFailed) viewModel::retryPreferences else null,
                 openXiaxiaEdit = {
-                    freezeXiaxiaWithFeedback(currentFeedback, onFeedback) {
+                    freezeXiaxiaWithFeedback(currentFeedback, ::studioFeedback) {
                         val token = viewModel.captureXiaxiaMixWriteToken()
                         XiaxiaStudioEdit(token.saved) { mix -> viewModel.setXiaxiaMix(mix, token) }
                     }

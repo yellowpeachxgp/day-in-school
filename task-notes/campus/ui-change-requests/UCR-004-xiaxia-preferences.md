@@ -23,6 +23,8 @@
 - 第 026 轮针对同一 `TodayViewModel` 内连续提交。默认 A 上保存 B 后立即重开并恢复 A，第二次操作先完成时，单比原值仍会放行迟到的 B。让 `layoutAttempt` 同时约束放行和回执，沿用档案、会话世代、读取代次和擦除状态校验。新操作失败也不回放尚未获准的旧操作。已获准的事务继续完成，若实际布局已变，新操作按原值冲突处理。
 - N-02e 的 `SettingsThemeUiState` 记录就绪、失败、`readEpoch` 和 `layoutWipeState`。`SettingsThemeViewModel.commitHomeCardLayout` 以点击来源帧和当前会话实例复核原值及代次。`acceptsLayoutFeedback` 允许本次保存引起布局变化，仍拒绝失效来源。路由按宿主和最近点击筛选成功、冲突和 I/O 失败回执。该筛选本身不保证设置页写入顺序，也不证明长页提示可见。
 
+- 第 028 轮在真实设置根壳与主题路由复现长页提示在屏外，以及旧布局成功回执覆盖新搭配回执。布局保存、恢复默认、原值冲突和写入失败沿用搭配的固定提示区。新布局操作仅撤下旧布局提示，搭配保存成功后屏蔽之前尚未返回的布局回执。仅调整界面提示，写入顺序与事务语义不变。用 `SettingsLayoutFeedbackTest` 核对普通屏、短屏双倍字号、减少动画、关闭与滚动位置，读屏语义检查不代替真机 TalkBack。
+
 ## 事务、取消和回执
 
 - `CampusServicesRepository.commitHomeCardLayout` 将擦除快照、原布局、新布局（空值表示恢复默认）和有效性检查交给 `AppPreferencesStore`。在 `ProfileDataWiper` 的访问屏障内按代次和持久化擦除阶段复核。DataStore 转换中再次检查调用者是否活跃、来源是否有效、实际布局是否仍匹配。拒绝时不改键并返回失败，I/O 异常单独提示。今日成功清除本页布局错误，不清其他业务横幅。
