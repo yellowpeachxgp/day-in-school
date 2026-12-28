@@ -563,9 +563,7 @@ class RootPreferencesRecoveryTest {
             reads.drop(1).forEach { assertTrue(it.trySend(mounted).isSuccess) }
             pump()
             // 根偏好关闭启动检查，更新分区首次得到有效线路仍会检查一次。
-            val initial = probe.checks.single()
-            assertTrue(initial.job.isActive)
-            assertTrue(hasText("正在检查..."))
+            val initial = runningCheck(probe, manual = false)
             if (!holdInitial) {
                 finishCheck(initial, manual = false)
                 scrollToUpdate()
@@ -585,10 +583,17 @@ class RootPreferencesRecoveryTest {
             probe.writes.toList().joinAll()
             active.repository.campusServicesRepository.preferencesFlow.first().autoCheckUpdateEnabled
         }
-        assertEquals("自动和手动检查合计", checks, probe.checks.size)
+        assertEquals("检查总次数", checks, probe.checks.size)
         assertEquals("自动检查开关持久值", enabled, stored)
         assertEquals("自动检查开关写入口", if (enabled) 1 else 0, probe.writes.size)
         assertFalse(hasText("版本更新日志 合成标记"))
+    }
+
+    // 在每个入口各自的检查结果仍被挂起时核对文案，不能只按第几次调用推断自动或手动。
+    private fun ComposeSemanticsHarness.runningCheck(probe: SettingsUpdateProbe, manual: Boolean): PendingRelease {
+        assertTrue(hasText("正在检查..."))
+        assertEquals("只有手动检查显示主动检查状态", manual, hasText("检查更新..."))
+        return probe.checks.single { it.job.isActive }
     }
 
     private fun ComposeSemanticsHarness.finishCheck(check: PendingRelease, manual: Boolean) {
@@ -627,9 +632,7 @@ class RootPreferencesRecoveryTest {
         deliver(mounted)
         assertEquals(7, collecting)
         assertEquals("同值重读触发一次分区自动检查", before + 1, probe.checks.size)
-        val next = probe.checks.last()
-        assertTrue(hasText("正在检查..."))
-        assertFalse(hasText("检查更新..."))
+        val next = runningCheck(probe, manual = false)
         finishCheck(next, manual = false)
         scrollToUpdate()
         return next
@@ -657,30 +660,30 @@ class RootPreferencesRecoveryTest {
             verifyUpdateEffects(probe, checks = 2, enabled = true)
         } else {
             verifyUpdateEffects(probe, checks = 3)
-            assertTrue(hasText("检查更新..."))
-            finishCheck(probe.checks.last(), manual = true)
+            finishCheck(runningCheck(probe, manual = true), manual = true)
             assertFalse(hasText(auto.title))
         }
     }
 
-    private fun lateUpdateCheck(manual: Boolean) = updateSession(holdInitial = !manual) { probe ->
-        if (manual) {
-            assertTrue(updateClick(UpdateControl.MANUAL).invoke())
-            assertTrue(hasText("检查更新..."))
-        }
-        val late = probe.checks.last()
-        assertTrue(late.job.isActive)
-        endSectionRead(Section.UPDATE)
-        updateUnmounted()
+    private fun lateUpdateCheck(manual: Boolean, cancel: Boolean) = updateSession(holdInitial = !manual) { probe ->
+        if (manual) assertTrue(updateClick(UpdateControl.MANUAL).invoke())
+        val late = runningCheck(probe, manual)
+        endSectionRead(Section.UPDATE, cancel)
+        updateUnmounted(cancel)
         assertTrue(late.job.isCancelled)
-        val fresh = reloadUpdate(probe)
+        val fresh = if (cancel) null else reloadUpdate(probe)
         assertTrue(late.release())
         pump()
         assertTrue(late.returned && late.job.isCompleted)
-        verifyUpdateEffects(probe, checks = if (manual) 3 else 2)
+        val automaticChecks = if (cancel) 1 else 2
+        verifyUpdateEffects(probe, checks = automaticChecks + if (manual) 1 else 0)
         assertFalse(hasText(late.title))
-        assertTrue(hasText(fresh.title))
-        updateClick(UpdateControl.MANUAL)
+        if (fresh == null) {
+            updateUnmounted(cancel = true)
+        } else {
+            assertTrue(hasText(fresh.title))
+            updateClick(UpdateControl.MANUAL)
+        }
     }
 
     @Test fun settingsReleaseAutoFailureBeforeFrame() = updateBeforeFrame(UpdateControl.AUTO, false)
@@ -689,8 +692,32 @@ class RootPreferencesRecoveryTest {
     @Test fun settingsReleaseManualCancellationBeforeFrame() = updateBeforeFrame(UpdateControl.MANUAL, true)
     @Test fun settingsReleaseAutoReplayAndFreshClick() = updateReplay(UpdateControl.AUTO)
     @Test fun settingsReleaseManualReplayAndFreshClick() = updateReplay(UpdateControl.MANUAL)
-    @Test fun settingsReleaseLateAutomaticResult() = lateUpdateCheck(manual = false)
-    @Test fun settingsReleaseLateManualResult() = lateUpdateCheck(manual = true)
+    @Test fun settingsReleaseLateAutomaticResult() = lateUpdateCheck(manual = false, cancel = false)
+    @Test fun settingsReleaseLateManualResult() = lateUpdateCheck(manual = true, cancel = false)
+    @Test fun settingsReleaseCancelledAutoResult() = lateUpdateCheck(manual = false, cancel = true)
+    @Test fun settingsReleaseCancelledManualResult() = lateUpdateCheck(manual = true, cancel = true)
+
+    @Test
+    fun settingsReleaseOldDismissDoesNotCloseNewDialog() = updateSession { probe ->
+        assertTrue(updateClick(UpdateControl.MANUAL).invoke())
+        val firstDialog = runningCheck(probe, manual = true)
+        finishCheck(firstDialog, manual = true)
+        val dismiss = captureClick("知道了")
+        endSectionRead(Section.UPDATE)
+        updateUnmounted()
+        verifyUpdateEffects(probe, checks = 2)
+        reloadUpdate(probe)
+        assertTrue(updateClick(UpdateControl.MANUAL).invoke())
+        val secondDialog = runningCheck(probe, manual = true)
+        finishCheck(secondDialog, manual = true)
+        // 旧弹窗已被卸载，受控重放它的关闭动作。
+        dismiss()
+        pump()
+        assertFalse(hasText(firstDialog.dialog))
+        assertTrue(hasText(secondDialog.dialog))
+        clickExact("知道了")
+        verifyUpdateEffects(probe, checks = 4)
+    }
 
     @Test
     fun settingsPendingReadsDoNotExposeDefaultActions() = host {
