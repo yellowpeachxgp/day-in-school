@@ -144,7 +144,7 @@ class SettingsLayoutFeedbackTest {
     }
 
     // 只滚动到编辑操作。回执必须自行进入视口，正文、关闭按钮都不能被裁掉。
-    private fun verifyReceipt(message: String, offset: Int, dismiss: Boolean = true) {
+    private fun verifyReceipt(message: String, offset: Int) {
         compose.runOnIdle {
             assertEquals(message, feedback)
             assertEquals(offset, scroll.value)
@@ -156,22 +156,26 @@ class SettingsLayoutFeedbackTest {
         val screen = compose.onNodeWithTag("settings_root_container").getUnclippedBoundsInRoot()
         val card = compose.onNodeWithTag("settings_root_feedback_card").getUnclippedBoundsInRoot()
         assertTrue(card.top >= screen.top && card.bottom <= screen.bottom)
-        for (node in listOf(body, ack)) {
+        for ((index, node) in listOf(body, ack).withIndex()) {
             val rect = node.getUnclippedBoundsInRoot()
             assertTrue(rect.top >= card.top && rect.bottom <= card.bottom && rect.left >= card.left && rect.right <= card.right)
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertFalse(layouts.single().hasVisualOverflow)
-        }
-        if (dismiss) {
-            val writes = jobs.size
-            ack.performTouchInput { click() }
-            compose.onNodeWithTag("settings_root_feedback_card").assertDoesNotExist()
-            compose.runOnIdle {
-                assertNull(feedback)
-                assertEquals(offset, scroll.value)
-                assertEquals(writes, jobs.size)
+            with(layouts.single()) {
+                val right = (0 until lineCount).maxOf { getLineRight(it) }
+                val bottom = getLineBottom(lineCount - 1)
+                val geometry = "排版 $index ${size.width} ${size.height} $lineCount $right $bottom " +
+                    "${getLineEnd(lineCount - 1)} ${layoutInput.text.length}"
+                assertFalse(geometry, hasVisualOverflow)
             }
+        }
+        val writes = jobs.size
+        ack.performTouchInput { click() }
+        compose.onNodeWithTag("settings_root_feedback_card").assertDoesNotExist()
+        compose.runOnIdle {
+            assertNull(feedback)
+            assertEquals(offset, scroll.value)
+            assertEquals(writes, jobs.size)
         }
     }
 
