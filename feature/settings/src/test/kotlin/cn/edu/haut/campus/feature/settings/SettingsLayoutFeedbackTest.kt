@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -28,6 +29,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.XiaxiaMix
 import cn.edu.haut.campus.core.model.XiaxiaSkin
+import cn.edu.haut.campus.feature.settings.SettingsLayoutDeliveryProbe.Mode
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
 import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeViewModel
 import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
@@ -113,6 +115,7 @@ class SettingsLayoutFeedbackTest {
         large: Boolean = true,
         initialLayout: (() -> HomeCardLayout)? = null,
         mix: XiaxiaMix = XiaxiaMix(),
+        probe: SettingsLayoutDeliveryProbe? = null,
         check: () -> Unit
     ) {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
@@ -131,7 +134,9 @@ class SettingsLayoutFeedbackTest {
             // 保留真实偏好订阅与路由，仅在布局写入口安排另一笔修改、I/O 故障或延后返回。
             val factory = viewModelFactory {
                 initializer {
-                    SettingsThemeViewModel(active, sessions, services.preferencesFlow) { wipe, expected, next, current ->
+                    val source = probe?.observe(services.preferencesFlow, defaults.copy(order = movedOrder()))
+                        ?: services.preferencesFlow
+                    SettingsThemeViewModel(active, sessions, source) { wipe, expected, next, current ->
                         jobs += currentCoroutineContext().job
                         val initial = jobs.size == 1
                         if (initial && first == FirstWrite.CONFLICT) {
@@ -172,10 +177,13 @@ class SettingsLayoutFeedbackTest {
                         onShowImportHistory = {}, onDismissFeedback = { feedback = null },
                         profileHomeContent = {},
                         systemSettingsContent = {
-                            SettingsThemeRouteSection(active.repository, {
-                                if (it != null) receipts += it
-                                feedback = it
-                            }, { feedback }, {}, owner)
+                            val section: @Composable () -> Unit = {
+                                SettingsThemeRouteSection(active.repository, {
+                                    if (it != null) receipts += it
+                                    feedback = it
+                                }, { feedback }, {}, owner)
+                            }
+                            if (probe == null) section() else probe.Screen(model, section)
                             Spacer(Modifier.height(900.dp))
                         }
                     )
@@ -185,6 +193,7 @@ class SettingsLayoutFeedbackTest {
             check()
         } finally {
             release.complete(Unit)
+            probe?.release?.complete(Unit)
             storage {
                 jobs.toList().joinAll()
                 services.updateHomeCardLayout(before.homeCardOrder, before.hiddenHomeCards, before.fullWidthHomeCards)
@@ -366,16 +375,67 @@ class SettingsLayoutFeedbackTest {
         assertTrue(issues.joinToString(), issues.isEmpty())
     }
 
-    private fun assertLayout(moved: Boolean, message: String) {
+    private fun assertLayout(moved: Boolean, message: String, probe: SettingsLayoutDeliveryProbe? = null) {
         val order = if (moved) movedOrder() else defaults.order
         val layout = HomeCardLayout(stored())
         val row = if (moved) "2. 近期考试" else "1. 近期考试"
         compose.waitForIdle()
         assertEquals(message, feedback)
         compose.onNodeWithText(message).assertIsDisplayed()
-        assertEquals("提示对应的布局必须保留在存储中", defaults.copy(order = order), layout)
-        compose.waitUntil(10_000L) { compose.onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty() }
+        val target = defaults.copy(order = order)
+        assertEquals("提示对应的布局必须保留在存储中", target, layout)
+        var found = false
+        try {
+            // 两个受控暂停点和最终行共用原有时限。原冲突用例只观察，不暂停。
+            compose.waitUntil(10_000L) {
+                if (probe != null && probe.mode != Mode.LIVE && !advanceDelivery(probe, target)) {
+                    return@waitUntil false
+                }
+                found = compose.onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty()
+                found
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            if (probe == null) throw timeout
+            throw AssertionError(probe.describe(model, target, found), timeout)
+        }
         compose.onNodeWithText(row).performScrollTo().assertIsDisplayed()
+        if (probe != null) {
+            assertTrue(probe.describe(model, target, found), probe.forwarded && probe.pageShows(target))
+            assertEquals(target, HomeCardLayout(model.uiState.value.prefs))
+            compose.onNodeWithText("1. 近期考试").assertDoesNotExist()
+        }
+    }
+
+    private fun advanceDelivery(probe: SettingsLayoutDeliveryProbe, target: HomeCardLayout): Boolean {
+        fun assertOldRow() {
+            assertTrue(probe.describe(model, target, false), probe.pageShows(defaults))
+            compose.onNodeWithText("1. 近期考试").assertExists()
+            compose.onNodeWithText("2. 近期考试").assertDoesNotExist()
+        }
+        if (!probe.release.isCompleted) {
+            if (!probe.emitted) return false
+            assertFalse(probe.forwarded)
+            assertEquals(defaults, HomeCardLayout(model.uiState.value.prefs))
+            assertOldRow()
+            if (probe.mode == Mode.HOLD_AND_STOP) {
+                compose.runOnIdle { probe.moveTo(Lifecycle.State.CREATED) }
+                compose.waitForIdle()
+                assertTrue(probe.stopped)
+            }
+            probe.release.complete(Unit)
+            return false
+        }
+        if (probe.stopped) {
+            val state = model.uiState.value
+            if (!state.preferencesLoaded || HomeCardLayout(state.prefs) != target) return false
+            assertTrue(probe.forwarded)
+            // 视图模型已收到新顺序，暂停收集的页面必须仍显示原行。
+            compose.waitForIdle()
+            assertOldRow()
+            compose.runOnIdle { probe.moveTo(Lifecycle.State.RESUMED) }
+            return false
+        }
+        return true
     }
 
     @Test fun layoutOrderResetBeatsHeldSave() = checkOvertake(resetFirst = false)
@@ -459,9 +519,12 @@ class SettingsLayoutFeedbackTest {
 
     @Test fun layoutOrderResetBeforeTransformRejectsSave() = checkTransform(approved = false)
     @Test fun layoutOrderResetAfterTransformConflicts() = checkTransform(approved = true)
+    @Test fun layoutOrderResetAfterTransformConflictsBeforeDelivery() = checkTransform(true, Mode.HOLD)
+    @Test fun layoutOrderResetAfterTransformConflictsWhileStopped() = checkTransform(true, Mode.HOLD_AND_STOP)
 
-    private fun checkTransform(approved: Boolean) =
-        withEditor(if (approved) FirstWrite.AFTER_TRANSFORM else FirstWrite.BEFORE_TRANSFORM) {
+    private fun checkTransform(approved: Boolean, mode: Mode = Mode.LIVE) {
+        val probe = if (approved) SettingsLayoutDeliveryProbe(mode) else null
+        withEditor(if (approved) FirstWrite.AFTER_TRANSFORM else FirstWrite.BEFORE_TRANSFORM, probe = probe) {
             edit(wait = false)
             storage { paused.await() }
             edit(reset = true, wait = false)
@@ -469,9 +532,10 @@ class SettingsLayoutFeedbackTest {
             assertTrue(jobs.none { it.isCompleted })
             release.complete(Unit)
             storage { jobs.joinAll() }
-            assertLayout(approved, if (approved) "首页卡片布局已变化，本次操作未保存，请重新调整" else "已恢复默认首页卡片布局")
+            assertLayout(approved, if (approved) "首页卡片布局已变化，本次操作未保存，请重新调整" else "已恢复默认首页卡片布局", probe)
             assertEquals(approved, storage { firstResult.await() })
         }
+    }
 
     @Test fun lateLayoutSuccessDoesNotReplaceNewerStudioReceipt() = checkStudio(FirstWrite.DELAY_RECEIPT)
     @Test fun layoutOrderStudioSuccessOnlySuppressesReceipt() = checkStudio(FirstWrite.HOLD)
