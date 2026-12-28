@@ -255,10 +255,13 @@ internal class AppPreferencesStore(
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 preferences.edit { prefs ->
+                    // 同一会话可打开多份草稿。只比较事务中的搭配，不让其他偏好变化阻止重试。
+                    val key = CampusRepositoryPrefKeys.XIAXIA_MIX
+                    if (XiaxiaMix.decode(prefs[key]) != token.saved) throw XiaxiaEditExpiredException()
                     // 编码会过滤未知和错类项，仅含无效覆盖的默认搭配也应删键。
                     val encoded = mix.encode()
-                    if (encoded == XiaxiaMix().encode()) prefs.remove(CampusRepositoryPrefKeys.XIAXIA_MIX)
-                    else prefs[CampusRepositoryPrefKeys.XIAXIA_MIX] = encoded
+                    if (encoded == XiaxiaMix().encode()) prefs.remove(key)
+                    else prefs[key] = encoded
                 }
             }
         }
