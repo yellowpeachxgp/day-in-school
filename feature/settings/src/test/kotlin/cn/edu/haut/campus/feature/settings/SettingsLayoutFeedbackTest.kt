@@ -103,7 +103,7 @@ class SettingsLayoutFeedbackTest {
         }
     }
 
-    private fun withEditor(first: FirstWrite, large: Boolean = true, check: () -> Unit) {
+    private fun withEditor(first: FirstWrite, large: Boolean = true, startMoved: Boolean = false, check: () -> Unit) {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val active = storage { sessions.initialize() }
         services = active.repository.campusServicesRepository
@@ -114,6 +114,9 @@ class SettingsLayoutFeedbackTest {
                 services.setXiaxiaMix(XiaxiaMix(), sessions.captureXiaxiaMixWriteToken(active))
             }
             defaults = HomeCardLayout(stored())
+            if (startMoved) storage {
+                services.updateHomeCardLayout(movedOrder(), defaults.hidden, defaults.fullWidth)
+            }
             // 保留真实偏好订阅与路由，仅在布局写入口安排另一笔修改、I/O 故障或延后返回。
             val factory = viewModelFactory {
                 initializer {
@@ -269,9 +272,10 @@ class SettingsLayoutFeedbackTest {
         verifyReceipt("已更新首页卡片布局", edit())
     }
 
+    private fun movedOrder() = defaults.order.toMutableList().apply { add(1, removeAt(0)) }
+
     private fun assertLayout(moved: Boolean, message: String) {
-        val order = defaults.order.toMutableList()
-        if (moved) order.add(1, order.removeAt(0))
+        val order = if (moved) movedOrder() else defaults.order
         val layout = HomeCardLayout(stored())
         val row = if (moved) "2. 近期考试" else "1. 近期考试"
         compose.waitForIdle()
@@ -285,6 +289,7 @@ class SettingsLayoutFeedbackTest {
     @Test fun layoutOrderResetBeatsHeldSave() = checkOvertake(resetFirst = false)
     @Test fun layoutOrderSaveBeatsHeldReset() = checkOvertake(resetFirst = true)
     @Test fun layoutOrderFailedResetDoesNotReviveSave() = checkOvertake(resetFirst = false, fail = true)
+    @Test fun layoutOrderFailedSaveDoesNotReviveReset() = checkOvertake(resetFirst = true, fail = true)
 
     @Test fun layoutOrderOlderCoroutineStartsAfterReset() = withEditor(FirstWrite.SAVE) {
         // 单独控制协程启动顺序。旧操作只完成路由的同步登记，新操作经真实按钮先执行完。
@@ -302,7 +307,7 @@ class SettingsLayoutFeedbackTest {
     }
 
     private fun checkOvertake(resetFirst: Boolean, fail: Boolean = false) =
-        withEditor(if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD) {
+        withEditor(if (fail) FirstWrite.HOLD_THEN_ERROR else FirstWrite.HOLD, startMoved = resetFirst && fail) {
             edit(reset = resetFirst, wait = false)
             storage { paused.await() }
             edit(reset = !resetFirst)
@@ -343,13 +348,21 @@ class SettingsLayoutFeedbackTest {
         storage { paused.await() }
         val position = if (first == FirstWrite.HOLD) 0 else 1
         assertEquals(defaults.order[position], stored().homeCardOrder.first())
-        compose.onNodeWithTag("xiaxia_open").performScrollTo().assertIsDisplayed().performClick()
-        compose.waitUntil(10_000L) { compose.onAllNodesWithTag("xiaxia_choices").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("xiaxia_open").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        // 冻结搭配要异步读档案。推进主线程回调并区分读取错误与弹窗迟到，不重复点击。
+        compose.waitUntil(10_000L) {
+            ShadowLooper.shadowMainLooper().idle()
+            compose.onNodeWithText("档案暂不可用，请稍后重试。").assertDoesNotExist()
+            compose.onAllNodesWithTag("xiaxia_choices").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("xiaxia_choices").performScrollToNode(hasTestTag("xiaxia_skin_MONO"))
         compose.onNodeWithTag("xiaxia_skin_MONO").performClick()
         compose.onNodeWithTag("xiaxia_apply").assertIsDisplayed().performClick()
         val mixReceipt = "已保存当前档案的界面与动效搭配"
-        compose.waitUntil(10_000L) { feedback == mixReceipt }
+        compose.waitUntil(10_000L) {
+            ShadowLooper.shadowMainLooper().idle()
+            feedback == mixReceipt
+        }
         compose.onNodeWithTag("xiaxia_choices").assertDoesNotExist()
         val offset = compose.runOnIdle { scroll.value }
         release.complete(Unit)
