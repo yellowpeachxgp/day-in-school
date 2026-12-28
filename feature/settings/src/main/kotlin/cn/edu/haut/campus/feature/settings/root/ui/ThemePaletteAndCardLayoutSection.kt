@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.Icon
 import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +79,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.designsystem.xiaxia.XiaxiaIconButton
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.ThemeVisualDefaults
 import cn.edu.haut.campus.feature.settings.R
@@ -1141,10 +1146,9 @@ internal fun ThemePaletteAndCardLayoutSection(
                                     },
                                     modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
                                 )
-                                XPeachFilterPill(
-                                    label = "↑",
-                                    selected = false,
-                                    compact = false,
+                                XiaxiaIconButton(
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                     onClick = {
                                         if (index > 0) {
                                             val mut = currentOrder.toMutableList()
@@ -1153,18 +1157,13 @@ internal fun ThemePaletteAndCardLayoutSection(
                                             mut[index] = tmp
                                             onUpdateCardLayout(mut, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = TouchTargetTokens.MinTouchTarget,
-                                            minHeight = TouchTargetTokens.MinTouchTarget
-                                        )
-                                        .semantics { contentDescription = moveUpDesc }
-                                )
-                                XPeachFilterPill(
-                                    label = "↓",
-                                    selected = false,
-                                    compact = false,
+                                    }
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.ArrowUpward, contentDescription = moveUpDesc)
+                                }
+                                XiaxiaIconButton(
+                                    enabled = index < currentOrder.lastIndex,
+                                    modifier = Modifier.size(TouchTargetTokens.MinTouchTarget),
                                     onClick = {
                                         if (index < currentOrder.lastIndex) {
                                             val mut = currentOrder.toMutableList()
@@ -1173,14 +1172,10 @@ internal fun ThemePaletteAndCardLayoutSection(
                                             mut[index] = tmp
                                             onUpdateCardLayout(mut, prefs.hiddenHomeCards, prefs.fullWidthHomeCards)
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = TouchTargetTokens.MinTouchTarget,
-                                            minHeight = TouchTargetTokens.MinTouchTarget
-                                        )
-                                        .semantics { contentDescription = moveDownDesc }
-                                )
+                                    }
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.ArrowDownward, contentDescription = moveDownDesc)
+                                }
                             }
                         }
                     }
